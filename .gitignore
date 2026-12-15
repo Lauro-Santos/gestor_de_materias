@@ -8,3 +8,12 @@ build/
 dist/
 *.sqlite3
 *.db
+
+# Prova de conceito: arquivos gerados e amostras reais (podem conter nome/CPF)
+poc/.venv/
+poc/amostras/
+poc/reais/
+poc/saida/
+poc/*.zip
+poc/java/build/
+poc/java/.gradle/

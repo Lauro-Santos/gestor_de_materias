@@ -1,0 +1,29 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+}
+
+def dss = '6.5.1'
+
+dependencies {
+    implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+    implementation "eu.europa.ec.joinup.sd-dss:dss-pades-pdfbox:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-pades:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-validation:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-utils-apache-commons:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-crl-parser-x509crl:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-policy-jaxb:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-cms-object:${dss}"
+    runtimeOnly 'org.slf4j:slf4j-nop:2.0.17'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+application {
+    mainClass = 'poc.Main'
+}
