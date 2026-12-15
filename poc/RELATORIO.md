@@ -90,7 +90,9 @@ Esta conclusão **ainda não é definitiva**. Depende de como o validador do ITI
 
 ## Pendente
 
-- [ ] Amostras reais: Gov.br (1 e 2 assinaturas), ICP-Brasil A1/A3, e PDF assinado como os vereadores assinam hoje.
+- [x] Amostra real Gov.br com 1 assinatura (R1).
+- [ ] Gov.br com 2 assinaturas e PDF assinado como os vereadores assinam hoje.
+- [ ] ICP-Brasil embutida (PAdES): **adiada por decisão do usuário em 2026-12-15**; retomar antes da homologação.
 - [ ] validar.iti.gov.br com as saídas das amostras reais (feito pelo usuário).
 - [ ] Adobe Acrobat Reader: painel de assinaturas.
 - [ ] Edge, Chrome e impressão física ou "Imprimir para PDF".
