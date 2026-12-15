@@ -16,7 +16,7 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 
 ## Stack
 
-Java 21 com Gradle. Demais componentes no §15 do documento mestre.
+Java 25 (LTS) com Gradle 9. Demais componentes no §15 do documento mestre.
 
 ## Estrutura
 
@@ -35,7 +35,7 @@ A camada `apresentacao` (interface) será criada quando houver código para ela.
 
 ## Desenvolvimento
 
-Requer JDK 21. O Gradle é baixado pelo wrapper.
+Não é preciso instalar nada além de um Java qualquer para rodar o Gradle: o wrapper baixa o Gradle, e o Gradle baixa o JDK 25 se ele não estiver instalado.
 
 ```bash
 ./gradlew test

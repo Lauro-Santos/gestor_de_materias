@@ -6,7 +6,7 @@ group = 'gestormaterias'
 version = '0.0.1'
 
 java {
-    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
 }
 
 repositories {
@@ -31,5 +31,10 @@ tasks.withType(JavaCompile).configureEach {
 
 test {
     useJUnitPlatform()
-    testLogging { events 'failed'; exceptionFormat 'full' }
+    // O sqlite-jdbc carrega uma biblioteca nativa; o Java 25 exige permissão explícita para isso.
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    testLogging {
+        events = ['failed']
+        exceptionFormat = 'full'
+    }
 }

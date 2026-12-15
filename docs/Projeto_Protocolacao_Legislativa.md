@@ -153,8 +153,8 @@ Módulos: protocolação/numeração; matérias/versões; autores/tipos; selo/PD
 
 | Componente | Tecnologia |
 |---|---|
-| Linguagem | Java 21 LTS — **APROVADO** |
-| Build | Gradle (wrapper no repositório) |
+| Linguagem | Java — **APROVADO**; versão 25 LTS — **APROVADO** (2026-12-15) |
+| Build | Gradle 9 (wrapper no repositório; JDK baixado automaticamente pelo toolchain) |
 | Desktop | JavaFX (candidato) |
 | Banco | SQLite via sqlite-jdbc (inclui FTS5); migrações versionadas (Flyway como candidato) |
 | PDF incremental / selo | Apache PDFBox 3 (anotação /Stamp incremental validada na PoC) |
@@ -250,3 +250,5 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - **Sem exclusão física** de tipos e autores nesta versão: o banco recusa a exclusão e o usuário desativa. Registro inativo continua no histórico e nas consultas, mas não pode ser usado em novos protocolos. Isso é mais restritivo que "impedir exclusão de registros vinculados"; **PENDENTE**: confirmar ou permitir excluir registros nunca usados.
 - A numeração só reserva números para tipo cadastrado e ativo; o banco recusa sequência de tipo inexistente.
 - Ainda não implementados: política de busca de similaridade por tipo (§8), permissões e auditoria dos cadastros (§7).
+
+**2026-12-15 — APROVADO:** Java 25 (LTS mais recente) no lugar de Java 21, para maior período de suporte. Gradle atualizado de 8.14 para 9.9.4. Testes executados com `--enable-native-access=ALL-UNNAMED`, exigido pelo Java 25 para a biblioteca nativa do sqlite-jdbc; o mesmo parâmetro deverá constar do lançador do aplicativo. Versões curtas (26, 27) descartadas por terem suporte de apenas seis meses. A PoC em `poc/java` permanece em Java 21 por ser código descartável.
