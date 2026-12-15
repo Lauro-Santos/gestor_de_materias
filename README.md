@@ -10,7 +10,8 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 |---|---|
 | Núcleo de numeração (`dominio/numeracao`) | Implementado e testado: sequências geral e por tipo/ano, reserva, confirmação, liberação, reutilização manual |
 | Prova de conceito do selo em PDF assinado (`poc/`) | Parcial; ver [`poc/RELATORIO.md`](poc/RELATORIO.md) |
-| Banco de dados, interface, PDF, pesquisa, relatórios | Não iniciados |
+| Banco de dados da numeração (`infraestrutura/sqlite`) | SQLite com migração versionada, transações atômicas, recuperação de reservas e proteções no próprio banco |
+| Matérias, autores, tipos, interface, PDF, pesquisa, relatórios | Não iniciados |
 
 ## Stack
 
@@ -21,12 +22,15 @@ Java 21 com Gradle. Demais componentes no §15 do documento mestre.
 ```
 src/main/java/gestormaterias/
   dominio/         regras de negócio puras (sem interface, banco ou rede)
+  aplicacao/       casos de uso e portas (interfaces para banco, relógio etc.)
+  infraestrutura/  adaptadores (SQLite)
+src/main/resources/db/migracao/   migrações do banco (Flyway)
 src/test/java/     testes JUnit 5
 docs/              documento mestre
 poc/               provas de conceito (código descartável)
 ```
 
-As camadas `aplicacao`, `infraestrutura` e `apresentacao` serão criadas quando houver código para elas.
+A camada `apresentacao` (interface) será criada quando houver código para ela.
 
 ## Desenvolvimento
 
