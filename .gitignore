@@ -17,3 +17,4 @@ poc/saida/
 poc/*.zip
 poc/java/build/
 poc/java/.gradle/
+poc/saida-reais/

@@ -1,6 +1,6 @@
 # Relatório da prova de conceito: selo em PDF assinado
 
-Data: 2026-12-15. Estado: **parcial** — etapas automáticas com amostras sintéticas concluídas; faltam amostras reais (Gov.br/ICP-Brasil) e verificação manual (ITI, Adobe, visualizadores, impressão).
+Data: 2026-12-15. Estado: **parcial** — amostras sintéticas concluídas; primeira amostra real Gov.br testada automaticamente; faltam ITI, Adobe, visualizadores, impressão e demais amostras reais.
 
 ## O que foi testado
 
@@ -47,6 +47,24 @@ O DSS indica `INDETERMINATE` em todas as assinaturas, antes e depois do selo, po
 3. **O validador do pyHanko não serve para esta decisão.** Ele avisa que não foi projetado para DocMDP P3 e classifica qualquer anotação nova como `OTHER` (alteração não explicada), inclusive em assinaturas sem DocMDP. O pyHanko grava bem o selo, mas o aplicativo precisaria de outro validador, ou de uma regra própria de análise de diferenças, que seria uma evidência mais fraca por ser escrita por nós.
 4. **O DSS classifica corretamente** criação de anotação, alterações indefinidas, violação de DocMDP e diferença visual. Isso atende ao requisito de "verificar todas as assinaturas antes/depois" (RF092–096).
 5. **PDFBox gerou um arquivo malformado na primeira tentativa:** ao passar um conjunto explícito de objetos para `saveIncremental`, a tabela xref saiu com objeto duplicado, e o pyHanko recusou o arquivo. Corrigido usando o rastreamento automático do PDFBox 3. Lição para o aplicativo: toda saída deve ser relida e validada por um analisador independente antes de ser arquivada.
+
+## Amostra real R1 (Gov.br)
+
+Documento administrativo de 1 página, gerado no Google Docs e assinado pelo Gov.br. O arquivo contém dados pessoais e fica fora do Git (`poc/reais/`).
+
+Características da assinatura: uma assinatura de aprovação (`/Sig`), `adbe.pkcs7.detached`, **sem DocMDP**, emitida por "AC Final do Governo Federal do Brasil v1" e sem marca visual na página.
+
+| Verificação | Python | Java |
+|---|---|---|
+| Original preservado byte a byte | sim | sim |
+| Selo visível na impressão, sem cobrir o conteúdo | sim | sim |
+| Assinatura íntegra após o selo (pyHanko e DSS) | sim | sim |
+| DSS: alterações detectadas | só criação de anotação | só criação de anotação |
+| DSS: alterações indefinidas ou diferença visual | nenhuma | nenhuma |
+
+O DSS indica `INDETERMINATE / NO_CERTIFICATE_CHAIN_FOUND` **antes e depois** do selo, porque a raiz do Gov.br não foi carregada no validador. Os avisos "atributo signing-certificate ausente" e "tamanho de chave desconhecido" também já existem no original: são características da assinatura Gov.br (formato PKCS#7, não PAdES baseline), não efeito do selo.
+
+Ainda falta o veredito do validar.iti.gov.br e do Adobe sobre os arquivos selados.
 
 ## Conclusão preliminar sobre a stack
 
