@@ -1,6 +1,6 @@
 # Sistema de Protocolação de Matérias Legislativas — Documento mestre
 
-Versão 0.2 | 2026-12-15 | Estado: implementação iniciada (fundação e numeração)
+Versão 0.3 | 2026-12-15 | Estado: implementação iniciada (fundação e numeração); stack Java aprovada
 
 ## 0. Instruções para a IA que utilizar este documento
 
@@ -143,30 +143,32 @@ Cardinalidades: matéria 1:N versões; versão N:N autores/documentos; documento
 
 ## 15. Arquitetura de referência
 
-Monólito modular, arquitetura hexagonal, offline-first. Um aplicativo instalável, sem servidor obrigatório. Apresentação → casos de uso → domínio; portas definem contratos; adaptadores implementam persistência, PDF, arquivos, OCR, IA, portal, backup, relatórios. Domínio não depende de Qt, SQLite ou rede. Interface não acessa banco diretamente. Serviços de aplicação verificam permissões e coordenam transações. Tarefas longas em workers com progresso; escrita coordenada e instância única como referência. Adaptadores substituíveis; futura migração para PostgreSQL/serviço online não garantida sem trabalho adicional.
+Monólito modular, arquitetura hexagonal, offline-first. Um aplicativo instalável, sem servidor obrigatório. Apresentação → casos de uso → domínio; portas definem contratos; adaptadores implementam persistência, PDF, arquivos, OCR, IA, portal, backup, relatórios. Domínio não depende de interface gráfica, SQLite ou rede. Interface não acessa banco diretamente. Serviços de aplicação verificam permissões e coordenam transações. Tarefas longas em workers com progresso; escrita coordenada e instância única como referência. Adaptadores substituíveis; futura migração para PostgreSQL/serviço online não garantida sem trabalho adicional.
 
 Módulos: protocolação/numeração; matérias/versões; autores/tipos; selo/PDF; identidade/permissões; auditoria; pesquisa; acervo; relatórios; armazenamento/backup; configuração; suporte. Dependências explícitas, sem ciclos. Estrutura conceitual: `domain/`, `application/`, `infrastructure/`, `presentation/`, `shared/`, `resources/`, `migrations/`, `tests/`, `docs/`, `installer/`.
 
-### Stack candidata
+### Stack
+
+**APROVADO (2026-12-15):** linguagem única **Java**, decidida após a prova de conceito de selo em PDF assinado (`poc/RELATORIO.md`). Os demais componentes são **REFERÊNCIA** até prova de compatibilidade.
 
 | Componente | Tecnologia |
 |---|---|
-| Linguagem | Python |
-| Desktop | PySide6/Qt |
-| Banco | SQLite, SQLAlchemy, Alembic |
-| PDF incremental/assinaturas | pyHanko (candidato; anotações e validação exigem prova) |
-| Visualização PDF | PDFium/pypdfium2 |
-| OCR | Tesseract com português |
-| Pesquisa textual | SQLite FTS5 |
-| Semântica | Sentence Transformers + ONNX Runtime; candidato paraphrase-multilingual-MiniLM-L12-v2 |
-| Relatórios | ReportLab, openpyxl, CSV padrão |
-| Senhas | Argon2id |
-| Portal | HTTPX + Beautiful Soup; adaptadores específicos |
-| Testes | pytest |
-| Versionamento | Git |
-| Distribuição | Nuitka + Inno Setup |
+| Linguagem | Java 21 LTS — **APROVADO** |
+| Build | Gradle (wrapper no repositório) |
+| Desktop | JavaFX (candidato) |
+| Banco | SQLite via sqlite-jdbc (inclui FTS5); migrações versionadas (Flyway como candidato) |
+| PDF incremental / selo | Apache PDFBox 3 (anotação /Stamp incremental validada na PoC) |
+| Validação de assinaturas | DSS da Comissão Europeia (classificou anotação, DocMDP e alterações indefinidas na PoC) |
+| Visualização PDF | renderizador do PDFBox ou PDFium via binding (avaliar fidelidade) |
+| OCR | Tesseract via Tess4J |
+| Semântica | ONNX Runtime Java + tokenizers (DJL); modelo candidato paraphrase-multilingual-MiniLM-L12-v2 |
+| Relatórios | Apache POI (XLSX), PDFBox/OpenPDF (PDF), CSV padrão |
+| Senhas | Argon2id (Bouncy Castle ou argon2-jvm) |
+| Portal | java.net.http + jsoup; adaptadores específicos |
+| Testes | JUnit 5 |
+| Distribuição | jpackage (runtime embutido) + instalador Windows; avaliar assinatura de código |
 
-Não fixar versões sem prova de compatibilidade. Avaliar licenças de todas dependências e modelos, inclusive Qt, distribuição comercial e fontes. Alternativas: C#/.NET ou Tauri/Rust; PostgreSQL para futuro serviço. Nenhuma biblioteca foi homologada.
+Python (pyHanko) foi avaliado e descartado como stack principal: grava o selo corretamente, mas seu validador não reconhece anotações em PDFs assinados (classifica como alteração não explicada). Avaliar licenças: DSS (LGPL 2.1), JavaFX (GPL com Classpath Exception), PDFBox e POI (Apache 2.0), sqlite-jdbc (Apache 2.0), modelos e fontes. Alternativa futura: PostgreSQL para serviço centralizado.
 
 ## 16. Critérios de aceitação e provas de conceito
 
@@ -221,13 +223,19 @@ Estas referências são pontos de partida, não evidência de testes executados.
 
 **2026-12-15 — APROVADO:** início da implementação pela fundação do projeto e pelo núcleo de numeração em domínio puro (Python, pytest), sem interface, banco ou motor PDF.
 
-Decisões de **REFERÊNCIA** tomadas no código (`src/gestor_materias/domain/numeracao.py`), sujeitas à homologação:
+Decisões de **REFERÊNCIA** tomadas no código (hoje `src/main/java/gestormaterias/dominio/numeracao/Sequencia.java`), sujeitas à homologação:
 
 - Cada escopo (geral/ano; tipo/ano) é um agregado `Sequencia`; a reinicialização anual decorre de o exercício fazer parte do escopo.
 - Estados da atribuição: reservada, vigente, liberada (foi vigente; cancelamento ou correção) e descartada (reserva abandonada antes da confirmação, nunca vigente).
 - O maior número atribuído só avança na confirmação. Reserva descartada que ainda era o maior número em uso volta a ser o próximo automático; se um número maior já foi confirmado, ela vira lacuna, reutilizável apenas manualmente.
 - Atribuição manual (reutilização ou correção) exige justificativa no domínio; a permissão é verificada na camada de aplicação. Número manual acima do maior é aceito e, confirmado, eleva o limite da sequência automática.
 - Uma matéria tem no máximo um número vigente e uma reserva pendente por escopo; correção de número = reservar novo, liberar antigo, confirmar novo, na mesma transação.
-- Datas reais exigem fuso horário (UTC). Formato padrão com 3 dígitos (`PL 001/2026`), a tornar configurável.
+- Datas reais em `Instant` (UTC). Formato padrão com 3 dígitos (`PL 001/2026`), a tornar configurável.
 
 Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata data oficial, fuso institucional nem rascunhos na virada (pendentes no §2).
+
+**2026-12-15 — Prova de conceito de selo em PDF assinado:** concluída com amostras sintéticas (P1/P2/P3, múltiplas assinaturas, páginas mistas) e uma assinatura real Gov.br. Selo como anotação /Stamp incremental preservou a integridade em todos os casos; P1 e P2 são detectados como violação de DocMDP. Pendentes: veredito do ITI e do Adobe, Gov.br com duas assinaturas, ICP-Brasil embutida (adiada pelo usuário). Detalhes em `poc/RELATORIO.md`.
+
+**2026-12-15 — APROVADO:** stack Java (ver §15). Núcleo de numeração reescrito em Java com os mesmos testes; implementação Python removida.
+
+**PENDENTE (novo):** tratamento de PDFs que mencionam assinatura externa sem assinatura embutida (registrar código de verificação?) e de arquivos CAdES `.p7s`.
