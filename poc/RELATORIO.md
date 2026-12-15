@@ -66,6 +66,22 @@ O DSS indica `INDETERMINATE / NO_CERTIFICATE_CHAIN_FOUND` **antes e depois** do 
 
 Ainda falta o veredito do validar.iti.gov.br e do Adobe sobre os arquivos selados.
 
+## Amostra real R2 (plataforma de assinatura com ICP-Brasil)
+
+Documento de 3 páginas gerado no Word e processado por uma plataforma de assinatura eletrônica. O texto da página de "protocolo de ações" afirma que o documento foi assinado com certificado ICP-Brasil, e há um código de verificação no site da plataforma.
+
+**O PDF não contém assinatura digital embutida.** Não há `/ByteRange`, campo de assinatura nem `/AcroForm`; pyHanko e DSS confirmam zero assinaturas. É uma via visual: a assinatura criptográfica fica guardada na plataforma (provavelmente como arquivo CAdES `.p7s` separado ou como um PDF original assinado, que não é este).
+
+O selo foi aplicado normalmente nas 3 páginas, nas duas linguagens, como no caso S0 (sem assinatura).
+
+Consequências para o aplicativo:
+
+- a detecção de assinatura deve se basear na estrutura do PDF, nunca no texto. Um documento que *diz* estar assinado pode não ter assinatura nenhuma, e o sistema deve informar isso claramente (ex.: "nenhuma assinatura digital embutida; o documento menciona assinatura externa");
+- o sistema não consegue validar assinaturas guardadas em plataformas externas. Registrar o código de verificação informado pode ser útil, mas a validação continua sendo manual (**PENDENTE**: decidir se vale um campo para isso);
+- se a Câmara receber arquivos `.p7s` (CAdES destacado), será preciso decidir como tratá-los. O PDF dentro deles pode ser selado, mas a assinatura `.p7s` deixa de corresponder ao PDF selado (**PENDENTE**).
+
+A prova ainda precisa de uma amostra ICP-Brasil **embutida no PDF** (PAdES), como a gerada por Adobe, Assinador SERPRO ou pelo token/A1 do próprio usuário.
+
 ## Conclusão preliminar sobre a stack
 
 Com as amostras sintéticas, **Java tem vantagem**: numa única linguagem cobre gravação do selo (PDFBox) e validação que entende anotações e DocMDP (DSS). Em Python, a gravação funciona, mas a validação exigiria o DSS (Java) ou uma regra própria.
