@@ -1,0 +1,233 @@
+# Sistema de Protocolação de Matérias Legislativas — Documento mestre
+
+Versão 0.2 | 2026-12-15 | Estado: implementação iniciada (fundação e numeração)
+
+## 0. Instruções para a IA que utilizar este documento
+
+Este documento consolida o planejamento de Lauro para um aplicativo de secretaria de Câmara Municipal. Não iniciar código ou interface definitiva sem autorização. Preservar requisitos aprovados; distinguir propostas técnicas de decisões definitivas. Em caso de conflito, priorizar a decisão explícita mais recente. Não inventar regras regimentais, dados, capacidades de bibliotecas ou resultados de testes. Identificadores históricos RF são mantidos quando conhecidos; os primeiros requisitos foram consolidados por assunto, sem reconstruir artificialmente sua redação original. Registrar decisões futuras e atualizar este documento. Nenhuma prova de conceito foi executada.
+
+Estados: **APROVADO** = decisão explícita do usuário; **REFERÊNCIA** = proposta técnica adotada como base de engenharia, sujeita à homologação; **PENDENTE** = decisão ou validação ainda necessária; **FUTURO** = fora da primeira versão.
+
+## 1. Objetivo e escopo
+
+**APROVADO:** aplicativo desktop inicialmente para um computador, usado por Lauro e eventualmente pessoas de confiança. Protocolar matérias legislativas do exercício atual a partir de PDFs; cadastrar metadados; atribuir duas numerações; aplicar selo; arquivar; consultar e exportar. Tipos configuráveis para diferentes regimentos internos. Não importar bancos antigos de protocolos nem criar protocolos retroativos de exercícios anteriores. Preservar histórico produzido pelo próprio sistema. O usuário publica manualmente no site e no sistema de tramitação existente. Não substituir a tramitação legislativa.
+
+**FUTURO:** FUT001 publicação automática no portal; FUT002 serviço online; FUT003 banco centralizado; FUT004 acesso simultâneo em rede. Consulta online de leis é exceção aprovada, somente leitura, já no escopo.
+
+## 2. Fluxo principal e regras de numeração
+
+1. Importar PDF e verificar duplicidade e assinaturas.
+2. Criar rascunho persistente; escolher extração manual ou assistida.
+3. Selecionar tipo e autores; revisar ementa e dados extraídos.
+4. Consultar similaridade de ementas; apresentar alertas sem decidir mérito legislativo.
+5. Configurar selo e revisar todas as páginas.
+6. Confirmar; reservar números; gerar e validar PDF; arquivar internamente; confirmar transação; disponibilizar cópia externa; auditar.
+
+**APROVADO:** protocolo geral independente da sequência por tipo de matéria. Ambas reiniciam anualmente. Formato oficial número/ano, com sigla do tipo quando aplicável. Correção, cancelamento e reutilização manual autorizada de ambas as numerações; nunca preencher lacunas automaticamente. Contadores normais não retrocedem. Não permitir duplicidade de números vigentes no mesmo escopo (geral: ano; matéria: tipo e ano). Identificador interno imutável, independente da numeração pública. Reutilização sujeita às normas internas da Câmara. Referência: manter maior número já atribuído como limite inferior da próxima sequência automática; reservar e liberar números em transações; registrar vínculo histórico de cada atribuição.
+
+**PENDENTE:** comportamento exato da correção de data que atravessa exercício; proposta: impedir mudança de exercício na primeira versão, sem impedir correção de data dentro dele. Definir fuso institucional, regras de virada de ano, rascunhos remanescentes e tratamento de relógio incorreto. Não alterar documentos já publicados externamente de forma automática.
+
+## 3. Cadastros e extração
+
+**APROVADO:** autores cadastrados manualmente por exercício; selecionar apenas autores existentes, sem texto livre ou criação automática; múltiplos autores por matéria; copiar cadastro anterior com confirmação manual. Tipos permanentes, definidos pelo usuário, com sequências anuais independentes. Referência: nome, sigla, descrição opcional, ativo/inativo; impedir exclusão de registros vinculados; preservar nomes históricos. Autor: ID, nome, natureza pessoa/órgão, exercício, situação.
+
+RF030–035: extração manual e assistida, revisão humana, edição, identificação de campos ausentes, processamento local. Extrair tipo, ementa e autores candidatos; associar autores apenas aos cadastrados. Não inventar dados. OCR para digitalizações como referência; número e data atribuídos pelo sistema. RF036–040: cadastro anual de autores, seleção, múltiplos autores e cópia confirmada. RF058–061: cadastro permanente de tipos e sequências independentes.
+
+## 4. Selos e processamento PDF
+
+**APROVADO:** selo estreito e comprido, horizontal em sua forma natural, rotacionável para a lateral da página; posicionamento manual em células de grade; aplicar em todas as páginas; primeira página como referência; permitir posição, rotação e escala individual por página. Conteúdo textual personalizável. Modelos Institucional, Minimalista e Compacto em Linha. Logo somente nos dois primeiros, exclusivamente SVG, recolorido automaticamente em cinza claro ou na cor do selo. Compacto exclusivamente textual.
+
+RF041–049: grade, posicionamento, rotação, escala, prévia, limites de página. RF050–057: aplicação global, ajustes por página, restauração de padrão. RF062–068: conteúdo e identidade configuráveis. RF069–076: importação SVG, recoloração, preservação de geometria e proporção, tamanho e posição. RN020–022: logo opcional somente nos modelos Institucional e Minimalista; Compacto textual.
+
+**REFERÊNCIA:** dimensão inicial 75 × 15 mm ajustável; rotações de 90 graus; escala proporcional; grade não exportada; tamanho físico independente do zoom; alertar sobreposição de conteúdo; tratar páginas com tamanhos, CropBox e rotações diferentes. Campos essenciais: protocolo e identificação da matéria; opcionais: instituição, data/hora, município, departamento, CNPJ, texto livre. Fontes, borda, cor, transparência, espaçamento, ordem e logo configuráveis. Sanitizar SVG, rejeitar scripts, referências externas e raster embutido; preservar transparência. Guardar configuração histórica. Pendente: padrão global versus padrão por tipo e memória da última posição.
+
+**Assinaturas digitais:** não reconstruir nem rasterizar páginas. Candidato: anotação Stamp vetorial imprimível com aparência própria, gravada por atualização incremental. Uma imagem sobreposta também modifica o arquivo; preservar bytes assinados não garante aceitação da revisão posterior. DocMDP P1 proíbe alterações; P2 não autoriza carimbo como anotação; P3 pode admitir anotações, dependendo das demais restrições e do validador. Verificar todas as assinaturas antes/depois, permissões, revisões e confiança/certificados quando possível. Não confundir validade criptográfica com autorização de alterações. Não declarar selo coberto pela assinatura original. Testar Gov.br, ICP-Brasil, múltiplas assinaturas e visualizadores/impressão. Não remover assinatura nem achatar PDF assinado. Se incompatível ou inconclusivo, preservar original e sinalizar; **PENDENTE:** aprovação de comprovante separado e fluxo de entrega nesses casos. Não entregar silenciosamente PDF com assinatura comprometida.
+
+## 5. Armazenamento e consistência
+
+**APROVADO:** arquivamento automático, nomes gerados pelo software, pasta interna e pasta de fácil acesso escolhida pelo usuário. Banco com metadados; cópia externa para upload manual. RF024–029: diretório configurável, subpastas automáticas, arquivamento e acesso ao arquivo/pasta.
+
+**REFERÊNCIA:** preservar original e PDF protocolado internamente, incluindo versões; essa retenção amplia a decisão inicial de guardar somente o PDF final e é necessária para correções e assinaturas. Confirmar política de retenção permanente. Exemplo interno `documentos/<id>/v001/`; externo `2026/Projetos de Lei/PL 001-2026.pdf`. Usar caminhos relativos, nomes sanitizados, impedir colisões e travessia de diretório. Somente versão vigente na pasta externa. Abrir PDF/pasta, copiar caminho ou salvar cópia são funções propostas. Não considerar cópia no mesmo disco um backup.
+
+RF092–103: detectar assinaturas, analisar permissões, gravação incremental, validar após selo, preservar original, cópia interna, cópia externa nomeada, SHA-256, recuperação de operações, restaurar cópias externas, regenerar em correções e detectar divergências.
+
+### Protocolo transacional recuperável
+
+SQLite e arquivos não compartilham uma transação ACID única. Usar diário persistente e operações idempotentes: registrar intenção e reserva; gerar arquivos temporários; validar e sincronizar gravações; promover arquivos internos por renomeação atômica no mesmo volume; confirmar registro e números em transação SQLite; publicar cópia externa por arquivo temporário e substituição segura; concluir diário. Na reinicialização, reconciliar diário, banco e hashes; liberar reservas não consolidadas ou completar publicação já confirmada, sem duplicar matéria. Falha externa não desfaz protocolo confirmado: marcar exportação pendente e permitir repetição. Não sobrescrever arquivo externo não reconhecido sem aviso. Correção mantém versão anterior vigente até confirmação. Falha interna após commit exige recuperação, não reutilização automática de números. Testar interrupções em cada etapa.
+
+## 6. Rascunhos, correções e cancelamento
+
+**APROVADO:** rascunhos automáticos retomáveis sem consumo de números. RF104–111: criar, salvar automaticamente, retomar, múltiplos rascunhos, excluir, recuperar, preservar selo por página, prévia provisória. Referência: guardar PDF, dados, autores, modelo, posição por página, responsável, timestamps; não incluir em relatórios oficiais nem gerar cópia externa; sem expiração automática.
+
+Estados conceituais: importada → rascunho/revisão → processamento → protocolada. Correção cria nova versão; cancelamento é terminal. Estado de exportação externa separado do estado oficial. Rascunho não é protocolo.
+
+**APROVADO:** exatamente nove campos corrigíveis: número geral; número da matéria; tipo; ementa; autores; posição/escala/rotação do selo; modelo/aparência do selo; PDF original; data/hora oficial. Demais campos não editáveis diretamente. RF112–120: correção dos campos, versionamento, dados anteriores, justificativa, consulta histórica, cópia externa vigente, deduplicação interna, preservação da versão vigente em falha, data real independente da oficial. Referência: senha e permissão, justificativa obrigatória, snapshot integral de cada versão, nova validação do PDF substituído, regenerar a partir do original sem sobrepor selo anterior; compartilhar blobs idênticos por hash sem alterar versões. Data real da auditoria não editável. Alterar tipo exige validar sequência do novo tipo; alterar números libera antigos conforme autorização e regras regimentais.
+
+**APROVADO:** cancelamento definitivo, sem reativação; matéria pode ser novamente importada como novo registro. RF121–125: cancelar, impedir reativação, preservar histórico, liberar números para reutilização manual autorizada, retirar cópia externa. Referência: justificativa, senha, preservar originais e versões, não retroceder contadores. Não confundir cancelamento de protocolo com revogação de lei.
+
+## 7. Usuários, permissões e suporte
+
+**APROVADO:** administrador cria usuários; permissões individualmente configuráveis; suporte (Lauro) com acesso integral para manutenção. Segurança local sofisticada não é prioridade inicial. RF077–085: autenticação, administrador inicial, cadastro, controle de acesso, ativação/desativação, proteção de senhas, auditoria, reautenticação sensível, redefinição de senha. RF086–091: permissões granulares, superadmin, proteção da conta de suporte, manutenção, auditoria técnica e diagnóstico.
+
+Referência: suporte > administrador institucional > operador. Administrador gerencia usuários e permissões operacionais; não altera conta de suporte. Operações configuráveis: protocolar, consultar, exportar, corrigir, cancelar, reutilizar números, cadastrar autores/tipos, configurar selos. Gestão institucional, backup/restauração e usuários reservados ao ADM/suporte como padrão proposto. Diagnóstico, reparação, migração e parâmetros técnicos exclusivos do suporte. Senhas Argon2id, sem senha mestra universal. Chave digital exclusiva de suporte foi considerada interessante, mas implementação adiada; definir recuperação de acesso. Acesso integral funcional não significa poder burlar invariantes de integridade. Auditoria registra usuário, ação, objeto, valores anteriores/novos, motivo e data real. Proteção local não é inviolável contra administrador do sistema operacional.
+
+## 8. Duplicidade e similaridade
+
+**APROVADO:** bloquear duplicidade de matérias vigentes; alertar sobre ementas semelhantes para análise humana. PDF idêntico cancelado pode ser reimportado. Referência: detectar SHA-256 de original e versão protocolada, inclusive ao corrigir; excluir a própria matéria da comparação; oferecer retomada de rascunho idêntico. Hash não detecta documentos semanticamente iguais com bytes diferentes. Não permitir bypass de duplicidade exata em fluxo normal.
+
+RF126–136: hash, bloqueio, normalização, similaridade lexical e semântica, alerta, sensibilidade configurável, ordenação, consulta a documentos, confirmação humana, processamento local. Modelo semântico não determina redundância jurídica; resultados são escores, não probabilidades. Limiar inicial sugerido 75/100, a calibrar; 60 foi usado em simulação, não aprovado como padrão. Registrar confirmação do alerta como referência.
+
+**APROVADO:** análise automática ordinária apenas no exercício atual; exceção Projetos de Lei para detectar legislação existente sobre mesmo assunto. RF137–141: escopo anual, configuração por tipo, pesquisa de PLs anteriores como referência, comparação com leis, distinguir projetos de leis. Excluir canceladas da análise automática como proposta. A pesquisa manual histórica não sofre essa restrição. PL anterior não equivale a lei vigente; distinguir explicitamente.
+
+## 9. Acervo legislativo híbrido
+
+**APROVADO:** consultar acervo local e site oficial. RF142–152: acervo local, cadastro manual, importação PDF/CSV/Excel, consulta portal, conectores por fornecedor, modos local/online/híbrido, deduplicação, origem, sincronização, avisos de falha, protocolação offline. Não importar protocolos antigos por esse mecanismo. Lei: número, ano, tipo normativo, ementa, publicação, situação (vigente/revogada/parcial/desconhecida), texto integral, PDF/link, fonte, última coleta. Identidade deve incluir jurisdição e tipo normativo. Não inferir vigência sem evidência. Preservar divergências de fontes e permitir consulta oficial. API oficial preferida; HTML, PDFs e automação de navegação como alternativas. Respeitar condições do portal e limites de acesso. Falha online não bloqueia protocolo; mostrar cobertura incompleta. Não enviar documentos inéditos a serviços externos. **PENDENTE:** identificar portal real, validar conector e política de atualização.
+
+## 10. Backup e restauração
+
+**APROVADO:** híbrido completo semanal + incremental diário, destino configurável, retenção sugerida diária 30 dias e mensal 12 meses, compressão, verificação, backup manual e antes de atualizações, recuperação assistida. RF153–166: completo semanal, incremental diário, frequência/retenção, destino, execução pendente ao abrir, compressão, integridade, manual, pré-atualização, restauração por data, cópia preventiva, limpeza, notificação, consistência banco/documentos.
+
+Referência: destino em outro dispositivo físico; incluir banco, PDFs, versões, rascunhos, usuários, configurações, acervo e diário. Excluir cópias externas regeneráveis e índices reconstruíveis se documentado. Capturar snapshot consistente com API de backup SQLite e manifesto de arquivos imutáveis; não copiar banco ativo isoladamente ignorando WAL. Pausar alterações críticas durante snapshot ou usar geração consistente. Manifesto com hashes, versão, dependências e data. Limpeza preserva cadeias necessárias; restaurar em área temporária, validar, criar cópia preventiva, trocar dados com aplicativo fechado para escrita, reconciliar cópias externas. Backup no mesmo disco não protege contra falha física. RPO alvo 24h condicionado a backup bem-sucedido; RTO a definir. Testar restauração real, não apenas criação.
+
+## 11. Consultas e relatórios
+
+**REFERÊNCIA aprovada como base técnica:** pesquisa rápida (número, autor, palavras), avançada (filtros combináveis), documental (texto integral e OCR), semântica (significado). Histórico de todos exercícios registrados. Filtros: protocolo e número exatos/intervalo, ano, tipos, autores, período, situação, ementa, usuário, correções e assinaturas. Ordenação, paginação, abrir documento, filtros favoritos. Índice FTS5 e vetores locais; indexar versão vigente e separar consulta histórica. Reindexação recuperável; falha de índice não impede protocolo.
+
+Relatórios: livro geral de protocolos, por tipo, por autor, produção mensal/anual, canceladas, reutilizações, correções, auditoria, resultado personalizado. Exportar PDF, XLSX e CSV; XLS legado não confirmado. PDF com identidade institucional, período, filtros, data, emissor, paginação. CSV UTF-8 e separador configurável como proposta; proteger exportação tabular contra interpretação de fórmulas. Definir contagem de coautorias (matéria única no total, presença por autor), critérios de inclusão de canceladas e ordenação do livro. Respeitar permissões. Não misturar rascunhos com registros oficiais.
+
+## 12. Configurações gerais
+
+Institucionais: nome, município/UF, CNPJ, logo, departamento, identidade; protocolo e formatação; selos; armazenamento; sensibilidade de pesquisa; acervo e portal; backup; usuários; atualizações. Individuais: tema claro/escuro/sistema, filtros favoritos, ordenação e visualização. Técnicas: diagnóstico, parâmetros internos, migração, integridade. Alterações de identidade e modelos não modificam retroativamente documentos. Guardar snapshots históricos. Validar mudança de diretório e migrar arquivos de modo recuperável. Pendente: campos obrigatórios, padrão de selo por tipo, política de mudança de pasta e atualização.
+
+## 13. Requisitos não funcionais (metas propostas, não medidas)
+
+Referência de qualidade ISO/IEC 25010:2023. Máquina de referência: Windows 11 x64, SSD, CPU 4 núcleos, RAM 8 GB. RNF001 inicialização até 5 s; RNF002 busca por número até 300 ms; RNF003 textual até 1 s; RNF004 semântica até 3 s; RNF005 protocolo PDF comum até 5 s; RNF006 autosave até 1 s; RNF007 exportação 10 mil registros até 15 s. Definir corpus, tamanho de PDF comum, percentil, cache frio/quente e condições de medição; OCR e validação online separados. Capacidade de referência: 100 mil matérias, 100 GB de acervo, PDF 200 MB, 20+ exercícios; não limites artificiais.
+
+RNF008 offline essencial; 009 unicidade vigente; 010 recuperação de operações; 011 originais preservados; 012 integridade; 013 histórico; 014 recuperação de rascunhos; 015 falhas externas isoladas; 016 RPO 24h condicionado. RNF017 Argon2id; 018 autorização no núcleo; 019 auditoria; 020 proteção contra exclusão acidental; 021 português brasileiro; 022 Windows 11 x64; 023 escalas/resoluções; 024 interface responsiva durante tarefas longas; 025 atualizações sem perda; 026 migrações versionadas; 027 modularidade; 028 testes automatizados críticos; 029 logs técnicos; 030 proteção de dados pessoais conforme legislação aplicável. Referência adicional: teclado, contraste, mensagens claras, progresso e cancelamento seguro; não registrar senhas ou conteúdo sensível desnecessário em logs.
+
+## 14. Modelo de dados lógico preliminar
+
+SQLite local; PDFs no filesystem. PKs internas imutáveis; FKs habilitadas; timestamps reais com fuso/UTC e data oficial separada; índices únicos condicionais para atribuições vigentes. Modelo abaixo é conceitual, não DDL definitivo.
+
+| Entidade | Campos/relacionamentos essenciais |
+|---|---|
+| exercicios | id, ano único |
+| tipos_materia | id, nome, sigla, ativo, política de busca |
+| sequencias | exercício, escopo geral/tipo, maior número atribuído; chave única por escopo |
+| materias | id, estado, versão vigente, criação real, usuário criador |
+| materia_versoes | id, matéria, versão, exercício, tipo, números, ementa, data oficial, snapshot selo/tipo, motivo, autor da alteração, data real |
+| numeracoes | id, exercício, escopo, tipo quando aplicável, número, matéria/versão, estado reserva/vigente/liberada, datas |
+| autores | id, exercício, nome, natureza, ativo |
+| versao_autores | versão, autor, snapshot nome; relação N:N |
+| documentos | id, SHA-256, caminho relativo, tamanho, criação; blob imutável |
+| versao_documentos | versão, documento, papel original/protocolado/comprovante se aprovado |
+| assinaturas | documento, assinatura/revisão, resultado, permissões, validador, data |
+| rascunhos | id, usuário, documento, dados em preparação, selo, timestamps |
+| modelos_selo | id, tipo de modelo, configuração, versão |
+| posicoes_selo | versão/rascunho, página, coordenadas, escala, rotação |
+| usuarios | id, login único, nome, hash senha, nível, ativo |
+| permissoes | id, código único |
+| usuario_permissoes | usuário, permissão, concessão |
+| auditoria | id, usuário, ação, objeto, valores, motivo, data real |
+| configuracoes | chave, valor tipado, escopo institucional/técnico |
+| preferencias_usuario | usuário, chave, valor |
+| leis | id, jurisdição, tipo, número, ano, ementa, texto, situação |
+| fontes_legislativas | lei, origem, URL, coleta, dados de origem |
+| indices_textuais | índice FTS5 derivado |
+| vetores_semanticos | entidade/versão, modelo, vetor, hash texto |
+| backups | id, tipo, base, manifesto, destino, data, estado |
+| operacoes_pendentes | id idempotente, tipo, etapa, reserva, manifesto, erro |
+| migracoes | versão de esquema, data, resultado |
+
+Cardinalidades: matéria 1:N versões; versão N:N autores/documentos; documento 1:N assinaturas; exercício 1:N autores/sequências; tipo 1:N sequências/versões; usuário N:N permissões; lei 1:N fontes. Unicidade geral e por tipo em atribuições ativas; tratar NULL do escopo geral explicitamente em índices SQLite. Unicidade de documento vigente via tabela/índice de vínculos ativos, não unicidade global que impediria reimportação cancelada. Versões históricas imutáveis; ponteiro vigente atualizado atomicamente. Não excluir autores/tipos vinculados. Pendente: DER físico, DDL, índices, migrações, regras de integridade e testes de concorrência.
+
+## 15. Arquitetura de referência
+
+Monólito modular, arquitetura hexagonal, offline-first. Um aplicativo instalável, sem servidor obrigatório. Apresentação → casos de uso → domínio; portas definem contratos; adaptadores implementam persistência, PDF, arquivos, OCR, IA, portal, backup, relatórios. Domínio não depende de Qt, SQLite ou rede. Interface não acessa banco diretamente. Serviços de aplicação verificam permissões e coordenam transações. Tarefas longas em workers com progresso; escrita coordenada e instância única como referência. Adaptadores substituíveis; futura migração para PostgreSQL/serviço online não garantida sem trabalho adicional.
+
+Módulos: protocolação/numeração; matérias/versões; autores/tipos; selo/PDF; identidade/permissões; auditoria; pesquisa; acervo; relatórios; armazenamento/backup; configuração; suporte. Dependências explícitas, sem ciclos. Estrutura conceitual: `domain/`, `application/`, `infrastructure/`, `presentation/`, `shared/`, `resources/`, `migrations/`, `tests/`, `docs/`, `installer/`.
+
+### Stack candidata
+
+| Componente | Tecnologia |
+|---|---|
+| Linguagem | Python |
+| Desktop | PySide6/Qt |
+| Banco | SQLite, SQLAlchemy, Alembic |
+| PDF incremental/assinaturas | pyHanko (candidato; anotações e validação exigem prova) |
+| Visualização PDF | PDFium/pypdfium2 |
+| OCR | Tesseract com português |
+| Pesquisa textual | SQLite FTS5 |
+| Semântica | Sentence Transformers + ONNX Runtime; candidato paraphrase-multilingual-MiniLM-L12-v2 |
+| Relatórios | ReportLab, openpyxl, CSV padrão |
+| Senhas | Argon2id |
+| Portal | HTTPX + Beautiful Soup; adaptadores específicos |
+| Testes | pytest |
+| Versionamento | Git |
+| Distribuição | Nuitka + Inno Setup |
+
+Não fixar versões sem prova de compatibilidade. Avaliar licenças de todas dependências e modelos, inclusive Qt, distribuição comercial e fontes. Alternativas: C#/.NET ou Tauri/Rust; PostgreSQL para futuro serviço. Nenhuma biblioteca foi homologada.
+
+## 16. Critérios de aceitação e provas de conceito
+
+| ID | Cenário | Resultado esperado |
+|---|---|---|
+| AC01 | Protocolar dois tipos no mesmo ano | Geral avança em ambos; cada tipo tem sequência própria |
+| AC02 | Virada de ano | Novas sequências começam sem alterar histórico |
+| AC03 | Cancelar e reutilizar | Cancelada permanece histórica; novo ID; reutilização apenas manual autorizada |
+| AC04 | Importar PDF vigente idêntico | Bloqueio inclusive por suporte em fluxo normal |
+| AC05 | Ementa semelhante | Alerta, consulta e decisão humana; escopo anual correto |
+| AC06 | PL com lei semelhante | Resultado distingue lei de projeto e indica fonte |
+| AC07 | Portal offline | Protocolo disponível, cobertura da busca sinalizada |
+| AC08 | Fechar durante rascunho | Retomar dados persistidos sem número consumido |
+| AC09 | PDF com páginas mistas | Selo em todas as páginas permitidas, ajustes individuais preservados |
+| AC10 | PDF assinado | Original intacto; validar revisão antes/depois; incompatibilidade sinalizada |
+| AC11 | Corrigir qualquer dos nove campos | Nova versão, histórico intacto, auditoria e cópia vigente |
+| AC12 | Falha durante correção | Versão anterior permanece vigente se não houve commit |
+| AC13 | Interromper em cada etapa de protocolo | Recuperação idempotente, sem duplicidade ou perda silenciosa |
+| AC14 | Excluir/modificar cópia externa | Detectar e restaurar a partir do interno |
+| AC15 | Operador sem permissão | Operação negada também no caso de uso |
+| AC16 | Backup incremental e restauração | Banco e documentos correspondem ao mesmo ponto, hashes conferem |
+| AC17 | Atualizar identidade | PDFs históricos inalterados |
+| AC18 | Exportar relatório filtrado | Dados, totais e filtros corretos em PDF/XLSX/CSV |
+| AC19 | Migração interrompida | Recuperação ou rollback sem perda de dados |
+| AC20 | Corpus e máquina de referência | Medir metas RNF e documentar desvios |
+
+Provas prioritárias: PDF assinado Gov.br/ICP-Brasil (P1/P2/P3, sem DocMDP, múltiplas assinaturas), visualização e impressão; extração/OCR em documentos reais; similaridade lexical/semântica calibrada com ementas rotuladas; portal real; interrupções de energia simuladas; restauração de cadeias; desempenho; licenças. Testes unitários, integração, ponta a ponta e homologação pelo usuário. Não usar documentos confidenciais em testes externos sem autorização.
+
+## 17. Pendências e sequência de trabalho
+
+1. Revisar decisões pendentes: PDF incompatível com selo, retenção de originais/versões, datas entre exercícios, permissões finais, configurações padrão e recuperação de senha/suporte.
+2. Definir portal oficial e amostras de documentos; executar provas de conceito antes de comprometer motor PDF e IA.
+3. Detalhar DER físico, dicionário de dados, matriz de permissões, regras de estados e transações, contratos entre módulos.
+4. Consolidar SRS e rastreabilidade RF/RNF → critérios de aceitação → testes; IDs RF001–023 e demais redações históricas não recuperadas literalmente devem ser reconciliados, não inventados. Novos requisitos de consultas/configurações receberão IDs após revisão.
+5. Definir instalador, atualizações, migrações, rollback, desinstalação sem apagar dados, manual técnico e licenciamento.
+6. Definir fluxos de UX e interface definitiva somente após autorização; implementar núcleo, depois interface, testar e homologar.
+
+## 18. Referências técnicas para verificação futura
+
+- ITI: https://validar.iti.gov.br/ — validação oficial; não pressupor que aceita toda anotação.
+- pyHanko: https://docs.pyhanko.eu/
+- Apache PDFBox: https://pdfbox.apache.org/ — alternativa a investigar.
+- SQLite: https://sqlite.org/whentouse.html ; https://sqlite.org/fts5.html ; https://sqlite.org/backup.html
+- Qt for Python: https://doc.qt.io/qtforpython-6/
+- OWASP Password Storage Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+- Sentence Transformers: https://www.sbert.net/
+- ISO/IEC 25010:2023 — modelo de qualidade.
+
+Estas referências são pontos de partida, não evidência de testes executados. Este documento não constitui código, homologação, parecer jurídico ou garantia de preservação de assinaturas.
+
+## 19. Registro de implementação
+
+**2026-12-15 — APROVADO:** início da implementação pela fundação do projeto e pelo núcleo de numeração em domínio puro (Python, pytest), sem interface, banco ou motor PDF.
+
+Decisões de **REFERÊNCIA** tomadas no código (`src/gestor_materias/domain/numeracao.py`), sujeitas à homologação:
+
+- Cada escopo (geral/ano; tipo/ano) é um agregado `Sequencia`; a reinicialização anual decorre de o exercício fazer parte do escopo.
+- Estados da atribuição: reservada, vigente, liberada (foi vigente; cancelamento ou correção) e descartada (reserva abandonada antes da confirmação, nunca vigente).
+- O maior número atribuído só avança na confirmação. Reserva descartada que ainda era o maior número em uso volta a ser o próximo automático; se um número maior já foi confirmado, ela vira lacuna, reutilizável apenas manualmente.
+- Atribuição manual (reutilização ou correção) exige justificativa no domínio; a permissão é verificada na camada de aplicação. Número manual acima do maior é aceito e, confirmado, eleva o limite da sequência automática.
+- Uma matéria tem no máximo um número vigente e uma reserva pendente por escopo; correção de número = reservar novo, liberar antigo, confirmar novo, na mesma transação.
+- Datas reais exigem fuso horário (UTC). Formato padrão com 3 dígitos (`PL 001/2026`), a tornar configurável.
+
+Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata data oficial, fuso institucional nem rascunhos na virada (pendentes no §2).
