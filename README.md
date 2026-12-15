@@ -11,7 +11,8 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Núcleo de numeração (`dominio/numeracao`) | Implementado e testado: sequências geral e por tipo/ano, reserva, confirmação, liberação, reutilização manual |
 | Prova de conceito do selo em PDF assinado (`poc/`) | Parcial; ver [`poc/RELATORIO.md`](poc/RELATORIO.md) |
 | Banco de dados da numeração (`infraestrutura/sqlite`) | SQLite com migração versionada, transações atômicas, recuperação de reservas e proteções no próprio banco |
-| Matérias, autores, tipos, interface, PDF, pesquisa, relatórios | Não iniciados |
+| Cadastros de tipos de matéria e autores (`dominio/cadastros`) | Implementados e testados: duplicidade sem diferenciar acentos/caixa, ativar/desativar, autores por exercício, cópia confirmada entre exercícios |
+| Matérias e versões, usuários, interface, PDF, pesquisa, relatórios | Não iniciados |
 
 ## Stack
 

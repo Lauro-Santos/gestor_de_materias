@@ -14,5 +14,9 @@ public interface UnidadeDeTrabalho {
     /** Repositórios vinculados à transação em curso. */
     interface Repositorios {
         RepositorioDeSequencias sequencias();
+
+        RepositorioDeTipos tipos();
+
+        RepositorioDeAutores autores();
     }
 }

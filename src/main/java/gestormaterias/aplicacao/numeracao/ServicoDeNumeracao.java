@@ -2,6 +2,9 @@ package gestormaterias.aplicacao.numeracao;
 
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.dominio.RegistroInativo;
+import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.Sequencia;
@@ -27,11 +30,16 @@ public final class ServicoDeNumeracao {
         this.relogio = Objects.requireNonNull(relogio);
     }
 
-    /** Reserva o próximo protocolo geral e o próximo número do tipo, atomicamente. */
+    /** Reserva o próximo protocolo geral e o próximo número do tipo, atomicamente. O tipo deve estar ativo. */
     public ReservaDeNumeros reservar(String materiaId, int exercicio, String tipoId) {
         Escopo geral = Escopo.geral(exercicio);
         Escopo materia = Escopo.materia(exercicio, tipoId);
         return uow.executar(r -> {
+            TipoDeMateria tipo = r.tipos().buscar(tipoId)
+                    .orElseThrow(() -> new RegistroInexistente("tipo de matéria não encontrado"));
+            if (!tipo.ativo()) {
+                throw new RegistroInativo("o tipo \"" + tipo.nome() + "\" está inativo");
+            }
             Instant agora = relogio.agora();
             Sequencia sg = r.sequencias().carregar(geral);
             Sequencia sm = r.sequencias().carregar(materia);

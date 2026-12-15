@@ -1,6 +1,8 @@
 package gestormaterias.infraestrutura.sqlite;
 
+import gestormaterias.aplicacao.portas.RepositorioDeAutores;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
+import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -20,8 +22,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         try (Connection c = banco.conectar()) {
             c.setAutoCommit(false);
             try {
-                RepositorioDeSequencias sequencias = new RepositorioDeSequenciasSqlite(c);
-                T resultado = trabalho.apply(() -> sequencias);
+                T resultado = trabalho.apply(new RepositoriosSqlite(c));
                 c.commit();
                 return resultado;
             } catch (RuntimeException | Error e) {
@@ -33,6 +34,42 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
             }
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha de acesso ao banco", e);
+        }
+    }
+
+    /** Repositórios criados sob demanda, todos sobre a mesma conexão (mesma transação). */
+    private static final class RepositoriosSqlite implements Repositorios {
+        private final Connection c;
+        private RepositorioDeSequencias sequencias;
+        private RepositorioDeTipos tipos;
+        private RepositorioDeAutores autores;
+
+        RepositoriosSqlite(Connection c) {
+            this.c = c;
+        }
+
+        @Override
+        public RepositorioDeSequencias sequencias() {
+            if (sequencias == null) {
+                sequencias = new RepositorioDeSequenciasSqlite(c);
+            }
+            return sequencias;
+        }
+
+        @Override
+        public RepositorioDeTipos tipos() {
+            if (tipos == null) {
+                tipos = new RepositorioDeTiposSqlite(c);
+            }
+            return tipos;
+        }
+
+        @Override
+        public RepositorioDeAutores autores() {
+            if (autores == null) {
+                autores = new RepositorioDeAutoresSqlite(c);
+            }
+            return autores;
         }
     }
 

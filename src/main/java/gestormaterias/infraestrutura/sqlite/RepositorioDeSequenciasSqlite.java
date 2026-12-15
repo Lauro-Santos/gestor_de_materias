@@ -1,5 +1,8 @@
 package gestormaterias.infraestrutura.sqlite;
 
+import static gestormaterias.infraestrutura.sqlite.Jdbc.instante;
+import static gestormaterias.infraestrutura.sqlite.Jdbc.texto;
+
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
@@ -10,7 +13,6 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -174,17 +176,5 @@ final class RepositorioDeSequenciasSqlite implements RepositorioDeSequencias {
                 instante(rs.getString("confirmada_em")),
                 instante(rs.getString("encerrada_em")),
                 rs.getString("motivo_encerramento"));
-    }
-
-    private static Instant instante(String s) {
-        return s == null ? null : Instant.parse(s);
-    }
-
-    private static void texto(PreparedStatement ps, int i, String valor) throws SQLException {
-        if (valor == null) {
-            ps.setNull(i, Types.VARCHAR);
-        } else {
-            ps.setString(i, valor);
-        }
     }
 }

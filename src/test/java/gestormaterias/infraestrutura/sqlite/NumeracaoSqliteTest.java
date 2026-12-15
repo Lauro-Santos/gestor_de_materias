@@ -40,7 +40,25 @@ class NumeracaoSqliteTest {
     UnidadeDeTrabalhoSqlite uow;
     ServicoDeNumeracao servico;
 
+    final java.util.Map<String, String> tipos = new java.util.HashMap<>();
+
+    /** Identificador do tipo cadastrado com a sigla informada. */
+    String tipo(String sigla) {
+        return tipos.get(sigla);
+    }
+
     @BeforeEach
+    void preparar() {
+        abrir();
+        cadastrarTipos();
+    }
+
+    void cadastrarTipos() {
+        var servicoTipos = new gestormaterias.aplicacao.cadastros.ServicoDeTipos(uow, RELOGIO);
+        tipos.put("PL", servicoTipos.cadastrar("Projeto de Lei", "PL", null).id());
+        tipos.put("REQ", servicoTipos.cadastrar("Requerimento", "REQ", null).id());
+    }
+
     void abrir() {
         arquivo = pasta.resolve("dados/protocolo.db");
         banco = BancoSqlite.abrir(arquivo);
@@ -70,13 +88,13 @@ class NumeracaoSqliteTest {
         @Test
         @DisplayName("AC01 persistido: geral e tipos avançam de forma independente, inclusive após reiniciar")
         void ac01ComReinicio() {
-            assertEquals(1, protocolar("m1", "PL").numeroGeral());
-            assertEquals(2, protocolar("m2", "REQ").numeroGeral());
+            assertEquals(1, protocolar("m1", tipo("PL")).numeroGeral());
+            assertEquals(2, protocolar("m2", tipo("REQ")).numeroGeral());
             reiniciar();
-            ReservaDeNumeros r3 = protocolar("m3", "PL");
+            ReservaDeNumeros r3 = protocolar("m3", tipo("PL"));
             assertEquals(3, r3.numeroGeral());
             assertEquals(2, r3.numeroMateria());
-            assertEquals(1, carregar(Escopo.materia(2026, "REQ")).maiorAtribuido());
+            assertEquals(1, carregar(Escopo.materia(2026, tipo("REQ"))).maiorAtribuido());
         }
 
         @Test
@@ -105,7 +123,7 @@ class NumeracaoSqliteTest {
         @Test
         @DisplayName("correção de número (liberar antigo e confirmar novo) grava na ordem certa")
         void correcao() {
-            protocolar("m1", "PL");
+            protocolar("m1", tipo("PL"));
             uow.executar(r -> {
                 Sequencia s = r.sequencias().carregar(Escopo.geral(2026));
                 Atribuicao antigo = s.vigenteDaMateria("m1").orElseThrow();
@@ -123,10 +141,10 @@ class NumeracaoSqliteTest {
         @Test
         @DisplayName("migrações não são reaplicadas ao reabrir")
         void reabrirNaoRecria() {
-            protocolar("m1", "PL");
+            protocolar("m1", tipo("PL"));
             reiniciar();
             reiniciar();
-            assertEquals(2, servico.reservar("m2", 2026, "PL").numeroGeral());
+            assertEquals(2, servico.reservar("m2", 2026, tipo("PL")).numeroGeral());
         }
     }
 
@@ -145,18 +163,18 @@ class NumeracaoSqliteTest {
             }));
             reiniciar();
             assertEquals(0, carregar(Escopo.geral(2026)).atribuicoes().size());
-            assertEquals(1, servico.reservar("m1", 2026, "PL").numeroGeral());
+            assertEquals(1, servico.reservar("m1", 2026, tipo("PL")).numeroGeral());
         }
 
         @Test
         @DisplayName("AC13: queda após reservar e antes de confirmar; recuperação descarta sem criar lacuna")
         void quedaEntreReservaEConfirmacao() {
-            protocolar("m1", "PL");
-            servico.reservar("m2", 2026, "PL"); // arquivos seriam gerados aqui; o aplicativo cai
+            protocolar("m1", tipo("PL"));
+            servico.reservar("m2", 2026, tipo("PL")); // arquivos seriam gerados aqui; o aplicativo cai
             reiniciar();
 
             assertEquals(2, servico.descartarReservasPendentes("reserva não consolidada após reinício"));
-            ReservaDeNumeros r = protocolar("m2", "PL");
+            ReservaDeNumeros r = protocolar("m2", tipo("PL"));
             assertEquals(2, r.numeroGeral(), "o número não consolidado volta a ser o próximo");
             assertEquals(2, r.numeroMateria());
             assertEquals(0, servico.descartarReservasPendentes("nada pendente"));
@@ -171,7 +189,7 @@ class NumeracaoSqliteTest {
                 List<Callable<ReservaDeNumeros>> tarefas = new ArrayList<>();
                 for (int i = 0; i < total; i++) {
                     String materia = "m" + i;
-                    String tipo = i % 2 == 0 ? "PL" : "REQ";
+                    String tipo = i % 2 == 0 ? tipo("PL") : tipo("REQ");
                     // cada thread usa sua própria instância, como dois processos sobre o mesmo arquivo
                     tarefas.add(() -> new ServicoDeNumeracao(
                             new UnidadeDeTrabalhoSqlite(BancoSqlite.abrir(arquivo)), RELOGIO)
@@ -207,8 +225,8 @@ class NumeracaoSqliteTest {
 
         @BeforeEach
         void dados() {
-            protocolar("m1", "PL");
-            protocolar("m2", "PL");
+            protocolar("m1", tipo("PL"));
+            protocolar("m2", tipo("PL"));
         }
 
         @Test
