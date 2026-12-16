@@ -84,6 +84,21 @@ public final class Pdfs {
         }
     }
 
+    /** Páginas com tamanho, rotação e área visível (CropBox) diferentes, como em PDFs reais. */
+    public static Path misto(Path arquivo) {
+        try (PDDocument doc = new PDDocument()) {
+            preencher(doc, 3, "Paginas mistas");
+            doc.getPage(1).setRotation(90);
+            PDPage terceira = doc.getPage(2);
+            terceira.setMediaBox(new PDRectangle(0, 0, 842, 595)); // A4 deitada
+            terceira.setCropBox(new PDRectangle(100, 50, 600, 450));
+            doc.save(arquivo.toFile());
+            return arquivo;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     public static Path escrever(Path arquivo, byte[] conteudo) {
         try {
             Files.write(arquivo, conteudo);

@@ -11,6 +11,7 @@ import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
 import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
+import gestormaterias.infraestrutura.pdf.GeradorDeSeloPdfBox;
 import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -75,7 +76,7 @@ final class Ambiente {
 
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
-                new AnalisadorPdfBox());
+                new AnalisadorPdfBox(), new GeradorDeSeloPdfBox());
     }
 
     /** Cria um operador com as permissões dadas, já com a senha definitiva {@link #SENHA}. */

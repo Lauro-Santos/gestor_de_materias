@@ -5,6 +5,7 @@ import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
 import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.dominio.ErroDeDominio;
@@ -28,6 +29,10 @@ import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.FormatoNumero;
 import gestormaterias.dominio.numeracao.Sequencia;
 import gestormaterias.dominio.rascunhos.Rascunho;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.FormaDeEntrega;
+import gestormaterias.dominio.selo.ModeloDeSelo;
+import gestormaterias.dominio.selo.PosicaoDoSelo;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -490,21 +495,44 @@ public final class ConsoleDeTestes {
             t.linha("  Ementa: " + r.ementa().orElse("(não informada)"));
             t.linha("  Autores: " + (r.autorIds().isEmpty() ? "(não informados)"
                     : r.autorIds().stream().map(this::nomeDoAutor).collect(Collectors.joining("; "))));
+            boolean comSelo = RecepcaoDePdf.formaPara(doc) == FormaDeEntrega.SELO;
+            t.linha("  Entrega: " + RecepcaoDePdf.formaPara(doc).descricao());
+            if (comSelo) {
+                t.linha("  Selo: " + r.selo().descricao());
+            }
             t.linha("  Criado em " + dataHora(r.criadoEm()) + ", alterado em " + dataHora(r.alteradoEm()));
             t.linha(" E  Preencher ou alterar os dados");
+            if (comSelo) {
+                t.linha(" S  Configurar o selo (modelo, posição, ajustes por página)");
+            }
+            t.linha(" V  Gerar prévia" + (comSelo ? " do PDF com selo" : " do comprovante") + " (não consome número)");
             t.linha(" P  Protocolar (atribui os números)");
             t.linha(" D  Descartar o rascunho");
             t.linha(" 0  Voltar (o rascunho fica guardado)");
             String op = t.perguntar("Opção: ").toLowerCase();
             switch (op) {
                 case "e" -> r = editarRascunho(r);
+                case "s" -> {
+                    if (comSelo) {
+                        r = s.rascunhos().definirSelo(sessao, r.id(), lerSelo(r.selo(), doc.paginas()));
+                        t.linha("Selo salvo. Use V para ver a prévia.");
+                    } else {
+                        t.linha("Opção inválida.");
+                    }
+                }
+                case "v" -> {
+                    Path previa = s.rascunhos().previa(sessao, r.id());
+                    t.linha("Prévia gerada (abra no leitor de PDF; é sobrescrita a cada nova prévia):");
+                    t.linha("  " + previa);
+                }
                 case "p" -> {
                     Materia m = s.materias().protocolar(sessao, r.id());
                     VersaoDaMateria v = m.vigente();
                     t.linha();
                     t.linha("PROTOCOLADA: " + v.identificacao() + "   protocolo geral " + v.protocoloGeral()
                             + "   em " + dataHora(v.dataOficial()));
-                    t.linha("(o selo no PDF ainda não é aplicado: é a próxima etapa do desenvolvimento)");
+                    t.linha((v.formaDeEntrega() == FormaDeEntrega.SELO ? "PDF com selo: " : "Comprovante: ")
+                            + s.rascunhos().caminhoDoPdf(sessao, v.documentoProtocolado()));
                     return;
                 }
                 case "d" -> {
@@ -546,6 +574,50 @@ public final class ConsoleDeTestes {
         Rascunho salvo = s.rascunhos().salvar(sessao, r.id(), tipoId, ementa, autorIds);
         t.linha("Rascunho salvo.");
         return salvo;
+    }
+
+    /** Pergunta modelo, posição de todas as páginas e ajustes individuais; Enter mantém. */
+    private ConfiguracaoDoSelo lerSelo(ConfiguracaoDoSelo atual, int paginas) {
+        t.linha("(Enter mantém o valor atual; digite - para desistir)");
+        ModeloDeSelo[] modelos = ModeloDeSelo.values();
+        for (int i = 0; i < modelos.length; i++) {
+            t.linha("   " + (i + 1) + ") " + modelos[i].descricao());
+        }
+        String respModelo = ler("Modelo [" + atual.modelo().descricao() + "]: ");
+        ConfiguracaoDoSelo cfg = respModelo.isEmpty() ? atual : atual.comModelo(item(List.of(modelos), respModelo));
+        t.linha("Posição: célula:rotação:escala. Células como a página aparece na tela:");
+        t.linha("   1 2 3   (topo)");
+        t.linha("   4 5 6   (meio)");
+        t.linha("   7 8 9   (base)");
+        t.linha("Rotação 0, 90, 180 ou 270 (90 = selo em pé, lendo de baixo para cima). Escala de 50 a 200 (%).");
+        t.linha("Exemplos: 3 (topo à direita, deitado)   4:90 (em pé na lateral esquerda)   9:0:80");
+        String respPos = ler("Todas as páginas [" + cfg.padrao().codigo() + "]: ");
+        if (!respPos.isEmpty()) {
+            cfg = cfg.comPadrao(PosicaoDoSelo.ler(respPos));
+        }
+        t.linha("Ajustes de páginas específicas (o PDF tem " + paginas + "): página=posição, separados por vírgula;");
+        t.linha("\"0\" remove todos os ajustes; \"página=\" (sem posição) volta aquela página ao padrão.");
+        String atuais = cfg.ajustes().isEmpty() ? "nenhum" : cfg.codigo().substring(cfg.codigo().lastIndexOf('|') + 1);
+        String respAjustes = ler("Ajustes [" + atuais + "]: ");
+        if (respAjustes.equals("0")) {
+            cfg = cfg.semAjustes();
+        } else if (!respAjustes.isEmpty()) {
+            for (String item : respAjustes.split(",")) {
+                String[] kv = item.split("=", -1);
+                if (kv.length != 2) {
+                    throw new ErroDeDominio("ajuste inválido: \"" + item.strip() + "\" (use página=posição, ex.: 2=4:90)");
+                }
+                int pagina;
+                try {
+                    pagina = Integer.parseInt(kv[0].strip());
+                } catch (NumberFormatException e) {
+                    throw new ErroDeDominio("página inválida: \"" + kv[0].strip() + "\"");
+                }
+                cfg = kv[1].isBlank() ? cfg.semAjuste(pagina) : cfg.comAjuste(pagina, PosicaoDoSelo.ler(kv[1]));
+            }
+        }
+        cfg.exigirPaginas(paginas);
+        return cfg;
     }
 
     private String descreverRascunho(Rascunho r) {
@@ -653,6 +725,16 @@ public final class ConsoleDeTestes {
                 t.linha("  PDF original: " + v.nomeArquivoOriginal() + " (" + doc.resumo() + ")   SHA-256 "
                         + Documento.abreviar(doc.hash()) + "…");
                 t.linha("    guardado em " + s.rascunhos().caminhoDoPdf(sessao, doc.hash()));
+                if (v.documentoProtocolado() == null) {
+                    t.linha("  PDF protocolado: (protocolada antes do selo; uma correção gera o PDF protocolado)");
+                } else {
+                    t.linha("  Entrega: " + v.formaDeEntrega().descricao());
+                    if (v.selo() != null) {
+                        t.linha("  Selo: " + v.selo().descricao());
+                    }
+                    t.linha("  " + (v.formaDeEntrega() == FormaDeEntrega.SELO ? "PDF com selo" : "Comprovante") + ": "
+                            + s.rascunhos().caminhoDoPdf(sessao, v.documentoProtocolado()));
+                }
             } else {
                 t.linha("  PDF original: (protocolada sem PDF, antes do módulo de PDF)");
             }
@@ -720,6 +802,13 @@ public final class ConsoleDeTestes {
         String respPdf = ler("Substituir o PDF original: caminho do novo arquivo [manter " + atualPdf + "]: ");
         if (!respPdf.isBlank()) {
             c.pdfOriginal(caminho(respPdf));
+        } else if (v.selo() != null || (v.pdfOriginal().isPresent() && v.documentoProtocolado() == null)) {
+            ConfiguracaoDoSelo atual = v.selo() != null ? v.selo() : ConfiguracaoDoSelo.PADRAO;
+            t.linha("Selo atual: " + (v.selo() != null ? atual.descricao() : "nenhum (protocolada antes do selo)"));
+            if (t.perguntar("Corrigir o selo (modelo ou posição)? (S/N): ").equalsIgnoreCase("s")) {
+                int paginas = s.rascunhos().documento(sessao, v.documentoOriginal()).orElseThrow().paginas();
+                c.selo(lerSelo(atual, paginas));
+            }
         }
 
         Correcao correcao = c.montar();

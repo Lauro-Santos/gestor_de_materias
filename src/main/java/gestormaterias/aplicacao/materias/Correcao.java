@@ -1,5 +1,6 @@
 package gestormaterias.aplicacao.materias;
 
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -20,7 +21,8 @@ public record Correcao(
         Integer numeroGeral,
         Integer numeroMateria,
         Instant dataOficial,
-        Path pdfOriginal) {
+        Path pdfOriginal,
+        ConfiguracaoDoSelo selo) {
 
     public static Builder motivo(String motivo) {
         return new Builder(motivo);
@@ -35,6 +37,7 @@ public record Correcao(
         private Integer numeroMateria;
         private Instant dataOficial;
         private Path pdfOriginal;
+        private ConfiguracaoDoSelo selo;
 
         private Builder(String motivo) {
             this.motivo = motivo;
@@ -48,9 +51,11 @@ public record Correcao(
         public Builder dataOficial(Instant v) { dataOficial = Objects.requireNonNull(v); return this; }
         /** Arquivo que substitui o PDF original (o anterior continua guardado no histórico). */
         public Builder pdfOriginal(Path v) { pdfOriginal = Objects.requireNonNull(v); return this; }
+        /** Novo modelo e posições do selo (campos "aparência" e "posição, escala ou rotação"). */
+        public Builder selo(ConfiguracaoDoSelo v) { selo = Objects.requireNonNull(v); return this; }
 
         public Correcao montar() {
-            return new Correcao(motivo, ementa, autorIds, tipoId, numeroGeral, numeroMateria, dataOficial, pdfOriginal);
+            return new Correcao(motivo, ementa, autorIds, tipoId, numeroGeral, numeroMateria, dataOficial, pdfOriginal, selo);
         }
     }
 }

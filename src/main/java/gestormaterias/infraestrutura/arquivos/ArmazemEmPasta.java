@@ -92,6 +92,46 @@ public final class ArmazemEmPasta implements ArmazemDeDocumentos {
     }
 
     @Override
+    public Path novoTemporario() {
+        return temporarios.resolve(UUID.randomUUID() + ".parcial");
+    }
+
+    @Override
+    public Recebido adotar(Path temporario) {
+        Path t = temporario.toAbsolutePath().normalize();
+        if (!temporarios.equals(t.getParent())) {
+            throw new IllegalArgumentException("arquivo fora da área temporária: " + temporario);
+        }
+        MessageDigest sha = sha256();
+        long total = 0;
+        try (FileChannel canal = FileChannel.open(t, StandardOpenOption.READ, StandardOpenOption.WRITE);
+                InputStream in = Channels.newInputStream(canal)) {
+            byte[] buf = new byte[BUFFER];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                sha.update(buf, 0, n);
+            }
+            canal.force(true);
+        } catch (IOException e) {
+            throw new UncheckedIOException("não foi possível ler o arquivo gerado", e);
+        }
+        return new Recebido(HexFormat.of().formatHex(sha.digest()), total, t);
+    }
+
+    @Override
+    public Path previa(String nome) {
+        Path pasta = raiz.resolve("previas");
+        try {
+            Files.createDirectories(pasta);
+        } catch (IOException e) {
+            throw new UncheckedIOException("não foi possível criar a pasta de prévias", e);
+        }
+        String limpo = nome.replaceAll("[^A-Za-z0-9._-]", "_");
+        return pasta.resolve(limpo);
+    }
+
+    @Override
     public void promover(Recebido recebido) {
         Path definitivo = caminho(recebido.hash());
         try {

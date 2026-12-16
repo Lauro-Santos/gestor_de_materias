@@ -14,9 +14,10 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Cadastros de tipos de matéria e autores (`dominio/cadastros`) | Implementados e testados: duplicidade sem diferenciar acentos/caixa, ativar/desativar, autores por exercício, cópia confirmada entre exercícios |
 | Matérias com versões (`dominio/materias`) | Implementadas e testadas: protocolo em duas etapas, correção com motivo e histórico de versões, cancelamento que libera os números |
 | Usuários, permissões e auditoria (`dominio/identidade`, `dominio/auditoria`) | Implementados e testados: papéis suporte/administrador/operador, permissões por operador, senhas Argon2id, senha temporária, bloqueio de 15 min após 5 senhas erradas (exceto suporte), confirmação por senha em correção e cancelamento, auditoria imutável |
-| Importação de PDF e rascunhos (`dominio/documentos`, `dominio/rascunhos`) | Implementados e testados: PDF guardado intacto pelo SHA-256, contagem de páginas e assinaturas, rascunho retomável que não consome número, bloqueio de PDF idêntico ao de matéria vigente, protocolo a partir do rascunho, correção do PDF original. **Selo ainda não aplicado** |
+| Importação de PDF e rascunhos (`dominio/documentos`, `dominio/rascunhos`) | Implementados e testados: PDF guardado intacto pelo SHA-256, contagem de páginas e assinaturas, rascunho retomável que não consome número, bloqueio de PDF idêntico ao de matéria vigente, protocolo a partir do rascunho, correção do PDF original |
+| Selo e comprovante (`dominio/selo`, `infraestrutura/pdf`) | Implementados e testados: três modelos, grade 3 × 3, rotação, escala e ajuste por página, gravação incremental que preserva o original, prévia, comprovante separado para PDF assinado, correção do selo |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Selo no PDF, cópia externa, interface definitiva, pesquisa, relatórios, backup | Não iniciados |
+| Cópia externa, validação de assinaturas, interface definitiva, pesquisa, relatórios, backup | Não iniciados |
 
 ## Stack
 
@@ -45,7 +46,7 @@ No Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). N
 
 Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Com o banco vazio, o console pede para criar a conta de suporte e a do primeiro administrador; depois é só entrar com uma delas. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
 
-Para protocolar, use a opção 3: importe um PDF (no Windows, arraste o arquivo para a janela do console ou cole o caminho), preencha tipo, ementa e autores e protocole. O PDF é copiado para `dados-de-teste/documentos/`; o arquivo de origem não é alterado. Use PDFs fictícios ou públicos.
+Para protocolar, use a opção 3: importe um PDF (no Windows, arraste o arquivo para a janela do console ou cole o caminho), preencha tipo, ementa e autores (E), configure o selo (S), veja a prévia (V) e protocole (P). O console mostra o caminho do PDF com selo, ou do comprovante quando o PDF é assinado, para abrir no leitor de PDF. O PDF é copiado para `dados-de-teste/documentos/`; o arquivo de origem não é alterado. Use PDFs fictícios ou públicos.
 
 Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 

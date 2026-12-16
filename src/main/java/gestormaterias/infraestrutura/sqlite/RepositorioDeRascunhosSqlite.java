@@ -5,6 +5,7 @@ import static gestormaterias.infraestrutura.sqlite.Jdbc.texto;
 import gestormaterias.aplicacao.portas.RepositorioDeRascunhos;
 import gestormaterias.dominio.rascunhos.EstadoRascunho;
 import gestormaterias.dominio.rascunhos.Rascunho;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,7 +16,7 @@ import java.util.Optional;
 
 final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
     private static final String COLUNAS = "id, documento, nome_arquivo, tipo_id, ementa, estado, materia_id,"
-            + " criado_por, criado_em, alterado_em";
+            + " criado_por, criado_em, alterado_em, selo";
 
     private final Connection c;
 
@@ -44,8 +45,9 @@ final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
     public void salvar(Rascunho r) {
         try {
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO rascunhos (" + COLUNAS + ")"
-                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     + " ON CONFLICT (id) DO UPDATE SET tipo_id = excluded.tipo_id, ementa = excluded.ementa,"
+                    + " selo = excluded.selo,"
                     + " estado = excluded.estado, materia_id = excluded.materia_id, alterado_em = excluded.alterado_em")) {
                 ps.setString(1, r.id());
                 ps.setString(2, r.documentoHash());
@@ -57,6 +59,7 @@ final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
                 ps.setString(8, r.criadoPor());
                 Jdbc.instante(ps, 9, r.criadoEm());
                 Jdbc.instante(ps, 10, r.alteradoEm());
+                ps.setString(11, r.selo().codigo());
                 ps.executeUpdate();
             }
             if (r.estado() != EstadoRascunho.ABERTO) {
@@ -84,7 +87,7 @@ final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
 
     private List<Rascunho> carregar(String filtro, String... parametros) {
         record Linha(String id, String documento, String nome, String tipoId, String ementa, EstadoRascunho estado,
-                String materiaId, String criadoPor, String criadoEm, String alteradoEm) {}
+                String materiaId, String criadoPor, String criadoEm, String alteradoEm, String selo) {}
         try {
             List<Linha> linhas = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement("SELECT " + COLUNAS + " FROM rascunhos " + filtro)) {
@@ -95,7 +98,7 @@ final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
                     while (rs.next()) {
                         linhas.add(new Linha(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                                 rs.getString(5), EstadoRascunho.valueOf(rs.getString(6)), rs.getString(7),
-                                rs.getString(8), rs.getString(9), rs.getString(10)));
+                                rs.getString(8), rs.getString(9), rs.getString(10), rs.getString(11)));
                     }
                 }
             }
@@ -112,7 +115,7 @@ final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
                     }
                     lista.add(Rascunho.reconstituir(l.id(), l.documento(), l.nome(), l.tipoId(), l.ementa(), autores,
                             l.estado(), l.materiaId(), l.criadoPor(), Jdbc.instante(l.criadoEm()),
-                            Jdbc.instante(l.alteradoEm())));
+                            Jdbc.instante(l.alteradoEm()), ConfiguracaoDoSelo.ler(l.selo())));
                 }
             }
             return lista;

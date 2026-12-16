@@ -1,0 +1,172 @@
+package gestormaterias.infraestrutura.pdf;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.ConteudoDoSelo;
+import gestormaterias.dominio.selo.DadosDoComprovante;
+import gestormaterias.dominio.selo.ModeloDeSelo;
+import gestormaterias.dominio.selo.PosicaoDoSelo;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+class GeradorDeSeloPdfBoxTest {
+    static final ConteudoDoSelo CONTEUDO = new ConteudoDoSelo("045/2026", "PL 012/2026", "15/12/2026 10:15");
+
+    final GeradorDeSeloPdfBox gerador = new GeradorDeSeloPdfBox();
+
+    @TempDir
+    Path pasta;
+
+    @Test
+    void preservaOOriginalEAplicaEmTodasAsPaginas() throws Exception {
+        Path original = Pdfs.criar(pasta.resolve("o.pdf"), 3, "Original");
+        Path saida = pasta.resolve("s.pdf");
+        gerador.selar(original, saida, ConfiguracaoDoSelo.PADRAO, CONTEUDO);
+
+        byte[] a = Files.readAllBytes(original);
+        byte[] b = Files.readAllBytes(saida);
+        assertArrayEquals(a, Arrays.copyOf(b, a.length), "gravação incremental: o original fica intacto no início");
+        try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
+            assertEquals(3, doc.getNumberOfPages());
+            for (int i = 0; i < 3; i++) {
+                assertEquals(1, doc.getPage(i).getAnnotations().size());
+                assertTrue(doc.getPage(i).getAnnotations().getFirst().getContents().contains("PL 012/2026"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayNameCelulas
+    void celulaPadraoFicaNoTopoADireita() throws Exception {
+        Path saida = selar(Pdfs.criar(pasta.resolve("o.pdf"), 1, "x"), ConfiguracaoDoSelo.PADRAO);
+        BufferedImage img = renderizar(saida, 0);
+        // A4 renderizada a 72 dpi: 595 x 842. Selo 75 x 15 mm a 10 mm das bordas.
+        assertTrue(temSelo(img, 340, 20, 565, 70), "esperado no topo à direita");
+        assertTrue(!temSelo(img, 20, 700, 300, 830), "nada na base à esquerda");
+    }
+
+    @Test
+    void ajustePorPaginaERotacao() throws Exception {
+        ConfiguracaoDoSelo cfg = ConfiguracaoDoSelo.PADRAO.comAjuste(2, new PosicaoDoSelo(4, 90, 100));
+        Path saida = selar(Pdfs.criar(pasta.resolve("o.pdf"), 2, "x"), cfg);
+        assertTrue(temSelo(renderizar(saida, 0), 340, 20, 565, 70));
+        BufferedImage p2 = renderizar(saida, 1);
+        // Em pé, na lateral esquerda, centralizado na altura: 15 x 75 mm.
+        assertTrue(temSelo(p2, 25, 300, 75, 540), "esperado em pé no meio da lateral esquerda");
+        assertTrue(!temSelo(p2, 340, 20, 565, 70), "sem selo no topo à direita da página 2");
+    }
+
+    @Test
+    @DisplayNameCelulas
+    void respeitaRotacaoEAreaVisivelDaPagina() throws Exception {
+        Path saida = selar(Pdfs.misto(pasta.resolve("misto.pdf")), ConfiguracaoDoSelo.PADRAO);
+        // Página 2 girada 90°: vista deitada (842 x 595); o selo continua no topo à direita da vista.
+        BufferedImage p2 = renderizar(saida, 1);
+        assertEquals(842, p2.getWidth(), 1);
+        assertTrue(temSelo(p2, 590, 20, 815, 70), "topo à direita da página girada");
+        // Página 3: CropBox 600 x 450 deslocada; o selo fica dentro da área visível.
+        BufferedImage p3 = renderizar(saida, 2);
+        assertEquals(600, p3.getWidth(), 1);
+        assertTrue(temSelo(p3, 345, 20, 575, 70), "topo à direita da área visível");
+    }
+
+    @Test
+    void textoGiradoPermaneceLegivel() throws Exception {
+        ConfiguracaoDoSelo cfg = ConfiguracaoDoSelo.PADRAO.comPadrao(new PosicaoDoSelo(6, 90, 100));
+        Path saida = selar(Pdfs.criar(pasta.resolve("o.pdf"), 1, "x"), cfg);
+        try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
+            var ap = doc.getPage(0).getAnnotations().getFirst().getNormalAppearanceStream();
+            assertEquals(0, ap.getMatrix().getScaleX(), 1e-6);
+            assertEquals(1, ap.getMatrix().getShearY(), 1e-6);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ModeloDeSelo.class)
+    void todosOsModelos(ModeloDeSelo modelo) throws Exception {
+        Path saida = selar(Pdfs.criar(pasta.resolve("o.pdf"), 1, "x"), ConfiguracaoDoSelo.PADRAO.comModelo(modelo));
+        assertTrue(temSelo(renderizar(saida, 0), 340, 20, 565, 70));
+    }
+
+    @Test
+    void recusaSeloQueNaoCabe() {
+        Path o = Pdfs.misto(pasta.resolve("o.pdf"));
+        // Página 3: área visível de 600 x 450 pt (cerca de 212 x 159 mm); em pé a 200% o selo tem 150 mm.
+        ConfiguracaoDoSelo enorme = ConfiguracaoDoSelo.PADRAO.comAjuste(3, new PosicaoDoSelo(6, 90, 200));
+        ErroDeDominio e = assertThrows(ErroDeDominio.class, () -> gerador.selar(o, pasta.resolve("s.pdf"), enorme, CONTEUDO));
+        assertTrue(e.getMessage().contains("não cabe na página 3"), e.getMessage());
+        ConfiguracaoDoSelo paginaInexistente = ConfiguracaoDoSelo.PADRAO.comAjuste(5, PosicaoDoSelo.ler("1"));
+        assertThrows(ErroDeDominio.class, () -> gerador.selar(o, pasta.resolve("s.pdf"), paginaInexistente, CONTEUDO));
+    }
+
+    @Test
+    void naoSelaPdfAssinado() {
+        Path o = Pdfs.assinado(pasta.resolve("a.pdf"), "assinado", null);
+        assertThrows(IllegalStateException.class,
+                () -> gerador.selar(o, pasta.resolve("s.pdf"), ConfiguracaoDoSelo.PADRAO, CONTEUDO));
+    }
+
+    @Test
+    void comprovante() throws Exception {
+        Path saida = pasta.resolve("c.pdf");
+        String hash = "ab".repeat(32);
+        gerador.comprovante(saida, new DadosDoComprovante("045/2026", "PL 012/2026", "Projeto de Lei",
+                "15/12/2026 10:15", "Dispõe sobre a denominação da praça central e dá outras providências.",
+                List.of("Vereadora Ana Lima", "Vereador Bruno Costa"), "projeto assinado.pdf", hash, 3, 2), false);
+        try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
+            assertEquals(1, doc.getNumberOfPages());
+            String texto = new PDFTextStripper().getText(doc).replaceAll("\\s+", "");
+            assertTrue(texto.contains("COMPROVANTEDEPROTOCOLO"));
+            assertTrue(texto.contains("045/2026"));
+            assertTrue(texto.contains(hash), "o hash completo aparece, mesmo quebrado em linhas");
+            assertTrue(texto.contains("VereadoraAnaLima;VereadorBrunoCosta"));
+        }
+    }
+
+    Path selar(Path original, ConfiguracaoDoSelo cfg) {
+        Path saida = pasta.resolve("selado-" + System.nanoTime() + ".pdf");
+        gerador.selar(original, saida, cfg, CONTEUDO);
+        return saida;
+    }
+
+    static BufferedImage renderizar(Path pdf, int pagina) throws Exception {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            return new PDFRenderer(doc).renderImage(pagina, 1f);
+        }
+    }
+
+    /** Há pixels azuis do selo no retângulo (coordenadas da imagem, origem no topo)? */
+    static boolean temSelo(BufferedImage img, int x0, int y0, int x1, int y1) {
+        int achados = 0;
+        for (int x = x0; x < Math.min(x1, img.getWidth()); x++) {
+            for (int y = y0; y < Math.min(y1, img.getHeight()); y++) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
+                if (b > 90 && b > r + 40 && b > g + 20) {
+                    achados++;
+                }
+            }
+        }
+        return achados > 20;
+    }
+
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @org.junit.jupiter.api.DisplayName("posição na grade")
+    @interface DisplayNameCelulas {}
+}

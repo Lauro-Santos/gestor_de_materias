@@ -27,6 +27,15 @@ public interface ArmazemDeDocumentos {
     /** Torna o arquivo recebido definitivo. Se o conteúdo já estava guardado, só apaga a cópia. */
     void promover(Recebido recebido);
 
+    /** Caminho novo e vazio na área temporária, para gerar um arquivo (PDF com selo, comprovante). */
+    Path novoTemporario();
+
+    /** Calcula o hash de um arquivo gerado na área temporária e o grava no disco, para promovê-lo. */
+    Recebido adotar(Path temporario);
+
+    /** Arquivo de prévia (não oficial), sobrescrito a cada nova prévia. */
+    Path previa(String nome);
+
     /** Apaga a cópia temporária, se ainda existir. Nunca falha. */
     void descartar(Recebido recebido);
 

@@ -5,6 +5,8 @@ import gestormaterias.dominio.MotivoObrigatorio;
 import gestormaterias.dominio.Textos;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.numeracao.FormatoNumero;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.FormaDeEntrega;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -36,6 +38,9 @@ public record VersaoDaMateria(
         Instant dataOficial,
         String documentoOriginal,
         String nomeArquivoOriginal,
+        String documentoProtocolado,
+        FormaDeEntrega formaDeEntrega,
+        ConfiguracaoDoSelo selo,
         Set<CampoCorrigivel> camposAlterados,
         String motivo,
         Instant criadaEm) {
@@ -62,6 +67,17 @@ public record VersaoDaMateria(
         }
         if (documentoOriginal != null) {
             Documento.exigirHash(documentoOriginal);
+        }
+        // Com PDF: há o arquivo protocolado (com selo ou comprovante); selo só na forma SELO. Exceção:
+        // versões gravadas antes do módulo do selo têm PDF original sem PDF protocolado; a próxima
+        // correção gera o protocolado (o banco exige o par completo em toda versão nova).
+        if ((documentoOriginal == null && documentoProtocolado != null)
+                || (documentoProtocolado == null) != (formaDeEntrega == null)
+                || (formaDeEntrega == FormaDeEntrega.SELO) != (selo != null)) {
+            throw new IllegalArgumentException("PDF original, PDF protocolado, forma de entrega e selo incoerentes");
+        }
+        if (documentoProtocolado != null) {
+            Documento.exigirHash(documentoProtocolado);
         }
         if (autores.isEmpty()) {
             throw new ErroDeDominio("informe ao menos um autor");
@@ -95,16 +111,35 @@ public record VersaoDaMateria(
     public static VersaoDaMateria corrigida(VersaoDaMateria atual, String tipoId, String tipoNome, String tipoSigla,
             int numeroGeral, String atribuicaoGeralId, int numeroMateria, String atribuicaoMateriaId,
             String ementa, List<AutorDaVersao> autores, Instant dataOficial, String documentoOriginal,
-            String nomeArquivoOriginal, String motivo, Instant criadaEm) {
+            String nomeArquivoOriginal, String documentoProtocolado, FormaDeEntrega forma, ConfiguracaoDoSelo selo,
+            String motivo, Instant criadaEm) {
+        Set<CampoCorrigivel> d = alteracoes(atual, tipoId, atribuicaoGeralId, atribuicaoMateriaId, ementa, autores,
+                dataOficial, documentoOriginal, selo);
+        if (d.isEmpty()) {
+            throw new ErroDeDominio("a correção não altera nenhum campo");
+        }
+        if (!d.contains(CampoCorrigivel.PDF_ORIGINAL)) {
+            nomeArquivoOriginal = atual.nomeArquivoOriginal(); // mesmo conteúdo: o nome não muda
+        }
+        return new VersaoDaMateria(atual.versao() + 1, atual.exercicio(), tipoId, tipoNome, tipoSigla,
+                numeroGeral, atribuicaoGeralId, numeroMateria, atribuicaoMateriaId,
+                ementa, autores, dataOficial, documentoOriginal, nomeArquivoOriginal, documentoProtocolado, forma, selo,
+                d, motivo, criadaEm);
+    }
+
+    /**
+     * Campos corrigíveis que mudam em relação à versão atual. Serve para recusar correção vazia
+     * antes de gerar o PDF protocolado. O PDF protocolado não é campo: é consequência dos demais.
+     *
+     * @throws ErroDeDominio se o PDF original for removido
+     */
+    public static Set<CampoCorrigivel> alteracoes(VersaoDaMateria atual, String tipoId, String atribuicaoGeralId,
+            String atribuicaoMateriaId, String ementa, List<AutorDaVersao> autores, Instant dataOficial,
+            String documentoOriginal, ConfiguracaoDoSelo selo) {
         if (atual.documentoOriginal() != null && documentoOriginal == null) {
             throw new ErroDeDominio("o PDF original pode ser substituído, mas não removido");
         }
         Set<CampoCorrigivel> d = EnumSet.noneOf(CampoCorrigivel.class);
-        if (!Objects.equals(atual.documentoOriginal(), documentoOriginal)) {
-            d.add(CampoCorrigivel.PDF_ORIGINAL);
-        } else {
-            nomeArquivoOriginal = atual.nomeArquivoOriginal(); // mesmo conteúdo: o nome não muda
-        }
         if (!atual.atribuicaoGeralId().equals(atribuicaoGeralId)) {
             d.add(CampoCorrigivel.NUMERO_GERAL);
         }
@@ -123,39 +158,31 @@ public record VersaoDaMateria(
         if (!atual.dataOficial().equals(dataOficial)) {
             d.add(CampoCorrigivel.DATA_OFICIAL);
         }
-        if (d.isEmpty()) {
-            throw new ErroDeDominio("a correção não altera nenhum campo");
-        }
-        return new VersaoDaMateria(atual.versao() + 1, atual.exercicio(), tipoId, tipoNome, tipoSigla,
-                numeroGeral, atribuicaoGeralId, numeroMateria, atribuicaoMateriaId,
-                ementa, autores, dataOficial, documentoOriginal, nomeArquivoOriginal, d, motivo, criadaEm);
-    }
-
-    /** Campos que diferem entre duas versões (o selo entra com o módulo do selo). */
-    public static Set<CampoCorrigivel> diferencas(VersaoDaMateria a, VersaoDaMateria b) {
-        Set<CampoCorrigivel> d = EnumSet.noneOf(CampoCorrigivel.class);
-        if (!a.atribuicaoGeralId().equals(b.atribuicaoGeralId())) {
-            d.add(CampoCorrigivel.NUMERO_GERAL);
-        }
-        if (!a.tipoId().equals(b.tipoId())) {
-            d.add(CampoCorrigivel.TIPO);
-        }
-        if (!a.atribuicaoMateriaId().equals(b.atribuicaoMateriaId())) {
-            d.add(CampoCorrigivel.NUMERO_MATERIA);
-        }
-        if (!a.ementa().equals(b.ementa())) {
-            d.add(CampoCorrigivel.EMENTA);
-        }
-        if (!idsDosAutores(a.autores()).equals(idsDosAutores(b.autores()))) {
-            d.add(CampoCorrigivel.AUTORES);
-        }
-        if (!a.dataOficial().equals(b.dataOficial())) {
-            d.add(CampoCorrigivel.DATA_OFICIAL);
-        }
-        if (!Objects.equals(a.documentoOriginal(), b.documentoOriginal())) {
+        if (!Objects.equals(atual.documentoOriginal(), documentoOriginal)) {
             d.add(CampoCorrigivel.PDF_ORIGINAL);
         }
+        // Selo só se compara quando as duas versões têm selo; passar a ter ou deixar de ter selo
+        // é consequência da troca do PDF original (assinado recebe comprovante).
+        if (atual.documentoProtocolado() == null && atual.documentoOriginal() != null && selo != null
+                && atual.documentoOriginal().equals(documentoOriginal)) {
+            // Versão anterior ao módulo do selo: definir o selo é corrigir modelo e posição.
+            d.add(CampoCorrigivel.APARENCIA_SELO);
+            d.add(CampoCorrigivel.POSICAO_SELO);
+        } else if (atual.selo() != null && selo != null) {
+            if (atual.selo().modelo() != selo.modelo()) {
+                d.add(CampoCorrigivel.APARENCIA_SELO);
+            }
+            if (!atual.selo().mesmaPosicao(selo)) {
+                d.add(CampoCorrigivel.POSICAO_SELO);
+            }
+        }
         return d;
+    }
+
+    /** Campos que diferem entre duas versões. */
+    public static Set<CampoCorrigivel> diferencas(VersaoDaMateria a, VersaoDaMateria b) {
+        return alteracoes(a, b.tipoId(), b.atribuicaoGeralId(), b.atribuicaoMateriaId(), b.ementa(), b.autores(),
+                b.dataOficial(), b.documentoOriginal(), b.selo());
     }
 
     /** Ordem importa: o primeiro autor é o autor principal. */

@@ -1,0 +1,243 @@
+package gestormaterias.infraestrutura.sqlite;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
+import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.materias.Correcao;
+import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.auditoria.EventoDeAuditoria;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
+import gestormaterias.dominio.cadastros.NaturezaAutor;
+import gestormaterias.dominio.documentos.DocumentoDuplicado;
+import gestormaterias.dominio.materias.CampoCorrigivel;
+import gestormaterias.dominio.materias.Materia;
+import gestormaterias.dominio.materias.VersaoDaMateria;
+import gestormaterias.dominio.numeracao.Escopo;
+import gestormaterias.dominio.rascunhos.Rascunho;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.FormaDeEntrega;
+import gestormaterias.dominio.selo.ModeloDeSelo;
+import gestormaterias.dominio.selo.PosicaoDoSelo;
+import gestormaterias.infraestrutura.pdf.Pdfs;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Selo, comprovante, prévia e correção do selo, com banco e arquivos reais (§4, §5, §6, §8). */
+class SeloSqliteTest {
+    final AtomicReference<Instant> agora = new AtomicReference<>(Instant.parse("2026-12-15T13:15:00Z"));
+
+    @TempDir
+    Path pasta;
+
+    Ambiente amb;
+    Sessao adm;
+    ServicoDeRascunhos rascunhos;
+    String pl;
+    String req;
+    String ana;
+
+    @BeforeEach
+    void preparar() {
+        amb = Ambiente.abrir(pasta.resolve("dados").resolve("protocolo.db"), agora::get);
+        adm = amb.adm;
+        rascunhos = amb.s.rascunhos();
+        pl = amb.s.tipos().cadastrar(adm, "Projeto de Lei", "PL", null).id();
+        req = amb.s.tipos().cadastrar(adm, "Requerimento", "REQ", null).id();
+        ana = amb.s.autores().cadastrar(adm, 2026, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
+    }
+
+    Rascunho rascunho(Path pdf) {
+        Rascunho r = rascunhos.importar(adm, pdf).rascunho();
+        return rascunhos.salvar(adm, r.id(), pl, "Dispõe sobre " + pdf.getFileName(), List.of(ana));
+    }
+
+    Materia protocolar(Path pdf) {
+        return amb.s.materias().protocolar(adm, rascunho(pdf).id());
+    }
+
+    Path arquivo(String hash) {
+        return rascunhos.caminhoDoPdf(adm, hash);
+    }
+
+    static String texto(Path pdf) throws Exception {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            StringBuilder b = new StringBuilder(new PDFTextStripper().getText(doc));
+            for (var p : doc.getPages()) {
+                for (var a : p.getAnnotations()) {
+                    b.append('\n').append(a.getContents());
+                }
+            }
+            return b.toString();
+        }
+    }
+
+    int maiorNumeroGeral() {
+        return amb.s.numeracao().consultar(adm, Escopo.geral(2026)).maiorAtribuido();
+    }
+
+    @Test
+    void pdfSemAssinaturaRecebeSeloPreservandoOOriginal() throws Exception {
+        Path pdf = Pdfs.criar(pasta.resolve("Projeto.pdf"), 2, "Projeto ficticio");
+        VersaoDaMateria v = protocolar(pdf).vigente();
+
+        assertEquals(FormaDeEntrega.SELO, v.formaDeEntrega());
+        assertEquals(ConfiguracaoDoSelo.PADRAO, v.selo());
+        byte[] original = Files.readAllBytes(arquivo(v.documentoOriginal()));
+        byte[] selado = Files.readAllBytes(arquivo(v.documentoProtocolado()));
+        assertArrayEquals(original, Arrays.copyOf(selado, original.length));
+        String t = texto(arquivo(v.documentoProtocolado()));
+        assertTrue(t.contains("PROTOCOLO GERAL Nº 001/2026 | PL 001/2026 | 15/12/2026 10:15"), t);
+
+        EventoDeAuditoria ev = amb.s.auditoria().listar(adm, FiltroDeAuditoria.doRegistro(ObjetoAuditado.MATERIA,
+                protocolar(Pdfs.criar(pasta.resolve("Outro.pdf"), 1, "outro")).id())).getFirst();
+        assertTrue(ev.depois().get("PDF protocolado").startsWith("PDF com selo (SHA-256 "));
+        assertTrue(ev.depois().get("modelo ou aparência do selo").equals("Institucional"));
+    }
+
+    @Test
+    @DisplayName("PDF assinado não é alterado: recebe comprovante separado (§4, APROVADO)")
+    void pdfAssinadoRecebeComprovante() throws Exception {
+        Path pdf = Pdfs.assinado(pasta.resolve("Assinado.pdf"), "Requerimento ficticio", 2);
+        byte[] antes = Files.readAllBytes(pdf);
+        VersaoDaMateria v = protocolar(pdf).vigente();
+
+        assertEquals(FormaDeEntrega.COMPROVANTE, v.formaDeEntrega());
+        assertNull(v.selo());
+        assertArrayEquals(antes, Files.readAllBytes(arquivo(v.documentoOriginal())));
+        String t = texto(arquivo(v.documentoProtocolado())).replaceAll("\\s+", "");
+        assertTrue(t.contains("COMPROVANTEDEPROTOCOLO"));
+        assertTrue(t.contains(v.documentoOriginal()), "o comprovante identifica o PDF pelo SHA-256");
+        assertTrue(t.contains("PL001/2026"));
+    }
+
+    @Test
+    void configuracaoDoSeloNoRascunhoEPrevia() throws Exception {
+        Rascunho r = rascunho(Pdfs.criar(pasta.resolve("Projeto.pdf"), 2, "Projeto ficticio"));
+        ConfiguracaoDoSelo cfg = new ConfiguracaoDoSelo(ModeloDeSelo.MINIMALISTA, PosicaoDoSelo.ler("9:0:80"), null)
+                .comAjuste(2, PosicaoDoSelo.ler("4:90"));
+        rascunhos.definirSelo(adm, r.id(), cfg);
+        assertEquals(cfg, rascunhos.buscar(adm, r.id()).orElseThrow().selo());
+        assertThrows(ErroDeDominio.class, () -> rascunhos.definirSelo(adm, r.id(), cfg.comAjuste(3, PosicaoDoSelo.PADRAO)));
+
+        Path previa = rascunhos.previa(adm, r.id());
+        assertTrue(texto(previa).contains("Protocolo 000/2026 (prévia)  ·  PL 000/2026"), texto(previa));
+        assertEquals(0, maiorNumeroGeral(), "prévia não consome número");
+
+        VersaoDaMateria v = amb.s.materias().protocolar(adm, r.id()).vigente();
+        assertEquals(cfg, v.selo());
+    }
+
+    @Test
+    void seloQueNaoCabeImpedeOProtocoloSemConsumirNumero() {
+        Rascunho r = rascunho(Pdfs.misto(pasta.resolve("Misto.pdf")));
+        rascunhos.definirSelo(adm, r.id(), ConfiguracaoDoSelo.PADRAO.comAjuste(3, new PosicaoDoSelo(6, 90, 200)));
+        ErroDeDominio e = assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, r.id()));
+        assertTrue(e.getMessage().contains("não cabe na página 3"));
+        assertEquals(0, maiorNumeroGeral());
+        rascunhos.definirSelo(adm, r.id(), ConfiguracaoDoSelo.PADRAO);
+        assertEquals("PL 001/2026", amb.s.materias().protocolar(adm, r.id()).vigente().identificacao());
+    }
+
+    @Test
+    @DisplayName("correção do selo cria versão nova, regenerada a partir do original")
+    void corrigirPosicaoEAparencia() throws Exception {
+        Materia m = protocolar(Pdfs.criar(pasta.resolve("Projeto.pdf"), 1, "Projeto ficticio"));
+        VersaoDaMateria v1 = m.vigente();
+
+        Materia c = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("selo sobre o texto")
+                .selo(v1.selo().comPadrao(PosicaoDoSelo.ler("7"))).montar());
+        VersaoDaMateria v2 = c.vigente();
+        assertEquals(Set.of(CampoCorrigivel.POSICAO_SELO), v2.camposAlterados());
+        assertNotEquals(v1.documentoProtocolado(), v2.documentoProtocolado());
+        assertTrue(Files.exists(arquivo(v1.documentoProtocolado())), "o PDF da versão 1 continua guardado");
+        byte[] original = Files.readAllBytes(arquivo(v1.documentoOriginal()));
+        byte[] novo = Files.readAllBytes(arquivo(v2.documentoProtocolado()));
+        assertArrayEquals(original, Arrays.copyOf(novo, original.length), "regenerado do original, sem selo anterior");
+        try (PDDocument doc = Loader.loadPDF(arquivo(v2.documentoProtocolado()).toFile())) {
+            assertEquals(1, doc.getPage(0).getAnnotations().size(), "um selo só");
+        }
+
+        VersaoDaMateria v3 = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("padrão novo")
+                .selo(v2.selo().comModelo(ModeloDeSelo.COMPACTO_EM_LINHA)).montar()).vigente();
+        assertEquals(Set.of(CampoCorrigivel.APARENCIA_SELO), v3.camposAlterados());
+
+        assertEquals("a correção não altera nenhum campo", assertThrows(ErroDeDominio.class,
+                () -> amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(),
+                        Correcao.motivo("nada").selo(v3.selo()).montar())).getMessage());
+    }
+
+    @Test
+    void corrigirNumeroOuTipoAtualizaOSelo() throws Exception {
+        Materia m = protocolar(Pdfs.criar(pasta.resolve("Projeto.pdf"), 1, "Projeto ficticio"));
+        VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(),
+                Correcao.motivo("tipo errado").tipo(req).montar()).vigente();
+        assertEquals("REQ 001/2026", v2.identificacao());
+        assertTrue(texto(arquivo(v2.documentoProtocolado())).contains("REQ 001/2026"));
+        assertEquals(v2.documentoOriginal(), m.vigente().documentoOriginal());
+    }
+
+    @Test
+    void comprovanteNaoAceitaSeloEPdfTrocadoMudaAFormaDeEntrega() {
+        Materia assinada = protocolar(Pdfs.assinado(pasta.resolve("Assinado.pdf"), "assinado", null));
+        assertTrue(assertThrows(ErroDeDominio.class, () -> amb.s.materias().corrigir(adm, Ambiente.SENHA,
+                assinada.id(), Correcao.motivo("x").selo(ConfiguracaoDoSelo.PADRAO).montar()))
+                .getMessage().contains("comprovante"));
+
+        Materia comum = protocolar(Pdfs.criar(pasta.resolve("Comum.pdf"), 1, "comum"));
+        VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, comum.id(),
+                Correcao.motivo("chegou a versão assinada")
+                        .pdfOriginal(Pdfs.assinado(pasta.resolve("Comum assinado.pdf"), "comum assinado", 1)).montar())
+                .vigente();
+        assertEquals(Set.of(CampoCorrigivel.PDF_ORIGINAL), v2.camposAlterados());
+        assertEquals(FormaDeEntrega.COMPROVANTE, v2.formaDeEntrega());
+        assertNull(v2.selo());
+    }
+
+    @Test
+    @DisplayName("o PDF com selo de matéria vigente também é bloqueado na importação (§8)")
+    void pdfProtocoladoTambemEhDuplicidade() throws Exception {
+        VersaoDaMateria v = protocolar(Pdfs.criar(pasta.resolve("Projeto.pdf"), 1, "Projeto ficticio")).vigente();
+        Path baixado = pasta.resolve("baixado do portal.pdf");
+        Files.copy(arquivo(v.documentoProtocolado()), baixado);
+        assertThrows(DocumentoDuplicado.class, () -> rascunhos.importar(adm, baixado));
+    }
+
+    @Test
+    @DisplayName("matéria com PDF protocolada antes do selo passa a ter PDF protocolado na correção")
+    void materiaAnteriorAoSelo() throws Exception {
+        VersaoDaMateria v = protocolar(Pdfs.criar(pasta.resolve("Antigo.pdf"), 1, "antigo")).vigente();
+        // Simula o estado gravado pela versão anterior do aplicativo (migração V6, sem V8).
+        try (var c = amb.banco.conectar(); var st = c.createStatement()) {
+            st.execute("DROP TRIGGER tg_materia_versoes_imutaveis");
+            st.executeUpdate("UPDATE materia_versoes SET documento_protocolado = NULL, forma_entrega = NULL, selo = NULL");
+        }
+        Materia antiga = amb.s.materias().listar(adm, 2026).getFirst();
+        assertNull(antiga.vigente().documentoProtocolado());
+
+        VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, antiga.id(),
+                Correcao.motivo("gerar o selo").selo(ConfiguracaoDoSelo.PADRAO).montar()).vigente();
+        assertEquals(Set.of(CampoCorrigivel.APARENCIA_SELO, CampoCorrigivel.POSICAO_SELO), v2.camposAlterados());
+        assertEquals(FormaDeEntrega.SELO, v2.formaDeEntrega());
+        assertEquals(v.documentoOriginal(), v2.documentoOriginal());
+        assertTrue(texto(arquivo(v2.documentoProtocolado())).contains("PL 001/2026"));
+    }
+}

@@ -4,6 +4,7 @@ import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.Textos;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.materias.VersaoDaMateria;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -32,10 +33,11 @@ public final class Rascunho {
     private final String criadoPor;
     private final Instant criadoEm;
     private Instant alteradoEm;
+    private ConfiguracaoDoSelo selo;
 
     private Rascunho(String id, String documentoHash, String nomeArquivo, String tipoId, String ementa,
             List<String> autorIds, EstadoRascunho estado, String materiaId, String criadoPor, Instant criadoEm,
-            Instant alteradoEm) {
+            Instant alteradoEm, ConfiguracaoDoSelo selo) {
         this.id = Objects.requireNonNull(id, "id");
         this.documentoHash = Documento.exigirHash(documentoHash);
         this.nomeArquivo = nomeDoArquivo(nomeArquivo);
@@ -44,6 +46,7 @@ public final class Rascunho {
         this.criadoPor = Objects.requireNonNull(criadoPor, "criadoPor");
         this.criadoEm = Objects.requireNonNull(criadoEm, "criadoEm");
         this.alteradoEm = Objects.requireNonNull(alteradoEm, "alteradoEm");
+        this.selo = Objects.requireNonNull(selo, "selo");
         if ((estado == EstadoRascunho.PROTOCOLADO) != (materiaId != null)) {
             throw new IllegalArgumentException("rascunho protocolado sem matéria, ou o contrário: " + id);
         }
@@ -52,20 +55,28 @@ public final class Rascunho {
 
     public static Rascunho novo(String id, String documentoHash, String nomeArquivo, String criadoPor, Instant em) {
         return new Rascunho(id, documentoHash, nomeArquivo, null, null, List.of(), EstadoRascunho.ABERTO, null,
-                criadoPor, em, em);
+                criadoPor, em, em, ConfiguracaoDoSelo.PADRAO);
     }
 
     public static Rascunho reconstituir(String id, String documentoHash, String nomeArquivo, String tipoId,
             String ementa, List<String> autorIds, EstadoRascunho estado, String materiaId, String criadoPor,
-            Instant criadoEm, Instant alteradoEm) {
+            Instant criadoEm, Instant alteradoEm, ConfiguracaoDoSelo selo) {
         return new Rascunho(id, documentoHash, nomeArquivo, tipoId, ementa, autorIds, estado, materiaId, criadoPor,
-                criadoEm, alteradoEm);
+                criadoEm, alteradoEm, selo);
     }
 
     /** Guarda os dados em preparação. Campos vazios ficam em branco (rascunho incompleto). */
     public void atualizar(String tipoId, String ementa, List<String> autorIds, Instant em) {
         exigirAberto();
         definir(tipoId, ementa, autorIds);
+        this.alteradoEm = Objects.requireNonNull(em);
+    }
+
+    /** Modelo e posição do selo (sem efeito se o PDF receber comprovante). */
+    public void definirSelo(ConfiguracaoDoSelo selo, int paginasDoPdf, Instant em) {
+        exigirAberto();
+        selo.exigirPaginas(paginasDoPdf);
+        this.selo = selo;
         this.alteradoEm = Objects.requireNonNull(em);
     }
 
@@ -125,4 +136,5 @@ public final class Rascunho {
     public String criadoPor() { return criadoPor; }
     public Instant criadoEm() { return criadoEm; }
     public Instant alteradoEm() { return alteradoEm; }
+    public ConfiguracaoDoSelo selo() { return selo; }
 }

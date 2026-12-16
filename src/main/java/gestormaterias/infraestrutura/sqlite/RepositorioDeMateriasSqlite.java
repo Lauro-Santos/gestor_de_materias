@@ -9,6 +9,8 @@ import gestormaterias.dominio.materias.CampoCorrigivel;
 import gestormaterias.dominio.materias.EstadoMateria;
 import gestormaterias.dominio.materias.Materia;
 import gestormaterias.dominio.materias.VersaoDaMateria;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.FormaDeEntrega;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -100,8 +102,8 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                 INSERT INTO materia_versoes (materia_id, versao, exercicio, tipo_id, tipo_nome, tipo_sigla,
                     numero_geral, atribuicao_geral_id, numero_materia, atribuicao_materia_id,
                     ementa, data_oficial, campos_alterados, motivo, criada_em,
-                    documento_original, nome_arquivo_original)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    documento_original, nome_arquivo_original, documento_protocolado, forma_entrega, selo)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """)) {
             ps.setString(1, materiaId);
             ps.setInt(2, v.versao());
@@ -121,6 +123,9 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
             instante(ps, 15, v.criadaEm());
             texto(ps, 16, v.documentoOriginal());
             texto(ps, 17, v.nomeArquivoOriginal());
+            texto(ps, 18, v.documentoProtocolado());
+            texto(ps, 19, v.formaDeEntrega() == null ? null : v.formaDeEntrega().name());
+            texto(ps, 20, v.selo() == null ? null : v.selo().codigo());
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
@@ -136,6 +141,14 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
             }
             ps.executeBatch();
         }
+    }
+
+    private static FormaDeEntrega forma(String s) {
+        return s == null ? null : FormaDeEntrega.valueOf(s);
+    }
+
+    private static ConfiguracaoDoSelo selo(String s) {
+        return s == null ? null : ConfiguracaoDoSelo.ler(s);
     }
 
     @FunctionalInterface
@@ -201,7 +214,9 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                                 rs.getInt("numero_materia"), rs.getString("atribuicao_materia_id"), rs.getString("ementa"),
                                 autores.getOrDefault(mid + "#" + versao, List.of()),
                                 Jdbc.instante(rs.getString("data_oficial")), rs.getString("documento_original"),
-                                rs.getString("nome_arquivo_original"), alterados, rs.getString("motivo"),
+                                rs.getString("nome_arquivo_original"), rs.getString("documento_protocolado"),
+                                forma(rs.getString("forma_entrega")), selo(rs.getString("selo")),
+                                alterados, rs.getString("motivo"),
                                 Jdbc.instante(rs.getString("criada_em"))));
                     }
                 }

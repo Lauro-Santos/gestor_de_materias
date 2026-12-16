@@ -32,7 +32,10 @@ import gestormaterias.dominio.materias.Materia;
 import gestormaterias.dominio.materias.VersaoDaMateria;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
+import gestormaterias.dominio.numeracao.FormatoNumero;
 import gestormaterias.dominio.numeracao.Sequencia;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.FormaDeEntrega;
 import gestormaterias.dominio.rascunhos.Rascunho;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -115,20 +118,39 @@ public final class ServicoDeMaterias {
         Textos.exigir(ementa, "ementa", VersaoDaMateria.MAX_EMENTA);
         String materiaId = UUID.randomUUID().toString();
         String hash = rascunho == null ? null : rascunho.documentoHash();
-        ReservaDeNumeros reserva = uow.executar(r -> {
+        record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original) {}
+        Etapa1 e1 = uow.executar(r -> {
             acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             int exercicio = calendario.exercicioDe(relogio.agora());
-            validarTipo(r, tipoId);
-            validarAutores(r, autorIds, exercicio, List.of());
+            TipoDeMateria tipo = validarTipo(r, tipoId);
+            List<AutorDaVersao> autores = validarAutores(r, autorIds, exercicio, List.of());
+            Documento original = null;
             if (hash != null) {
                 RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+                original = r.documentos().buscar(hash).orElseThrow();
+                rascunho.selo().exigirPaginas(original.paginas());
             }
-            return numeracao.reservar(r, materiaId, tipoId);
+            return new Etapa1(numeracao.reservar(r, materiaId, tipoId), tipo, autores, original);
         });
+        ReservaDeNumeros reserva = e1.reserva();
         try {
-            if (hash != null) {
-                recepcao.armazem().conferir(hash); // etapa 2; o selo será aplicado aqui
+            // Etapa 2, fora de transação: gerar, conferir e guardar o PDF protocolado.
+            Documento protocolado = null;
+            FormaDeEntrega forma = null;
+            ConfiguracaoDoSelo selo = null;
+            if (e1.original() != null) {
+                forma = RecepcaoDePdf.formaPara(e1.original());
+                selo = forma == FormaDeEntrega.SELO ? rascunho.selo() : null;
+                int ex = reserva.escopoGeral().exercicio();
+                protocolado = recepcao.emitir(e1.original(), selo, new RecepcaoDePdf.DadosDaEmissao(
+                        FormatoNumero.formatar(reserva.numeroGeral(), ex, null),
+                        FormatoNumero.formatar(reserva.numeroMateria(), ex, e1.tipo().sigla().orElse(null)),
+                        e1.tipo().nome(), reserva.reservadaEm(), Textos.limpar(ementa),
+                        e1.autores().stream().map(AutorDaVersao::nome).toList(), rascunho.nomeArquivo()));
             }
+            Documento emitido = protocolado;
+            FormaDeEntrega formaFinal = forma;
+            ConfiguracaoDoSelo seloFinal = selo;
             return uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
                 numeracao.confirmar(r, reserva);
@@ -139,7 +161,7 @@ public final class ServicoDeMaterias {
                 if (rascunho != null) {
                     ra = ServicoDeRascunhos.doUsuario(r, rascunho.id(), ator);
                     ra.exigirAberto(); // outra janela pode ter protocolado ou descartado
-                    if (!ra.alteradoEm().equals(rascunho.alteradoEm())) {
+                    if (!ra.alteradoEm().equals(rascunho.alteradoEm()) || !ra.selo().equals(rascunho.selo())) {
                         throw new ErroDeDominio("o rascunho foi alterado enquanto era protocolado; confira e tente de novo");
                     }
                     RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
@@ -149,7 +171,11 @@ public final class ServicoDeMaterias {
                         reserva.numeroGeral(), reserva.atribuicaoGeralId(),
                         reserva.numeroMateria(), reserva.atribuicaoMateriaId(),
                         ementa, autores, reserva.reservadaEm(),
-                        hash, ra == null ? null : ra.nomeArquivo(), Set.of(), null, relogio.agora());
+                        hash, ra == null ? null : ra.nomeArquivo(),
+                        emitido == null ? null : emitido.hash(), formaFinal, seloFinal, Set.of(), null, relogio.agora());
+                if (emitido != null) {
+                    r.documentos().registrar(emitido);
+                }
                 Materia m = Materia.protocolar(materiaId, v1);
                 r.materias().salvar(m);
                 if (ra != null) {
@@ -262,10 +288,49 @@ public final class ServicoDeMaterias {
                 nomePdf = nomeDoNovoPdf;
             }
 
+            // Selo: forma de entrega decorre do PDF original; a configuração pode ser corrigida.
+            FormaDeEntrega forma = null;
+            ConfiguracaoDoSelo selo = null;
+            Documento original = pdf == null ? null : r.documentos().buscar(pdf).orElseThrow();
+            if (original == null) {
+                if (c.selo() != null) {
+                    throw new ErroDeDominio("a matéria não tem PDF; não há selo a corrigir");
+                }
+            } else {
+                forma = RecepcaoDePdf.formaPara(original);
+                if (forma == FormaDeEntrega.COMPROVANTE) {
+                    if (c.selo() != null) {
+                        throw new ErroDeDominio("o PDF é assinado ou protegido e recebe comprovante separado; o selo não se aplica");
+                    }
+                } else {
+                    selo = c.selo() != null ? c.selo() : atual.selo() != null ? atual.selo() : ConfiguracaoDoSelo.PADRAO;
+                    selo.exigirPaginas(original.paginas());
+                }
+            }
+
+            if (VersaoDaMateria.alteracoes(atual, tipo.id(), geral.id(), doTipo.id(), ementa, autores, dataOficial,
+                    pdf, selo).isEmpty()) {
+                throw new ErroDeDominio("a correção não altera nenhum campo");
+            }
+
+            // Regenera o PDF protocolado a partir do original (§6). REFERÊNCIA: dentro da
+            // transação, para que a versão nova só exista com o seu arquivo; numa falha, sobra no
+            // máximo um arquivo sem referência.
+            String protocolado = null;
+            if (original != null) {
+                Documento emitido = recepcao.emitir(original, selo, new RecepcaoDePdf.DadosDaEmissao(
+                        FormatoNumero.formatar(geral.numero(), exercicio, null),
+                        FormatoNumero.formatar(doTipo.numero(), exercicio, tipo.sigla().orElse(null)),
+                        tipo.nome(), dataOficial, Textos.limpar(ementa),
+                        autores.stream().map(AutorDaVersao::nome).toList(), nomePdf));
+                r.documentos().registrar(emitido);
+                protocolado = emitido.hash();
+            }
+
             VersaoDaMateria nova = VersaoDaMateria.corrigida(atual,
                     tipo.id(), tipo.nome(), tipo.sigla().orElse(null),
                     geral.numero(), geral.id(), doTipo.numero(), doTipo.id(),
-                    ementa, autores, dataOficial, pdf, nomePdf, motivo, agora);
+                    ementa, autores, dataOficial, pdf, nomePdf, protocolado, forma, selo, motivo, agora);
             m.corrigir(nova, calendario);
             r.materias().salvar(m);
             Map<String, String> antes = new LinkedHashMap<>();
@@ -273,6 +338,10 @@ public final class ServicoDeMaterias {
             for (CampoCorrigivel campo : nova.camposAlterados()) {
                 antes.put(campo.descricao(), valor(atual, campo));
                 depois.put(campo.descricao(), valor(nova, campo));
+            }
+            if (!java.util.Objects.equals(atual.documentoProtocolado(), nova.documentoProtocolado())) {
+                antes.put(PDF_PROTOCOLADO, protocolado(atual));
+                depois.put(PDF_PROTOCOLADO, protocolado(nova));
             }
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CORRIGIDA, ObjetoAuditado.MATERIA, m.id(), antes, depois,
                     motivo);
@@ -361,11 +430,14 @@ public final class ServicoDeMaterias {
         Map<String, String> m = new LinkedHashMap<>();
         for (CampoCorrigivel campo : List.of(CampoCorrigivel.NUMERO_GERAL, CampoCorrigivel.NUMERO_MATERIA,
                 CampoCorrigivel.TIPO, CampoCorrigivel.EMENTA, CampoCorrigivel.AUTORES, CampoCorrigivel.DATA_OFICIAL,
-                CampoCorrigivel.PDF_ORIGINAL)) {
+                CampoCorrigivel.PDF_ORIGINAL, CampoCorrigivel.APARENCIA_SELO, CampoCorrigivel.POSICAO_SELO)) {
             String valor = valor(v, campo);
             if (valor != null) {
                 m.put(campo.descricao(), valor);
             }
+        }
+        if (v.documentoProtocolado() != null) {
+            m.put(PDF_PROTOCOLADO, protocolado(v));
         }
         return m;
     }
@@ -381,8 +453,21 @@ public final class ServicoDeMaterias {
             case DATA_OFICIAL -> calendario.textoParaRegistro(v.dataOficial());
             case PDF_ORIGINAL -> v.documentoOriginal() == null ? null
                     : v.nomeArquivoOriginal() + " (SHA-256 " + v.documentoOriginal() + ")";
-            default -> null; // o selo entra com o módulo do selo
+            case APARENCIA_SELO -> v.selo() == null ? null : v.selo().modelo().descricao();
+            case POSICAO_SELO -> v.selo() == null ? null : posicao(v);
         };
+    }
+
+    private static final String PDF_PROTOCOLADO = "PDF protocolado";
+
+    private static String protocolado(VersaoDaMateria v) {
+        return v.documentoProtocolado() == null ? null
+                : v.formaDeEntrega().descricao() + " (SHA-256 " + v.documentoProtocolado() + ")";
+    }
+
+    private static String posicao(VersaoDaMateria v) {
+        String d = v.selo().descricao();
+        return d.substring(d.indexOf("; ") + 2); // sem o modelo, que é outro campo
     }
 
     // ------------------------------------------------------------------ validações

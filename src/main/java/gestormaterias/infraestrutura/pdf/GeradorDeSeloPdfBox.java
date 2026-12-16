@@ -1,0 +1,365 @@
+package gestormaterias.infraestrutura.pdf;
+
+import gestormaterias.aplicacao.portas.GeradorDeSelo;
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
+import gestormaterias.dominio.selo.ConteudoDoSelo;
+import gestormaterias.dominio.selo.DadosDoComprovante;
+import gestormaterias.dominio.selo.ModeloDeSelo;
+import gestormaterias.dominio.selo.PosicaoDoSelo;
+import java.awt.geom.AffineTransform;
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationRubberStamp;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
+
+/**
+ * Selo como anotação /Stamp vetorial e imprimível, com aparência própria, gravada por
+ * atualização incremental — a técnica validada na prova de conceito (poc/RELATORIO.md). A página
+ * em si não é reconstruída nem rasterizada.
+ *
+ * <p>A posição é calculada sobre a área visível (CropBox) e a rotação da página, para que a
+ * célula escolhida corresponda ao que o usuário vê. O desenho é feito no tamanho natural e o
+ * visualizador o ajusta ao retângulo da anotação, já com escala e rotação.
+ */
+public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
+    static final float MM = 72f / 25.4f;
+    /** Prefixo do nome das anotações de selo, usado também na conferência. */
+    static final String PREFIXO = "protocolo-camara-";
+    private static final float COR_R = 0.10f, COR_G = 0.20f, COR_B = 0.50f;
+
+    @Override
+    public void selar(Path original, Path destino, ConfiguracaoDoSelo cfg, ConteudoDoSelo conteudo) {
+        int paginas;
+        try (PDDocument doc = Loader.loadPDF(original.toFile())) {
+            if (doc.isEncrypted() || !doc.getSignatureDictionaries().isEmpty()) {
+                throw new IllegalStateException("PDF assinado ou protegido recebe comprovante, não selo");
+            }
+            paginas = doc.getNumberOfPages();
+            cfg.exigirPaginas(paginas);
+            PDFont negrito = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+            PDFont normal = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+            List<String> linhas = conteudo.linhas(cfg.modelo());
+            int n = 0;
+            for (PDPage pagina : doc.getPages()) {
+                n++;
+                aplicar(doc, pagina, n, cfg.modelo(), cfg.posicaoDaPagina(n), linhas, normal, negrito);
+            }
+            try (OutputStream out = Files.newOutputStream(destino)) {
+                doc.saveIncremental(out);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("falha ao aplicar o selo", e);
+        }
+        conferir(original, destino, paginas);
+    }
+
+    private static void aplicar(PDDocument doc, PDPage pagina, int numero, ModeloDeSelo modelo, PosicaoDoSelo pos,
+            List<String> linhas, PDFont normal, PDFont negrito) throws IOException {
+        float largura = (float) (modelo.larguraMm() * MM);
+        float altura = (float) (modelo.alturaMm() * MM);
+        PDRectangle caixa = pagina.getCropBox();
+        int rotPagina = ((pagina.getRotation() % 360) + 360) % 360;
+        float[] r = retangulo(caixa, rotPagina, pos, largura * pos.escala() / 100f, altura * pos.escala() / 100f, numero);
+
+        PDAppearanceStream ap = new PDAppearanceStream(doc);
+        ap.setBBox(new PDRectangle(largura, altura));
+        ap.setMatrix(matriz((rotPagina + pos.rotacao()) % 360));
+        PDResources res = new PDResources();
+        res.put(COSName.getPDFName("Helv"), normal);
+        res.put(COSName.getPDFName("HeBo"), negrito);
+        ap.setResources(res);
+        try (PDPageContentStream cs = new PDPageContentStream(doc, ap)) {
+            desenhar(cs, modelo, largura, altura, linhas, normal, negrito);
+        }
+
+        PDAnnotationRubberStamp selo = new PDAnnotationRubberStamp();
+        selo.setName("ProtocoloCamara");
+        selo.setRectangle(new PDRectangle(r[0], r[1], r[2] - r[0], r[3] - r[1]));
+        selo.setPrinted(true);
+        selo.setLocked(true);
+        selo.setReadOnly(true);
+        selo.setAnnotationName(PREFIXO + numero);
+        selo.setContents(String.join(" | ", linhas));
+        selo.setPage(pagina);
+        PDAppearanceDictionary apd = new PDAppearanceDictionary();
+        apd.setNormalAppearance(ap);
+        selo.setAppearance(apd);
+
+        // Anotações existentes são preservadas; o array indireto é atualizado no lugar (ver PoC).
+        COSDictionary dict = pagina.getCOSObject();
+        COSBase bruto = dict.getItem(COSName.ANNOTS);
+        if (bruto instanceof COSObject obj && obj.getObject() instanceof COSArray arr) {
+            arr.add(selo);
+            arr.setNeedToBeUpdated(true);
+        } else {
+            List<PDAnnotation> lista = new ArrayList<>(pagina.getAnnotations());
+            lista.add(selo);
+            pagina.setAnnotations(lista);
+        }
+        dict.setNeedToBeUpdated(true);
+    }
+
+    private static void desenhar(PDPageContentStream cs, ModeloDeSelo modelo, float w, float h, List<String> linhas,
+            PDFont normal, PDFont negrito) throws IOException {
+        cs.setStrokingColor(COR_R, COR_G, COR_B);
+        cs.setNonStrokingColor(COR_R, COR_G, COR_B);
+        float esquerda = 5;
+        switch (modelo) {
+            case INSTITUCIONAL -> {
+                cs.setLineWidth(0.8f);
+                cs.addRect(0.4f, 0.4f, w - 0.8f, h - 0.8f);
+                cs.stroke();
+                texto(cs, linhas, esquerda, w - 2 * esquerda, h, 7.5f, 11f, negrito, normal);
+            }
+            case MINIMALISTA -> {
+                cs.setLineWidth(1.6f);
+                cs.moveTo(1.5f, 3);
+                cs.lineTo(1.5f, h - 3);
+                cs.stroke();
+                esquerda = 7;
+                texto(cs, linhas, esquerda, w - esquerda - 3, h, 8f, 13f, negrito, normal);
+            }
+            case COMPACTO_EM_LINHA -> texto(cs, linhas, 2, w - 4, h, 7f, 9f, normal, normal);
+        }
+    }
+
+    /** Linhas centralizadas na altura; fonte reduzida se a linha não couber na largura. */
+    private static void texto(PDPageContentStream cs, List<String> linhas, float x, float larguraUtil, float h,
+            float tamanho, float entrelinha, PDFont primeira, PDFont demais) throws IOException {
+        float bloco = entrelinha * (linhas.size() - 1) + tamanho;
+        float y = (h + bloco) / 2 - tamanho * 0.8f;
+        for (int i = 0; i < linhas.size(); i++) {
+            PDFont fonte = i == 0 ? primeira : demais;
+            String s = seguro(linhas.get(i), fonte);
+            float t = tamanho;
+            float largura = fonte.getStringWidth(s) / 1000 * t;
+            if (largura > larguraUtil) {
+                t = t * larguraUtil / largura;
+            }
+            cs.beginText();
+            cs.setFont(fonte, t);
+            cs.newLineAtOffset(x, y - i * entrelinha);
+            cs.showText(s);
+            cs.endText();
+        }
+    }
+
+    /** Troca por "?" caracteres que a fonte padrão não tem (a fonte embutida virá com o modelo final). */
+    static String seguro(String s, PDFont fonte) {
+        StringBuilder b = new StringBuilder();
+        s.codePoints().forEach(cp -> {
+            String c = new String(Character.toChars(cp));
+            try {
+                fonte.encode(c);
+                b.append(c);
+            } catch (IOException | IllegalArgumentException e) {
+                b.append('?');
+            }
+        });
+        return b.toString();
+    }
+
+    static AffineTransform matriz(int angulo) {
+        return switch (angulo) {
+            case 0 -> new AffineTransform(1, 0, 0, 1, 0, 0);
+            case 90 -> new AffineTransform(0, 1, -1, 0, 0, 0);
+            case 180 -> new AffineTransform(-1, 0, 0, -1, 0, 0);
+            case 270 -> new AffineTransform(0, -1, 1, 0, 0, 0);
+            default -> throw new IllegalArgumentException("ângulo " + angulo);
+        };
+    }
+
+    /** Ponto (u, v) da página como é vista (origem embaixo à esquerda) para o espaço do PDF. */
+    static float[] visualParaUsuario(float u, float v, float w, float h, int rot) {
+        return switch (rot) {
+            case 0 -> new float[] {u, v};
+            case 90 -> new float[] {w - v, u};
+            case 180 -> new float[] {w - u, h - v};
+            case 270 -> new float[] {v, h - u};
+            default -> throw new IllegalArgumentException("rotação " + rot);
+        };
+    }
+
+    /** Retângulo da anotação, em coordenadas do PDF, para a célula escolhida. */
+    static float[] retangulo(PDRectangle caixa, int rotPagina, PosicaoDoSelo pos, float largura, float altura,
+            int numeroDaPagina) {
+        float w = caixa.getWidth(), h = caixa.getHeight();
+        boolean deitada = rotPagina == 90 || rotPagina == 270;
+        float visW = deitada ? h : w, visH = deitada ? w : h;
+        float sw = pos.emPe() ? altura : largura, sh = pos.emPe() ? largura : altura;
+        float margem = (float) (PosicaoDoSelo.MARGEM_MM * MM);
+        if (sw + 2 * margem > visW + 0.01f || sh + 2 * margem > visH + 0.01f) {
+            throw new ErroDeDominio("o selo não cabe na página " + numeroDaPagina + " com escala " + pos.escala()
+                    + "% e rotação " + pos.rotacao() + "°; reduza a escala ou gire o selo");
+        }
+        float u0 = switch (pos.coluna()) {
+            case 0 -> margem;
+            case 1 -> (visW - sw) / 2;
+            default -> visW - margem - sw;
+        };
+        float v0 = switch (pos.linha()) {
+            case 0 -> visH - margem - sh;
+            case 1 -> (visH - sh) / 2;
+            default -> margem;
+        };
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (float u : new float[] {u0, u0 + sw}) {
+            for (float v : new float[] {v0, v0 + sh}) {
+                float[] p = visualParaUsuario(u, v, w, h, rotPagina);
+                float x = p[0] + caixa.getLowerLeftX(), y = p[1] + caixa.getLowerLeftY();
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+        }
+        return new float[] {minX, minY, maxX, maxY};
+    }
+
+    /**
+     * Conferência após gerar: o arquivo novo começa exatamente com os bytes do original
+     * (atualização incremental), tem as mesmas páginas e um selo em cada uma.
+     */
+    private static void conferir(Path original, Path gerado, int paginas) {
+        try {
+            long tamanho = Files.size(original);
+            if (Files.size(gerado) <= tamanho) {
+                throw new IllegalStateException("o PDF com selo não é maior que o original");
+            }
+            try (InputStream a = new BufferedInputStream(Files.newInputStream(original));
+                    InputStream b = new BufferedInputStream(Files.newInputStream(gerado))) {
+                for (long i = 0; i < tamanho; i++) {
+                    if (a.read() != b.read()) {
+                        throw new IllegalStateException("o PDF com selo alterou bytes do original (posição " + i + ")");
+                    }
+                }
+            }
+            try (PDDocument doc = Loader.loadPDF(gerado.toFile())) {
+                if (doc.getNumberOfPages() != paginas) {
+                    throw new IllegalStateException("o PDF com selo mudou o número de páginas");
+                }
+                int n = 0;
+                for (PDPage p : doc.getPages()) {
+                    n++;
+                    String nome = PREFIXO + n;
+                    boolean achou = false;
+                    for (PDAnnotation an : p.getAnnotations()) {
+                        achou |= an instanceof PDAnnotationRubberStamp && nome.equals(an.getAnnotationName())
+                                && an.getNormalAppearanceStream() != null;
+                    }
+                    if (!achou) {
+                        throw new IllegalStateException("selo ausente na página " + n + " do PDF gerado");
+                    }
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("falha ao conferir o PDF com selo", e);
+        }
+    }
+
+    // ------------------------------------------------------------------ comprovante
+
+    @Override
+    public void comprovante(Path destino, DadosDoComprovante d, boolean previa) {
+        PDFont negrito = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
+        PDFont normal = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+        try (PDDocument doc = new PDDocument()) {
+            PDPage p = new PDPage(PDRectangle.A4);
+            doc.addPage(p);
+            float x = 25 * MM, largura = PDRectangle.A4.getWidth() - 50 * MM;
+            List<Object[]> l = new ArrayList<>(); // {fonte, tamanho, texto, espaço antes}
+            l.add(new Object[] {negrito, 16f, "COMPROVANTE DE PROTOCOLO", 0f});
+            if (previa) {
+                l.add(new Object[] {negrito, 11f, "PRÉVIA - SEM VALOR DE PROTOCOLO", 4f});
+            }
+            l.add(new Object[] {negrito, 12f, "Protocolo geral nº " + d.protocoloGeral() + "   -   " + d.identificacao(), 14f});
+            campo(l, normal, negrito, "Tipo", d.tipo());
+            campo(l, normal, negrito, "Data e hora oficial", d.dataHora());
+            campo(l, normal, negrito, "Autoria", String.join("; ", d.autores()));
+            campo(l, normal, negrito, "Ementa", d.ementa());
+            l.add(new Object[] {negrito, 11f, "Documento protocolado", 14f});
+            campo(l, normal, negrito, "Arquivo", d.nomeArquivo());
+            campo(l, normal, negrito, "Páginas", String.valueOf(d.paginas()));
+            campo(l, normal, negrito, "Assinaturas digitais encontradas", String.valueOf(d.assinaturas()));
+            campo(l, normal, negrito, "SHA-256 do arquivo", d.hashOriginal());
+            l.add(new Object[] {normal, 9f, "O documento foi recebido e arquivado sem nenhuma alteração, para preservar "
+                    + "as assinaturas digitais. Por isso este comprovante é emitido em separado, sem selo no "
+                    + "documento. A impressão digital SHA-256 acima identifica o arquivo exato que foi protocolado.", 14f});
+            try (PDPageContentStream cs = new PDPageContentStream(doc, p)) {
+                float y = PDRectangle.A4.getHeight() - 25 * MM;
+                for (Object[] item : l) {
+                    PDFont f = (PDFont) item[0];
+                    float t = (Float) item[1];
+                    y -= (Float) item[3];
+                    for (String linha : quebrar(seguro((String) item[2], f), f, t, largura)) {
+                        y -= t * 1.35f;
+                        cs.beginText();
+                        cs.setFont(f, t);
+                        cs.newLineAtOffset(x, y);
+                        cs.showText(linha);
+                        cs.endText();
+                    }
+                }
+            }
+            doc.getDocumentInformation().setTitle("Comprovante de protocolo " + d.protocoloGeral());
+            doc.save(destino.toFile());
+        } catch (IOException e) {
+            throw new UncheckedIOException("falha ao gerar o comprovante", e);
+        }
+    }
+
+    private static void campo(List<Object[]> l, PDFont normal, PDFont negrito, String rotulo, String valor) {
+        l.add(new Object[] {normal, 10f, rotulo + ": " + (valor == null ? "" : valor), 3f});
+    }
+
+    private static List<String> quebrar(String texto, PDFont f, float t, float largura) throws IOException {
+        List<String> linhas = new ArrayList<>();
+        StringBuilder atual = new StringBuilder();
+        for (String palavra : texto.split(" ")) {
+            String tentativa = atual.isEmpty() ? palavra : atual + " " + palavra;
+            if (f.getStringWidth(tentativa) / 1000 * t <= largura || atual.isEmpty()) {
+                atual = new StringBuilder(tentativa);
+                while (f.getStringWidth(atual.toString()) / 1000 * t > largura && atual.length() > 1) {
+                    // palavra maior que a linha (ex.: o hash): corta
+                    int corte = atual.length() - 1;
+                    while (corte > 1 && f.getStringWidth(atual.substring(0, corte)) / 1000 * t > largura) {
+                        corte--;
+                    }
+                    linhas.add(atual.substring(0, corte));
+                    atual = new StringBuilder(atual.substring(corte));
+                }
+            } else {
+                linhas.add(atual.toString());
+                atual = new StringBuilder(palavra);
+            }
+        }
+        if (!atual.isEmpty()) {
+            linhas.add(atual.toString());
+        }
+        return linhas;
+    }
+}

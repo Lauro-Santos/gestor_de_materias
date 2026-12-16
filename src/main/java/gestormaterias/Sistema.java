@@ -6,6 +6,7 @@ import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.infraestrutura.TravaDeInstancia;
 import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
 import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
+import gestormaterias.infraestrutura.pdf.GeradorDeSeloPdfBox;
 import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
 import gestormaterias.infraestrutura.sqlite.BancoSqlite;
 import gestormaterias.infraestrutura.sqlite.UnidadeDeTrabalhoSqlite;
@@ -45,7 +46,8 @@ public final class Sistema implements AutoCloseable {
             ArmazemEmPasta armazem = new ArmazemEmPasta(pastaDeDados.resolve(PASTA_DE_DOCUMENTOS), TAMANHO_MAXIMO_DO_PDF);
             armazem.limparTemporarios(); // cópias de importações interrompidas
             return new Sistema(trava, Servicos.montar(new UnidadeDeTrabalhoSqlite(banco), Relogio.sistema(),
-                    CalendarioInstitucional.padrao(), new Argon2idSenhas(), armazem, new AnalisadorPdfBox()));
+                    CalendarioInstitucional.padrao(), new Argon2idSenhas(), armazem, new AnalisadorPdfBox(),
+                    new GeradorDeSeloPdfBox()));
         } catch (RuntimeException e) {
             trava.close();
             throw e;

@@ -10,7 +10,10 @@ import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.documentos.Documento;
@@ -41,8 +44,11 @@ public final class ServicoDeRascunhos {
     private final Auditor auditor;
     private final RecepcaoDePdf recepcao;
 
-    public ServicoDeRascunhos(UnidadeDeTrabalho uow, Relogio relogio, ControleDeAcesso acesso,
-            RecepcaoDePdf recepcao) {
+    private final CalendarioInstitucional calendario;
+
+    public ServicoDeRascunhos(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            ControleDeAcesso acesso, RecepcaoDePdf recepcao) {
+        this.calendario = Objects.requireNonNull(calendario);
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
         this.acesso = Objects.requireNonNull(acesso);
@@ -112,6 +118,44 @@ public final class ServicoDeRascunhos {
             r.rascunhos().salvar(ra);
             return ra;
         });
+    }
+
+    /** Modelo e posição do selo. Ajustes por página precisam caber no número de páginas do PDF. */
+    public Rascunho definirSelo(Sessao sessao, String rascunhoId, ConfiguracaoDoSelo selo) {
+        return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = doUsuario(r, rascunhoId, ator);
+            Documento doc = r.documentos().buscar(ra.documentoHash()).orElseThrow();
+            ra.definirSelo(selo, doc.paginas(), relogio.agora());
+            r.rascunhos().salvar(ra);
+            return ra;
+        });
+    }
+
+    /**
+     * Prévia provisória (RF111): o PDF com o selo, ou o comprovante, com números fictícios
+     * "000" e a data e hora atuais. Não consome número e não é arquivo oficial.
+     */
+    public Path previa(Sessao sessao, String rascunhoId) {
+        record Dados(Rascunho rascunho, Documento documento, TipoDeMateria tipo, List<String> autores) {}
+        Dados d = uow.ler(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = doUsuario(r, rascunhoId, ator);
+            ra.exigirAberto();
+            List<String> autores = new java.util.ArrayList<>();
+            for (String id : ra.autorIds()) {
+                r.autores().buscar(id).ifPresent(a -> autores.add(a.nome()));
+            }
+            return new Dados(ra, r.documentos().buscar(ra.documentoHash()).orElseThrow(),
+                    ra.tipoId().flatMap(t -> r.tipos().buscar(t)).orElse(null), autores);
+        });
+        int exercicio = calendario.exercicioDe(relogio.agora());
+        String sigla = d.tipo() == null ? null : d.tipo().sigla().orElse(null);
+        return recepcao.previa(rascunhoId + ".pdf", d.documento(), d.rascunho().selo(), new RecepcaoDePdf.DadosDaEmissao(
+                "000/" + exercicio + " (prévia)",
+                (sigla == null ? "" : sigla + " ") + "000/" + exercicio,
+                d.tipo() == null ? "(tipo não informado)" : d.tipo().nome(), relogio.agora(),
+                d.rascunho().ementa().orElse("(ementa não informada)"), d.autores(), d.rascunho().nomeArquivo()));
     }
 
     /** Descarta o rascunho. O PDF continua guardado; nenhum número foi consumido. */
