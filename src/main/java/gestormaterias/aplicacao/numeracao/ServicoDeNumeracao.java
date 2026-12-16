@@ -58,7 +58,7 @@ public final class ServicoDeNumeracao {
         Atribuicao am = sm.reservarAutomatico(materiaId, agora);
         r.sequencias().salvar(sg);
         r.sequencias().salvar(sm);
-        return new ReservaDeNumeros(materiaId, geral, ag.id(), ag.numero(), materia, am.id(), am.numero());
+        return new ReservaDeNumeros(materiaId, geral, ag.id(), ag.numero(), materia, am.id(), am.numero(), agora);
     }
 
     /** Torna vigentes os dois números reservados, atomicamente. */
@@ -78,6 +78,21 @@ public final class ServicoDeNumeracao {
         sm.confirmar(reserva.atribuicaoMateriaId(), agora);
         r.sequencias().salvar(sg);
         r.sequencias().salvar(sm);
+    }
+
+    /** Descarta uma reserva que não chegou a ser confirmada (falha durante o protocolo). */
+    public void descartar(ReservaDeNumeros reserva, String motivo) {
+        uow.executar(r -> {
+            Instant agora = relogio.agora();
+            for (var par : List.of(
+                    java.util.Map.entry(reserva.escopoGeral(), reserva.atribuicaoGeralId()),
+                    java.util.Map.entry(reserva.escopoMateria(), reserva.atribuicaoMateriaId()))) {
+                Sequencia s = r.sequencias().carregar(par.getKey());
+                s.descartarReserva(par.getValue(), motivo, agora);
+                r.sequencias().salvar(s);
+            }
+            return null;
+        });
     }
 
     /** Descarta todas as reservas não consolidadas (recuperação ao iniciar). Devolve quantas. */

@@ -1,6 +1,7 @@
 package gestormaterias.infraestrutura.sqlite;
 
 import gestormaterias.aplicacao.portas.RepositorioDeAutores;
+import gestormaterias.aplicacao.portas.RepositorioDeMaterias;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
@@ -56,6 +57,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeSequencias sequencias;
         private RepositorioDeTipos tipos;
         private RepositorioDeAutores autores;
+        private RepositorioDeMaterias materias;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -83,6 +85,14 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 autores = new RepositorioDeAutoresSqlite(c);
             }
             return autores;
+        }
+
+        @Override
+        public RepositorioDeMaterias materias() {
+            if (materias == null) {
+                materias = new RepositorioDeMateriasSqlite(c);
+            }
+            return materias;
         }
     }
 

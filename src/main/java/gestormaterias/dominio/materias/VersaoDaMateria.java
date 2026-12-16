@@ -1,0 +1,162 @@
+package gestormaterias.dominio.materias;
+
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.MotivoObrigatorio;
+import gestormaterias.dominio.Textos;
+import gestormaterias.dominio.numeracao.FormatoNumero;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Retrato imutável de uma matéria num momento (§6 e §14). A versão 1 nasce no protocolo; cada
+ * correção cria a versão seguinte, com motivo e lista dos campos alterados. Versões anteriores
+ * nunca mudam.
+ *
+ * <p>Nome e sigla do tipo e nomes dos autores são guardados como eram na época, para que
+ * alterações posteriores nos cadastros não reescrevam o histórico.
+ */
+public record VersaoDaMateria(
+        int versao,
+        int exercicio,
+        String tipoId,
+        String tipoNome,
+        String tipoSigla,
+        int numeroGeral,
+        String atribuicaoGeralId,
+        int numeroMateria,
+        String atribuicaoMateriaId,
+        String ementa,
+        List<AutorDaVersao> autores,
+        Instant dataOficial,
+        Set<CampoCorrigivel> camposAlterados,
+        String motivo,
+        Instant criadaEm) {
+
+    public static final int MAX_EMENTA = 4000;
+
+    public VersaoDaMateria {
+        if (versao < 1) {
+            throw new IllegalArgumentException("versão inválida: " + versao);
+        }
+        Objects.requireNonNull(tipoId, "tipoId");
+        Objects.requireNonNull(tipoNome, "tipoNome");
+        Objects.requireNonNull(atribuicaoGeralId, "atribuicaoGeralId");
+        Objects.requireNonNull(atribuicaoMateriaId, "atribuicaoMateriaId");
+        Objects.requireNonNull(dataOficial, "dataOficial");
+        Objects.requireNonNull(criadaEm, "criadaEm");
+        if (numeroGeral < 1 || numeroMateria < 1) {
+            throw new IllegalArgumentException("números devem ser positivos");
+        }
+        ementa = Textos.exigir(ementa, "ementa", MAX_EMENTA);
+        autores = List.copyOf(Objects.requireNonNull(autores, "autores"));
+        if (autores.isEmpty()) {
+            throw new ErroDeDominio("informe ao menos um autor");
+        }
+        Set<String> ids = new HashSet<>();
+        for (AutorDaVersao a : autores) {
+            if (!ids.add(a.autorId())) {
+                throw new ErroDeDominio("o autor \"" + a.nome() + "\" foi informado mais de uma vez");
+            }
+        }
+        camposAlterados = camposAlterados == null || camposAlterados.isEmpty()
+                ? Set.of()
+                : Set.copyOf(EnumSet.copyOf(camposAlterados));
+        if (versao == 1) {
+            if (!camposAlterados.isEmpty() || motivo != null) {
+                throw new IllegalArgumentException("a versão 1 não tem correção nem motivo");
+            }
+        } else {
+            motivo = MotivoObrigatorio.exigir(motivo);
+            if (camposAlterados.isEmpty()) {
+                throw new ErroDeDominio("a correção não altera nenhum campo");
+            }
+        }
+    }
+
+    /**
+     * Próxima versão a partir da atual, calculando sozinha quais campos mudaram.
+     *
+     * @throws ErroDeDominio se nada mudar
+     */
+    public static VersaoDaMateria corrigida(VersaoDaMateria atual, String tipoId, String tipoNome, String tipoSigla,
+            int numeroGeral, String atribuicaoGeralId, int numeroMateria, String atribuicaoMateriaId,
+            String ementa, List<AutorDaVersao> autores, Instant dataOficial, String motivo, Instant criadaEm) {
+        Set<CampoCorrigivel> d = EnumSet.noneOf(CampoCorrigivel.class);
+        if (!atual.atribuicaoGeralId().equals(atribuicaoGeralId)) {
+            d.add(CampoCorrigivel.NUMERO_GERAL);
+        }
+        if (!atual.tipoId().equals(tipoId)) {
+            d.add(CampoCorrigivel.TIPO);
+        }
+        if (!atual.atribuicaoMateriaId().equals(atribuicaoMateriaId)) {
+            d.add(CampoCorrigivel.NUMERO_MATERIA);
+        }
+        if (!atual.ementa().equals(Textos.limpar(ementa))) {
+            d.add(CampoCorrigivel.EMENTA);
+        }
+        if (!idsDosAutores(atual.autores()).equals(idsDosAutores(autores))) {
+            d.add(CampoCorrigivel.AUTORES);
+        }
+        if (!atual.dataOficial().equals(dataOficial)) {
+            d.add(CampoCorrigivel.DATA_OFICIAL);
+        }
+        if (d.isEmpty()) {
+            throw new ErroDeDominio("a correção não altera nenhum campo");
+        }
+        return new VersaoDaMateria(atual.versao() + 1, atual.exercicio(), tipoId, tipoNome, tipoSigla,
+                numeroGeral, atribuicaoGeralId, numeroMateria, atribuicaoMateriaId,
+                ementa, autores, dataOficial, d, motivo, criadaEm);
+    }
+
+    /** Campos que diferem entre duas versões (selo e PDF entram com o módulo de PDF). */
+    public static Set<CampoCorrigivel> diferencas(VersaoDaMateria a, VersaoDaMateria b) {
+        Set<CampoCorrigivel> d = EnumSet.noneOf(CampoCorrigivel.class);
+        if (!a.atribuicaoGeralId().equals(b.atribuicaoGeralId())) {
+            d.add(CampoCorrigivel.NUMERO_GERAL);
+        }
+        if (!a.tipoId().equals(b.tipoId())) {
+            d.add(CampoCorrigivel.TIPO);
+        }
+        if (!a.atribuicaoMateriaId().equals(b.atribuicaoMateriaId())) {
+            d.add(CampoCorrigivel.NUMERO_MATERIA);
+        }
+        if (!a.ementa().equals(b.ementa())) {
+            d.add(CampoCorrigivel.EMENTA);
+        }
+        if (!idsDosAutores(a.autores()).equals(idsDosAutores(b.autores()))) {
+            d.add(CampoCorrigivel.AUTORES);
+        }
+        if (!a.dataOficial().equals(b.dataOficial())) {
+            d.add(CampoCorrigivel.DATA_OFICIAL);
+        }
+        return d;
+    }
+
+    /** Ordem importa: o primeiro autor é o autor principal. */
+    private static List<String> idsDosAutores(List<AutorDaVersao> autores) {
+        return autores.stream().map(AutorDaVersao::autorId).toList();
+    }
+
+    public Optional<String> sigla() {
+        return Optional.ofNullable(tipoSigla);
+    }
+
+    public Optional<String> motivoDaCorrecao() {
+        return Optional.ofNullable(motivo);
+    }
+
+    /** Ex.: "PL 012/2026" (ou "012/2026" se o tipo não tiver sigla). */
+    public String identificacao() {
+        return FormatoNumero.formatar(numeroMateria, exercicio, tipoSigla);
+    }
+
+    /** Ex.: "045/2026". */
+    public String protocoloGeral() {
+        return FormatoNumero.formatar(numeroGeral, exercicio, null);
+    }
+}
