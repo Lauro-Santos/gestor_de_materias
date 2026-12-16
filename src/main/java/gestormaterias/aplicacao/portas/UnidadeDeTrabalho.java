@@ -26,5 +26,9 @@ public interface UnidadeDeTrabalho {
         RepositorioDeAutores autores();
 
         RepositorioDeMaterias materias();
+
+        RepositorioDeUsuarios usuarios();
+
+        RepositorioDeAuditoria auditoria();
     }
 }

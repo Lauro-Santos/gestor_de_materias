@@ -1,11 +1,20 @@
 package gestormaterias.console;
 
 import gestormaterias.Sistema;
+import gestormaterias.aplicacao.Servicos;
+import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
+import gestormaterias.aplicacao.identidade.NovaConta;
+import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.auditoria.EventoDeAuditoria;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.identidade.Papel;
+import gestormaterias.dominio.identidade.Permissao;
+import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.materias.AutorDaVersao;
 import gestormaterias.dominio.materias.CampoCorrigivel;
 import gestormaterias.dominio.materias.EstadoMateria;
@@ -22,8 +31,11 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -38,11 +50,12 @@ public final class ConsoleDeTestes {
             DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm").withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter DATA_HORA_SEGUNDOS = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss");
 
-    private final Sistema sistema;
+    private final Servicos s;
     private final Terminal t;
+    private Sessao sessao;
 
-    private ConsoleDeTestes(Sistema sistema, Terminal terminal) {
-        this.sistema = sistema;
+    private ConsoleDeTestes(Servicos servicos, Terminal terminal) {
+        this.s = servicos;
         this.t = terminal;
     }
 
@@ -63,12 +76,12 @@ public final class ConsoleDeTestes {
             terminal.linha(" Ferramenta provisória para testes. NÃO é a interface definitiva.");
             terminal.linha("==============================================================");
             terminal.linha("Dados de teste em: " + pasta);
-            terminal.linha("Fuso institucional: " + sistema.calendario().fuso());
+            terminal.linha("Fuso institucional: " + sistema.servicos().calendario().fuso());
             if (sistema.reservasDescartadasNaAbertura() > 0) {
                 terminal.linha("Recuperação: " + sistema.reservasDescartadasNaAbertura()
                         + " reserva(s) pendente(s) de uma falha anterior foram descartadas.");
             }
-            new ConsoleDeTestes(sistema, terminal).executar();
+            new ConsoleDeTestes(sistema.servicos(), terminal).iniciar();
         } catch (Terminal.FimDaEntrada e) {
             terminal.linha();
         }
@@ -77,10 +90,108 @@ public final class ConsoleDeTestes {
 
     // ------------------------------------------------------------------ menu principal
 
+    private void iniciar() {
+        if (s.identidade().precisaConfiguracaoInicial()) {
+            configuracaoInicial();
+        }
+        while (entrar()) {
+            executar();
+            sessao = null;
+        }
+    }
+
+    // ------------------------------------------------------------------ acesso
+
+    private void configuracaoInicial() {
+        t.linha();
+        t.linha("=== CONFIGURAÇÃO INICIAL ===");
+        t.linha("Banco novo, sem usuários. Crie a conta de SUPORTE (manutenção) e a do primeiro ADMINISTRADOR.");
+        t.linha("Senhas: ao menos 8 caracteres, diferentes do login. Elas não aparecem enquanto você digita.");
+        while (true) {
+            try {
+                t.linha();
+                t.linha("Conta de suporte:");
+                NovaConta suporte = lerNovaConta();
+                t.linha("Conta do administrador:");
+                NovaConta adm = lerNovaConta();
+                s.identidade().configurarPrimeiroAcesso(suporte, adm);
+                t.linha("Contas criadas. Agora entre com uma delas.");
+                return;
+            } catch (Terminal.FimDaEntrada e) {
+                throw e;
+            } catch (ErroDeDominio e) {
+                t.linha(">> Não foi possível: " + e.getMessage() + ". Vamos de novo.");
+            }
+        }
+    }
+
+    private NovaConta lerNovaConta() {
+        String login = t.perguntar("  Login: ");
+        String nome = t.perguntar("  Nome completo: ");
+        String senha = lerSenhaNova("  Senha: ");
+        return new NovaConta(login, nome, senha);
+    }
+
+    private String lerSenhaNova(String pergunta) {
+        while (true) {
+            String senha = t.perguntarSenha(pergunta);
+            String repetida = t.perguntarSenha("  Repita a senha: ");
+            if (senha.equals(repetida)) {
+                return senha;
+            }
+            t.linha("  As senhas não conferem; digite de novo.");
+        }
+    }
+
+    /** Tela de entrada. Devolve {@code false} se o usuário escolheu sair do console. */
+    private boolean entrar() {
+        while (true) {
+            t.linha();
+            t.linha("=== ENTRAR === (login vazio fecha o console)");
+            String login = t.perguntar("Login: ");
+            if (login.isEmpty()) {
+                return false;
+            }
+            String senha = t.perguntarSenha("Senha: ");
+            try {
+                sessao = s.identidade().entrar(login, senha);
+            } catch (ErroDeDominio e) {
+                t.linha(">> " + e.getMessage());
+                continue;
+            }
+            t.linha("Olá, " + sessao.nome() + " (" + sessao.papel().descricao() + ").");
+            if (sessao.trocarSenha()) {
+                t.linha("Sua senha é temporária. Escolha uma senha nova para continuar.");
+                if (!trocarSenha(senha)) {
+                    sessao = null;
+                    continue;
+                }
+            }
+            return true;
+        }
+    }
+
+    /** @param atual senha atual já conhecida (primeiro acesso), ou {@code null} para perguntar */
+    private boolean trocarSenha(String atual) {
+        try {
+            String a = atual != null ? atual : t.perguntarSenha("Senha atual: ");
+            String nova = lerSenhaNova("Nova senha: ");
+            sessao = s.identidade().trocarMinhaSenha(sessao, a, nova);
+            t.linha("Senha alterada.");
+            return true;
+        } catch (ErroDeDominio e) {
+            t.linha(">> Não foi possível: " + e.getMessage());
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ menu principal
+
     private void executar() {
         while (true) {
             t.linha();
-            t.linha("--- MENU PRINCIPAL --- (exercício atual: " + sistema.materias().exercicioAtual() + ")");
+            t.linha("--- MENU PRINCIPAL --- usuário: " + sessao.login() + " (" + sessao.papel().descricao()
+                    + ") | exercício atual: " + s.materias().exercicioAtual());
             t.linha(" 1  Tipos de matéria");
             t.linha(" 2  Autores");
             t.linha(" 3  Protocolar matéria");
@@ -89,13 +200,21 @@ public final class ConsoleDeTestes {
             t.linha(" 6  Corrigir matéria");
             t.linha(" 7  Cancelar matéria");
             t.linha(" 8  Situação da numeração");
-            t.linha(" 0  Sair");
-            String op = t.perguntar("Opção: ");
+            if (sessao.papel().gestor()) {
+                t.linha(" 9  Usuários");
+                t.linha(" 10 Auditoria");
+            }
+            t.linha(" S  Trocar minha senha");
+            t.linha(" 0  Sair da conta");
+            String op = t.perguntar("Opção: ").toLowerCase();
             if (op.equals("0")) {
                 return;
             }
             tentar(() -> {
                 switch (op) {
+                    case "9" -> menuUsuarios();
+                    case "10" -> auditoria(FiltroDeAuditoria.recentes(50));
+                    case "s" -> trocarSenha(null);
                     case "1" -> menuTipos();
                     case "2" -> menuAutores();
                     case "3" -> protocolar();
@@ -139,7 +258,7 @@ public final class ConsoleDeTestes {
         while (true) {
             t.linha();
             t.linha("--- TIPOS DE MATÉRIA ---");
-            List<TipoDeMateria> tipos = sistema.tipos().listar(true);
+            List<TipoDeMateria> tipos = s.tipos().listar(sessao, true);
             mostrarTipos(tipos);
             t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   0  voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
@@ -153,7 +272,7 @@ public final class ConsoleDeTestes {
                         String nome = ler("Nome: ");
                         String sigla = ler("Sigla (ex.: PL; vazio = sem sigla): ");
                         String descricao = ler("Descrição (opcional): ");
-                        TipoDeMateria novo = sistema.tipos().cadastrar(nome, sigla, descricao);
+                        TipoDeMateria novo = s.tipos().cadastrar(sessao, nome, sigla, descricao);
                         t.linha("Cadastrado: " + descreverTipo(novo));
                     }
                     case "a" -> {
@@ -164,11 +283,11 @@ public final class ConsoleDeTestes {
                                 tipo.sigla().orElse(""));
                         String desc = lerOuManter("Descrição [" + tipo.descricao().orElse("") + "]: ",
                                 tipo.descricao().orElse(""));
-                        t.linha("Alterado: " + descreverTipo(sistema.tipos().alterar(tipo.id(), nome, sigla, desc)));
+                        t.linha("Alterado: " + descreverTipo(s.tipos().alterar(sessao, tipo.id(), nome, sigla, desc)));
                     }
                     case "d" -> {
                         TipoDeMateria tipo = escolher(tipos, "Número do tipo: ");
-                        TipoDeMateria r = sistema.tipos().ativar(tipo.id(), !tipo.ativo());
+                        TipoDeMateria r = s.tipos().ativar(sessao, tipo.id(), !tipo.ativo());
                         t.linha((r.ativo() ? "Ativado: " : "Desativado: ") + r.nome());
                     }
                     default -> t.linha("Opção inválida.");
@@ -195,11 +314,11 @@ public final class ConsoleDeTestes {
     // ------------------------------------------------------------------ autores
 
     private void menuAutores() {
-        int exercicio = sistema.materias().exercicioAtual();
+        int exercicio = s.materias().exercicioAtual();
         while (true) {
             t.linha();
             t.linha("--- AUTORES DO EXERCÍCIO " + exercicio + " ---");
-            List<Autor> autores = sistema.autores().listar(exercicio, true);
+            List<Autor> autores = s.autores().listar(sessao, exercicio, true);
             mostrarAutores(autores);
             t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   p  copiar de outro exercício");
             t.linha(" e  trocar o exercício exibido   0  voltar");
@@ -221,7 +340,7 @@ public final class ConsoleDeTestes {
                         t.linha("(digite - em qualquer pergunta para desistir)");
                         String nome = ler("Nome: ");
                         NaturezaAutor natureza = lerNatureza(null);
-                        Autor a = sistema.autores().cadastrar(ex, nome, natureza);
+                        Autor a = s.autores().cadastrar(sessao, ex, nome, natureza);
                         t.linha("Cadastrado: " + descreverAutor(a));
                     }
                     case "a" -> {
@@ -229,11 +348,11 @@ public final class ConsoleDeTestes {
                         t.linha("(Enter mantém o valor atual)");
                         String nome = lerOuManter("Nome [" + autor.nome() + "]: ", autor.nome());
                         NaturezaAutor natureza = lerNatureza(autor.natureza());
-                        t.linha("Alterado: " + descreverAutor(sistema.autores().alterar(autor.id(), nome, natureza)));
+                        t.linha("Alterado: " + descreverAutor(s.autores().alterar(sessao, autor.id(), nome, natureza)));
                     }
                     case "d" -> {
                         Autor autor = escolher(autores, "Número do autor: ");
-                        Autor r = sistema.autores().ativar(autor.id(), !autor.ativo());
+                        Autor r = s.autores().ativar(sessao, autor.id(), !autor.ativo());
                         t.linha((r.ativo() ? "Ativado: " : "Desativado: ") + r.nome());
                     }
                     case "p" -> copiarAutores(ex);
@@ -248,7 +367,7 @@ public final class ConsoleDeTestes {
         if (origem == null) {
             return;
         }
-        List<Autor> candidatos = sistema.autores().listar(origem, false);
+        List<Autor> candidatos = s.autores().listar(sessao, origem, false);
         if (candidatos.isEmpty()) {
             t.linha("Não há autores ativos em " + origem + ".");
             return;
@@ -261,7 +380,7 @@ public final class ConsoleDeTestes {
         if (!confirmar()) {
             throw new Desistencia();
         }
-        List<Autor> copiados = sistema.autores().copiar(escolhidos.stream().map(Autor::id).toList(), destino);
+        List<Autor> copiados = s.autores().copiar(sessao, escolhidos.stream().map(Autor::id).toList(), destino);
         t.linha("Copiados: " + copiados.size());
     }
 
@@ -298,12 +417,20 @@ public final class ConsoleDeTestes {
 
     // ------------------------------------------------------------------ matérias
 
+    /** Avisa logo de início, antes de pedir dados, que o usuário não pode fazer a operação. */
+    private void exigir(Permissao permissao) {
+        if (!s.identidade().pode(sessao, permissao)) {
+            throw new ErroDeDominio("você não tem permissão para " + permissao.descricao());
+        }
+    }
+
     private void protocolar() {
-        int exercicio = sistema.materias().exercicioAtual();
+        exigir(Permissao.PROTOCOLAR);
+        int exercicio = s.materias().exercicioAtual();
         t.linha();
         t.linha("--- PROTOCOLAR MATÉRIA (exercício " + exercicio + ") ---");
         t.linha("(digite - em qualquer pergunta para desistir)");
-        List<TipoDeMateria> tipos = sistema.tipos().listar(false);
+        List<TipoDeMateria> tipos = s.tipos().listar(sessao, false);
         if (tipos.isEmpty()) {
             t.linha("Cadastre antes um tipo de matéria ativo (menu 1).");
             return;
@@ -311,7 +438,7 @@ public final class ConsoleDeTestes {
         mostrarTipos(tipos);
         TipoDeMateria tipo = escolher(tipos, "Tipo: ");
         String ementa = ler("Ementa: ");
-        List<Autor> autores = sistema.autores().listar(exercicio, false);
+        List<Autor> autores = s.autores().listar(sessao, exercicio, false);
         if (autores.isEmpty()) {
             t.linha("Cadastre antes ao menos um autor ativo em " + exercicio + " (menu 2).");
             return;
@@ -319,7 +446,7 @@ public final class ConsoleDeTestes {
         mostrarAutores(autores);
         List<Autor> escolhidos = escolherVarios(autores,
                 ler("Autores (números separados por vírgula; o primeiro é o principal): "));
-        Materia m = sistema.materias().protocolar(tipo.id(), ementa,
+        Materia m = s.materias().protocolar(sessao, tipo.id(), ementa,
                 escolhidos.stream().map(Autor::id).toList());
         VersaoDaMateria v = m.vigente();
         t.linha();
@@ -329,7 +456,7 @@ public final class ConsoleDeTestes {
 
     private void listarMaterias() {
         int exercicio = escolherExercicio();
-        List<Materia> lista = sistema.materias().listar(exercicio);
+        List<Materia> lista = s.materias().listar(sessao, exercicio);
         t.linha();
         t.linha("--- MATÉRIAS DE " + exercicio + " (" + lista.size() + ") ---");
         mostrarMaterias(lista);
@@ -351,7 +478,7 @@ public final class ConsoleDeTestes {
 
     private Materia escolherMateria() {
         int exercicio = escolherExercicio();
-        List<Materia> lista = sistema.materias().listar(exercicio);
+        List<Materia> lista = s.materias().listar(sessao, exercicio);
         mostrarMaterias(lista);
         if (lista.isEmpty()) {
             throw new Desistencia();
@@ -381,9 +508,15 @@ public final class ConsoleDeTestes {
             t.linha("  Autores: " + v.autores().stream().map(AutorDaVersao::nome).collect(Collectors.joining("; ")));
             t.linha("  Ementa: " + v.ementa());
         }
+        if (sessao.papel().gestor()) {
+            t.linha();
+            t.linha("Auditoria desta matéria:");
+            auditoria(FiltroDeAuditoria.doRegistro(ObjetoAuditado.MATERIA, m.id()));
+        }
     }
 
     private void corrigir() {
+        exigir(Permissao.CORRIGIR);
         Materia m = escolherMateria();
         VersaoDaMateria v = m.vigente();
         int exercicio = v.exercicio();
@@ -398,7 +531,7 @@ public final class ConsoleDeTestes {
             c.ementa(ementa);
         }
 
-        List<TipoDeMateria> tipos = sistema.tipos().listar(false);
+        List<TipoDeMateria> tipos = s.tipos().listar(sessao, false);
         mostrarTipos(tipos);
         String respTipo = ler("Tipo [" + v.tipoNome() + "]: ");
         boolean trocouTipo = false;
@@ -422,7 +555,7 @@ public final class ConsoleDeTestes {
         }
 
         t.linha("Autores atuais: " + v.autores().stream().map(AutorDaVersao::nome).collect(Collectors.joining("; ")));
-        List<Autor> autores = sistema.autores().listar(exercicio, true);
+        List<Autor> autores = s.autores().listar(sessao, exercicio, true);
         mostrarAutores(autores);
         String respAutores = ler("Novos autores (números separados por vírgula) [manter]: ");
         if (!respAutores.isEmpty()) {
@@ -434,7 +567,9 @@ public final class ConsoleDeTestes {
             c.dataOficial(data);
         }
 
-        Materia corrigida = sistema.materias().corrigir(m.id(), c.montar());
+        Correcao correcao = c.montar();
+        String senha = t.perguntarSenha("Confirme com a sua senha: ");
+        Materia corrigida = s.materias().corrigir(sessao, senha, m.id(), correcao);
         VersaoDaMateria nova = corrigida.vigente();
         t.linha("Corrigida. Versão " + nova.versao() + ": " + nova.identificacao() + "   protocolo geral "
                 + nova.protocoloGeral() + ". Campos: " + nova.camposAlterados().stream()
@@ -442,6 +577,7 @@ public final class ConsoleDeTestes {
     }
 
     private void cancelar() {
+        exigir(Permissao.CANCELAR);
         Materia m = escolherMateria();
         t.linha("Cancelar " + m.vigente().identificacao() + " libera os dois números para reutilização manual.");
         t.linha("O cancelamento é definitivo.");
@@ -449,7 +585,8 @@ public final class ConsoleDeTestes {
         if (!confirmar()) {
             throw new Desistencia();
         }
-        sistema.materias().cancelar(m.id(), motivo);
+        String senha = t.perguntarSenha("Confirme com a sua senha: ");
+        s.materias().cancelar(sessao, senha, m.id(), motivo);
         t.linha("Cancelada.");
     }
 
@@ -459,33 +596,33 @@ public final class ConsoleDeTestes {
         int exercicio = escolherExercicio();
         t.linha();
         t.linha("--- NUMERAÇÃO DE " + exercicio + " ---");
-        mostrarSequencia("Protocolo geral", sistema.numeracao().consultar(Escopo.geral(exercicio)), null);
-        for (TipoDeMateria tipo : sistema.tipos().listar(true)) {
-            Sequencia s = sistema.numeracao().consultar(Escopo.materia(exercicio, tipo.id()));
-            if (s.maiorAtribuido() > 0 || !s.atribuicoes().isEmpty()) {
-                mostrarSequencia(tipo.nome(), s, tipo.sigla().orElse(null));
+        mostrarSequencia("Protocolo geral", s.numeracao().consultar(sessao, Escopo.geral(exercicio)), null);
+        for (TipoDeMateria tipo : s.tipos().listar(sessao, true)) {
+            Sequencia seq = s.numeracao().consultar(sessao, Escopo.materia(exercicio, tipo.id()));
+            if (seq.maiorAtribuido() > 0 || !seq.atribuicoes().isEmpty()) {
+                mostrarSequencia(tipo.nome(), seq, tipo.sigla().orElse(null));
             }
         }
         String r = t.perguntar("Ver o histórico de um número? Digite G (geral) ou a sigla/nome do tipo [Enter = não]: ");
         if (r.isEmpty()) {
             return;
         }
-        Sequencia s;
+        Sequencia seq;
         String sigla = null;
         if (r.equalsIgnoreCase("g")) {
-            s = sistema.numeracao().consultar(Escopo.geral(exercicio));
+            seq = s.numeracao().consultar(sessao, Escopo.geral(exercicio));
         } else {
-            TipoDeMateria tipo = sistema.tipos().listar(true).stream()
+            TipoDeMateria tipo = s.tipos().listar(sessao, true).stream()
                     .filter(x -> x.nome().equalsIgnoreCase(r) || x.sigla().map(r::equalsIgnoreCase).orElse(false))
                     .findFirst().orElseThrow(() -> new ErroDeDominio("tipo não encontrado: " + r));
-            s = sistema.numeracao().consultar(Escopo.materia(exercicio, tipo.id()));
+            seq = s.numeracao().consultar(sessao, Escopo.materia(exercicio, tipo.id()));
             sigla = tipo.sigla().orElse(null);
         }
         Integer numero = lerInteiroOpcional("Número: ");
         if (numero == null) {
             return;
         }
-        List<Atribuicao> hist = s.historico(numero);
+        List<Atribuicao> hist = seq.historico(numero);
         if (hist.isEmpty()) {
             t.linha("  Nenhum registro para " + FormatoNumero.formatar(numero, exercicio, sigla) + ".");
         }
@@ -498,12 +635,141 @@ public final class ConsoleDeTestes {
         }
     }
 
-    private void mostrarSequencia(String rotulo, Sequencia s, String sigla) {
-        List<Integer> livres = s.numerosLivresParaReuso();
+    private void mostrarSequencia(String rotulo, Sequencia seq, String sigla) {
+        List<Integer> livres = seq.numerosLivresParaReuso();
         t.linha(String.format("  %-28s maior atribuído: %s | próximo: %s | livres para reuso: %s", rotulo,
-                s.maiorAtribuido() == 0 ? "-" : FormatoNumero.formatar(s.maiorAtribuido(), s.escopo().exercicio(), sigla),
-                FormatoNumero.formatar(s.proximoAutomatico(), s.escopo().exercicio(), sigla),
+                seq.maiorAtribuido() == 0 ? "-"
+                        : FormatoNumero.formatar(seq.maiorAtribuido(), seq.escopo().exercicio(), sigla),
+                FormatoNumero.formatar(seq.proximoAutomatico(), seq.escopo().exercicio(), sigla),
                 livres.isEmpty() ? "nenhum" : livres.stream().map(String::valueOf).collect(Collectors.joining(", "))));
+    }
+
+    // ------------------------------------------------------------------ usuários
+
+    private void menuUsuarios() {
+        while (true) {
+            t.linha();
+            t.linha("--- USUÁRIOS ---");
+            List<Usuario> usuarios = s.identidade().listar(sessao);
+            for (int i = 0; i < usuarios.size(); i++) {
+                t.linha(String.format("  %2d) %s", i + 1, descreverUsuario(usuarios.get(i))));
+            }
+            t.linha(" c  criar   a  alterar nome/papel/permissões   d  ativar/desativar");
+            t.linha(" r  redefinir senha   h  histórico (auditoria) do usuário   0  voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            if (op.equals("0") || op.isEmpty()) {
+                return;
+            }
+            tentar(() -> {
+                switch (op) {
+                    case "c" -> {
+                        t.linha("(digite - em qualquer pergunta para desistir)");
+                        String login = ler("Login: ");
+                        String nome = ler("Nome completo: ");
+                        Papel papel = lerPapel(null);
+                        Set<Permissao> permissoes = papel == Papel.OPERADOR ? lerPermissoes(Set.of()) : Set.of();
+                        t.linha("Defina uma senha temporária; o usuário vai trocá-la no primeiro acesso.");
+                        String senha = lerSenhaNova("Senha temporária: ");
+                        Usuario u = s.identidade().criar(sessao, login, nome, papel, permissoes, senha);
+                        t.linha("Criado: " + descreverUsuario(u));
+                    }
+                    case "a" -> {
+                        Usuario u = escolher(usuarios, "Número do usuário: ");
+                        t.linha("(Enter mantém o valor atual)");
+                        String nome = lerOuManter("Nome [" + u.nome() + "]: ", u.nome());
+                        Papel papel = lerPapel(u.papel());
+                        Set<Permissao> permissoes = papel == Papel.OPERADOR ? lerPermissoes(u.permissoes()) : Set.of();
+                        t.linha("Alterado: " + descreverUsuario(s.identidade().alterar(sessao, u.id(), nome, papel,
+                                permissoes)));
+                    }
+                    case "d" -> {
+                        Usuario u = escolher(usuarios, "Número do usuário: ");
+                        Usuario r = s.identidade().ativar(sessao, u.id(), !u.ativo());
+                        t.linha((r.ativo() ? "Ativado: " : "Desativado: ") + r.login());
+                    }
+                    case "r" -> {
+                        Usuario u = escolher(usuarios, "Número do usuário: ");
+                        String nova = lerSenhaNova("Senha temporária para " + u.login() + ": ");
+                        String minha = t.perguntarSenha("Confirme com a SUA senha: ");
+                        s.identidade().redefinirSenha(sessao, minha, u.id(), nova);
+                        t.linha("Senha redefinida. " + u.login() + " vai trocá-la no próximo acesso.");
+                    }
+                    case "h" -> {
+                        Usuario u = escolher(usuarios, "Número do usuário: ");
+                        t.linha("Ações feitas por " + u.login() + ":");
+                        auditoria(FiltroDeAuditoria.doUsuario(u.id()));
+                    }
+                    default -> t.linha("Opção inválida.");
+                }
+            });
+        }
+    }
+
+    private Papel lerPapel(Papel atual) {
+        String sufixo = atual == null ? "" : " [" + atual.descricao() + "]";
+        while (true) {
+            String r = ler("Papel: O = operador, A = administrador, S = suporte" + sufixo + ": ").toLowerCase();
+            if (r.isEmpty() && atual != null) {
+                return atual;
+            }
+            switch (r) {
+                case "o" -> { return Papel.OPERADOR; }
+                case "a" -> { return Papel.ADMINISTRADOR; }
+                case "s" -> { return Papel.SUPORTE; }
+                default -> t.linha("Responda O, A ou S.");
+            }
+        }
+    }
+
+    private Set<Permissao> lerPermissoes(Set<Permissao> atuais) {
+        Permissao[] todas = Permissao.values();
+        t.linha("Permissões do operador:");
+        for (int i = 0; i < todas.length; i++) {
+            t.linha(String.format("  %d) [%s] %s", i + 1, atuais.contains(todas[i]) ? "x" : " ", todas[i].descricao()));
+        }
+        String r = ler("Números das permissões (vírgula; T = todas; Enter mantém as marcadas): ");
+        if (r.isEmpty()) {
+            return atuais;
+        }
+        if (r.equalsIgnoreCase("t")) {
+            return EnumSet.allOf(Permissao.class);
+        }
+        EnumSet<Permissao> escolhidas = EnumSet.noneOf(Permissao.class);
+        escolhidas.addAll(escolherVarios(List.of(todas), r));
+        return escolhidas;
+    }
+
+    private static String descreverUsuario(Usuario u) {
+        return u.login() + " - " + u.nome() + " (" + u.papel().descricao() + ")"
+                + (u.papel() == Papel.OPERADOR ? " permissões: " + (u.permissoes().isEmpty() ? "nenhuma"
+                        : u.permissoes().stream().map(Permissao::descricao).collect(Collectors.joining(", "))) : "")
+                + (u.trocarSenha() ? "  [senha temporária]" : "")
+                + (u.ativo() ? "" : "  (INATIVO)");
+    }
+
+    // ------------------------------------------------------------------ auditoria
+
+    private void auditoria(FiltroDeAuditoria filtro) {
+        List<EventoDeAuditoria> eventos = s.auditoria().listar(sessao, filtro);
+        if (eventos.isEmpty()) {
+            t.linha("  (nenhum registro)");
+        }
+        for (EventoDeAuditoria e : eventos.reversed()) {
+            t.linha("  " + dataHoraSeg(e.ocorridoEm()) + " | " + e.usuario().orElse("(sistema)") + " | "
+                    + e.acao().descricao());
+            if (!e.antes().isEmpty()) {
+                t.linha("      antes:  " + detalhes(e.antes()));
+            }
+            if (!e.depois().isEmpty()) {
+                t.linha("      depois: " + detalhes(e.depois()));
+            }
+            e.motivoInformado().ifPresent(m -> t.linha("      motivo: " + m));
+        }
+    }
+
+    private static String detalhes(Map<String, String> m) {
+        return m.entrySet().stream().map(e -> e.getKey() + " = " + (e.getValue() == null ? "-" : e.getValue()))
+                .collect(Collectors.joining(" | "));
     }
 
     // ------------------------------------------------------------------ leitura
@@ -544,7 +810,7 @@ public final class ConsoleDeTestes {
             }
             try {
                 LocalDateTime local = LocalDateTime.parse(r, DATA_HORA);
-                return local.atZone(sistema.calendario().fuso()).toInstant();
+                return local.atZone(s.calendario().fuso()).toInstant();
             } catch (DateTimeParseException e) {
                 t.linha("Formato esperado: dd/mm/aaaa hh:mm (ex.: 05/03/2026 14:30).");
             }
@@ -552,7 +818,7 @@ public final class ConsoleDeTestes {
     }
 
     private int escolherExercicio() {
-        int atual = sistema.materias().exercicioAtual();
+        int atual = s.materias().exercicioAtual();
         Integer r = lerInteiroOpcional("Exercício [" + atual + "]: ");
         return r == null ? atual : r;
     }
@@ -606,11 +872,11 @@ public final class ConsoleDeTestes {
     // ------------------------------------------------------------------ formatação
 
     private String dataHora(Instant instante) {
-        return sistema.calendario().local(instante).format(DATA_HORA);
+        return s.calendario().local(instante).format(DATA_HORA);
     }
 
     private String dataHoraSeg(Instant instante) {
-        return sistema.calendario().local(instante).format(DATA_HORA_SEGUNDOS);
+        return s.calendario().local(instante).format(DATA_HORA_SEGUNDOS);
     }
 
     private static String resumir(String texto, int max) {

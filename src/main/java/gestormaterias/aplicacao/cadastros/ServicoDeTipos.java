@@ -1,63 +1,98 @@
 package gestormaterias.aplicacao.cadastros;
 
+import static gestormaterias.aplicacao.auditoria.Auditor.campos;
+
+import gestormaterias.aplicacao.auditoria.Auditor;
+import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.dominio.RegistroDuplicado;
 import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.auditoria.AcaoAuditada;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.identidade.Permissao;
+import gestormaterias.dominio.identidade.Usuario;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
  * Cadastro permanente de tipos de matéria (§3, RF058–061).
  *
  * <p>Não há exclusão: tipos vinculados a protocolos são preservados, e tipos sem uso podem ser
- * desativados. Permissões e auditoria entram com o módulo de identidade (§7).
+ * desativados. Alterações exigem a permissão de gerir cadastros e ficam na auditoria.
  */
 public final class ServicoDeTipos {
     private final UnidadeDeTrabalho uow;
     private final Relogio relogio;
+    private final ControleDeAcesso acesso;
+    private final Auditor auditor;
 
-    public ServicoDeTipos(UnidadeDeTrabalho uow, Relogio relogio) {
+    public ServicoDeTipos(UnidadeDeTrabalho uow, Relogio relogio, ControleDeAcesso acesso) {
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
+        this.acesso = Objects.requireNonNull(acesso);
+        this.auditor = acesso.auditor();
     }
 
-    public TipoDeMateria cadastrar(String nome, String sigla, String descricao) {
+    public TipoDeMateria cadastrar(Sessao sessao, String nome, String sigla, String descricao) {
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             TipoDeMateria t = TipoDeMateria.novo(nome, sigla, descricao, relogio.agora());
             verificarDuplicidade(r.tipos(), t);
             r.tipos().salvar(t);
+            auditor.registrar(r, ator, AcaoAuditada.TIPO_CADASTRADO, ObjetoAuditado.TIPO_DE_MATERIA, t.id(),
+                    null, descrever(t), null);
             return t;
         });
     }
 
-    public TipoDeMateria alterar(String id, String nome, String sigla, String descricao) {
+    public TipoDeMateria alterar(Sessao sessao, String id, String nome, String sigla, String descricao) {
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             TipoDeMateria t = obter(r.tipos(), id);
+            Map<String, String> antes = descrever(t);
             t.alterar(nome, sigla, descricao, relogio.agora());
             verificarDuplicidade(r.tipos(), t);
             r.tipos().salvar(t);
+            auditor.registrar(r, ator, AcaoAuditada.TIPO_ALTERADO, ObjetoAuditado.TIPO_DE_MATERIA, t.id(),
+                    antes, descrever(t), null);
             return t;
         });
     }
 
-    public TipoDeMateria ativar(String id, boolean ativo) {
+    public TipoDeMateria ativar(Sessao sessao, String id, boolean ativo) {
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             TipoDeMateria t = obter(r.tipos(), id);
+            if (t.ativo() == ativo) {
+                return t;
+            }
             if (ativo) {
                 t.ativar(relogio.agora());
             } else {
                 t.desativar(relogio.agora());
             }
             r.tipos().salvar(t);
+            auditor.registrar(r, ator, ativo ? AcaoAuditada.TIPO_ATIVADO : AcaoAuditada.TIPO_DESATIVADO,
+                    ObjetoAuditado.TIPO_DE_MATERIA, t.id(), null, campos("nome", t.nome()), null);
             return t;
         });
     }
 
-    public List<TipoDeMateria> listar(boolean incluirInativos) {
-        return uow.ler(r -> r.tipos().listar(incluirInativos));
+    /** Qualquer usuário ativo consulta os tipos (são necessários para protocolar e pesquisar). */
+    public List<TipoDeMateria> listar(Sessao sessao, boolean incluirInativos) {
+        return uow.ler(r -> {
+            acesso.operante(r, sessao);
+            return r.tipos().listar(incluirInativos);
+        });
+    }
+
+    private static Map<String, String> descrever(TipoDeMateria t) {
+        return campos("nome", t.nome(), "sigla", t.sigla().orElse(null), "descrição", t.descricao().orElse(null));
     }
 
     static TipoDeMateria obter(RepositorioDeTipos repo, String id) {

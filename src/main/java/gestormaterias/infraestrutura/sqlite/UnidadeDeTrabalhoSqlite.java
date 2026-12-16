@@ -1,9 +1,11 @@
 package gestormaterias.infraestrutura.sqlite;
 
+import gestormaterias.aplicacao.portas.RepositorioDeAuditoria;
 import gestormaterias.aplicacao.portas.RepositorioDeAutores;
 import gestormaterias.aplicacao.portas.RepositorioDeMaterias;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
+import gestormaterias.aplicacao.portas.RepositorioDeUsuarios;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -58,6 +60,8 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeTipos tipos;
         private RepositorioDeAutores autores;
         private RepositorioDeMaterias materias;
+        private RepositorioDeUsuarios usuarios;
+        private RepositorioDeAuditoria auditoria;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -93,6 +97,22 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 materias = new RepositorioDeMateriasSqlite(c);
             }
             return materias;
+        }
+
+        @Override
+        public RepositorioDeUsuarios usuarios() {
+            if (usuarios == null) {
+                usuarios = new RepositorioDeUsuariosSqlite(c);
+            }
+            return usuarios;
+        }
+
+        @Override
+        public RepositorioDeAuditoria auditoria() {
+            if (auditoria == null) {
+                auditoria = new RepositorioDeAuditoriaSqlite(c);
+            }
+            return auditoria;
         }
     }
 

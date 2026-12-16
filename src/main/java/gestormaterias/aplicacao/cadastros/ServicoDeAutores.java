@@ -1,16 +1,26 @@
 package gestormaterias.aplicacao.cadastros;
 
+import static gestormaterias.aplicacao.auditoria.Auditor.campos;
+
+import gestormaterias.aplicacao.auditoria.Auditor;
+import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.RepositorioDeAutores;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.RegistroDuplicado;
 import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.auditoria.AcaoAuditada;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
+import gestormaterias.dominio.identidade.Permissao;
+import gestormaterias.dominio.identidade.Usuario;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -22,57 +32,80 @@ import java.util.Objects;
 public final class ServicoDeAutores {
     private final UnidadeDeTrabalho uow;
     private final Relogio relogio;
+    private final ControleDeAcesso acesso;
+    private final Auditor auditor;
 
-    public ServicoDeAutores(UnidadeDeTrabalho uow, Relogio relogio) {
+    public ServicoDeAutores(UnidadeDeTrabalho uow, Relogio relogio, ControleDeAcesso acesso) {
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
+        this.acesso = Objects.requireNonNull(acesso);
+        this.auditor = acesso.auditor();
     }
 
-    public Autor cadastrar(int exercicio, String nome, NaturezaAutor natureza) {
+    public Autor cadastrar(Sessao sessao, int exercicio, String nome, NaturezaAutor natureza) {
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             Autor a = Autor.novo(exercicio, nome, natureza, relogio.agora());
             verificarHomonimo(r.autores(), a);
             r.autores().salvar(a);
+            auditor.registrar(r, ator, AcaoAuditada.AUTOR_CADASTRADO, ObjetoAuditado.AUTOR, a.id(), null,
+                    descrever(a), null);
             return a;
         });
     }
 
-    public Autor alterar(String id, String nome, NaturezaAutor natureza) {
+    public Autor alterar(Sessao sessao, String id, String nome, NaturezaAutor natureza) {
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             Autor a = obter(r.autores(), id);
+            Map<String, String> antes = descrever(a);
             a.alterar(nome, natureza, relogio.agora());
             verificarHomonimo(r.autores(), a);
             r.autores().salvar(a);
+            auditor.registrar(r, ator, AcaoAuditada.AUTOR_ALTERADO, ObjetoAuditado.AUTOR, a.id(), antes,
+                    descrever(a), null);
             return a;
         });
     }
 
-    public Autor ativar(String id, boolean ativo) {
+    public Autor ativar(Sessao sessao, String id, boolean ativo) {
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             Autor a = obter(r.autores(), id);
+            if (a.ativo() == ativo) {
+                return a;
+            }
             if (ativo) {
                 a.ativar(relogio.agora());
             } else {
                 a.desativar(relogio.agora());
             }
             r.autores().salvar(a);
+            auditor.registrar(r, ator, ativo ? AcaoAuditada.AUTOR_ATIVADO : AcaoAuditada.AUTOR_DESATIVADO,
+                    ObjetoAuditado.AUTOR, a.id(), null, campos("nome", a.nome(),
+                            "exercício", String.valueOf(a.exercicio())), null);
             return a;
         });
     }
 
-    public List<Autor> listar(int exercicio, boolean incluirInativos) {
-        return uow.ler(r -> r.autores().listar(exercicio, incluirInativos));
+    /** Qualquer usuário ativo consulta os autores (são necessários para protocolar e pesquisar). */
+    public List<Autor> listar(Sessao sessao, int exercicio, boolean incluirInativos) {
+        return uow.ler(r -> {
+            acesso.operante(r, sessao);
+            return r.autores().listar(exercicio, incluirInativos);
+        });
     }
 
     /**
      * Copia os autores escolhidos para o exercício de destino, numa única transação.
      * Se algum já existir no destino (mesmo nome), nada é copiado e o conflito é informado.
      */
-    public List<Autor> copiar(List<String> idsEscolhidos, int exercicioDestino) {
+    public List<Autor> copiar(Sessao sessao, List<String> idsEscolhidos, int exercicioDestino) {
         if (idsEscolhidos == null || idsEscolhidos.isEmpty()) {
             throw new ErroDeDominio("escolha ao menos um autor para copiar");
         }
         return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
             Instant agora = relogio.agora();
             List<Autor> copiados = new ArrayList<>();
             for (String id : idsEscolhidos.stream().distinct().toList()) {
@@ -80,10 +113,19 @@ public final class ServicoDeAutores {
                 Autor copia = origem.copiarPara(exercicioDestino, agora);
                 verificarHomonimo(r.autores(), copia);
                 r.autores().salvar(copia);
+                Map<String, String> depois = descrever(copia);
+                depois.put("copiado do exercício", String.valueOf(origem.exercicio()));
+                auditor.registrar(r, ator, AcaoAuditada.AUTOR_COPIADO, ObjetoAuditado.AUTOR, copia.id(), null,
+                        depois, null);
                 copiados.add(copia);
             }
             return copiados;
         });
+    }
+
+    private static Map<String, String> descrever(Autor a) {
+        return campos("nome", a.nome(), "natureza", a.natureza() == NaturezaAutor.PESSOA ? "pessoa" : "órgão",
+                "exercício", String.valueOf(a.exercicio()));
     }
 
     static Autor obter(RepositorioDeAutores repo, String id) {

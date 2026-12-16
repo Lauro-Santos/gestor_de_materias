@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gestormaterias.aplicacao.cadastros.ServicoDeAutores;
 import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
+import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.Relogio;
-import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.RegistroDuplicado;
 import gestormaterias.dominio.RegistroInativo;
 import gestormaterias.dominio.RegistroInexistente;
@@ -33,17 +33,19 @@ class CadastrosSqliteTest {
     @TempDir
     Path pasta;
 
+    Ambiente amb;
     BancoSqlite banco;
-    UnidadeDeTrabalhoSqlite uow;
     ServicoDeTipos tipos;
     ServicoDeAutores autores;
+    Sessao adm;
 
     @BeforeEach
     void abrir() {
-        banco = BancoSqlite.abrir(pasta.resolve("protocolo.db"));
-        uow = new UnidadeDeTrabalhoSqlite(banco);
-        tipos = new ServicoDeTipos(uow, RELOGIO);
-        autores = new ServicoDeAutores(uow, RELOGIO);
+        amb = Ambiente.abrir(pasta.resolve("protocolo.db"), RELOGIO);
+        banco = amb.banco;
+        tipos = amb.s.tipos();
+        autores = amb.s.autores();
+        adm = amb.adm;
     }
 
     @Nested
@@ -52,11 +54,11 @@ class CadastrosSqliteTest {
 
         @Test
         void cadastrarAlterarEListar() {
-            TipoDeMateria pl = tipos.cadastrar("Projeto de Lei", "PL", "Proposições de lei ordinária");
-            tipos.cadastrar("Indicação", null, null);
-            tipos.alterar(pl.id(), "Projeto de Lei Ordinária", "PLO", null);
+            TipoDeMateria pl = tipos.cadastrar(adm, "Projeto de Lei", "PL", "Proposições de lei ordinária");
+            tipos.cadastrar(adm, "Indicação", null, null);
+            tipos.alterar(adm, pl.id(), "Projeto de Lei Ordinária", "PLO", null);
             abrir();
-            List<TipoDeMateria> lista = tipos.listar(false);
+            List<TipoDeMateria> lista = tipos.listar(adm, false);
             assertEquals(List.of("Indicação", "Projeto de Lei Ordinária"), lista.stream().map(TipoDeMateria::nome).toList());
             TipoDeMateria lido = lista.get(1);
             assertEquals("PLO", lido.sigla().orElseThrow());
@@ -66,32 +68,32 @@ class CadastrosSqliteTest {
 
         @Test
         void nomeESiglaNaoSeRepetem() {
-            TipoDeMateria pl = tipos.cadastrar("Projeto de Lei", "PL", null);
-            assertThrows(RegistroDuplicado.class, () -> tipos.cadastrar("PROJETO DE LEI", "X", null));
-            assertThrows(RegistroDuplicado.class, () -> tipos.cadastrar("Outro", "pl", null));
-            TipoDeMateria req = tipos.cadastrar("Requerimento", "REQ", null);
-            assertThrows(RegistroDuplicado.class, () -> tipos.alterar(req.id(), "Requerimento", "PL", null));
-            tipos.alterar(pl.id(), "Projeto de Lei", "PL", "só a descrição mudou");
+            TipoDeMateria pl = tipos.cadastrar(adm, "Projeto de Lei", "PL", null);
+            assertThrows(RegistroDuplicado.class, () -> tipos.cadastrar(adm, "PROJETO DE LEI", "X", null));
+            assertThrows(RegistroDuplicado.class, () -> tipos.cadastrar(adm, "Outro", "pl", null));
+            TipoDeMateria req = tipos.cadastrar(adm, "Requerimento", "REQ", null);
+            assertThrows(RegistroDuplicado.class, () -> tipos.alterar(adm, req.id(), "Requerimento", "PL", null));
+            tipos.alterar(adm, pl.id(), "Projeto de Lei", "PL", "só a descrição mudou");
         }
 
         @Test
         void desativarImpedeNovosProtocolosSemApagarHistorico() {
-            TipoDeMateria moc = tipos.cadastrar("Moção", "MOC", null);
-            ServicoDeNumeracao numeracao = new ServicoDeNumeracao(uow, RELOGIO, CalendarioInstitucional.padrao());
+            TipoDeMateria moc = tipos.cadastrar(adm, "Moção", "MOC", null);
+            ServicoDeNumeracao numeracao = amb.s.numeracao();
             numeracao.confirmar(numeracao.reservar("m1", moc.id()));
 
-            tipos.ativar(moc.id(), false);
+            tipos.ativar(adm, moc.id(), false);
             assertThrows(RegistroInativo.class, () -> numeracao.reservar("m2", moc.id()));
-            assertEquals(0, tipos.listar(false).size());
-            assertEquals(1, tipos.listar(true).size());
+            assertEquals(0, tipos.listar(adm, false).size());
+            assertEquals(1, tipos.listar(adm, true).size());
 
-            tipos.ativar(moc.id(), true);
+            tipos.ativar(adm, moc.id(), true);
             assertEquals(2, numeracao.reservar("m2", moc.id()).numeroMateria());
         }
 
         @Test
         void numeracaoExigeTipoCadastrado() {
-            ServicoDeNumeracao numeracao = new ServicoDeNumeracao(uow, RELOGIO, CalendarioInstitucional.padrao());
+            ServicoDeNumeracao numeracao = amb.s.numeracao();
             assertThrows(RegistroInexistente.class, () -> numeracao.reservar("m1", "inexistente"));
         }
     }
@@ -102,54 +104,54 @@ class CadastrosSqliteTest {
 
         @Test
         void cadastroPorExercicio() {
-            autores.cadastrar(2026, "Vereadora Maria Souza", NaturezaAutor.PESSOA);
-            autores.cadastrar(2026, "Mesa Diretora", NaturezaAutor.ORGAO);
-            autores.cadastrar(2027, "Vereadora Maria Souza", NaturezaAutor.PESSOA);
+            autores.cadastrar(adm, 2026, "Vereadora Maria Souza", NaturezaAutor.PESSOA);
+            autores.cadastrar(adm, 2026, "Mesa Diretora", NaturezaAutor.ORGAO);
+            autores.cadastrar(adm, 2027, "Vereadora Maria Souza", NaturezaAutor.PESSOA);
             assertEquals(List.of("Mesa Diretora", "Vereadora Maria Souza"),
-                    autores.listar(2026, false).stream().map(Autor::nome).toList());
-            assertEquals(1, autores.listar(2027, false).size());
-            assertEquals(0, autores.listar(2025, true).size());
+                    autores.listar(adm, 2026, false).stream().map(Autor::nome).toList());
+            assertEquals(1, autores.listar(adm, 2027, false).size());
+            assertEquals(0, autores.listar(adm, 2025, true).size());
         }
 
         @Test
         void homonimoNoMesmoExercicioEBloqueado() {
-            Autor a = autores.cadastrar(2026, "José da Silva", NaturezaAutor.PESSOA);
-            assertThrows(RegistroDuplicado.class, () -> autores.cadastrar(2026, "JOSE  DA SILVA", NaturezaAutor.PESSOA));
-            Autor b = autores.cadastrar(2026, "Poder Executivo", NaturezaAutor.ORGAO);
-            assertThrows(RegistroDuplicado.class, () -> autores.alterar(b.id(), "José da Silva", NaturezaAutor.PESSOA));
-            autores.alterar(a.id(), "José da Silva Filho", NaturezaAutor.PESSOA);
+            Autor a = autores.cadastrar(adm, 2026, "José da Silva", NaturezaAutor.PESSOA);
+            assertThrows(RegistroDuplicado.class, () -> autores.cadastrar(adm, 2026, "JOSE  DA SILVA", NaturezaAutor.PESSOA));
+            Autor b = autores.cadastrar(adm, 2026, "Poder Executivo", NaturezaAutor.ORGAO);
+            assertThrows(RegistroDuplicado.class, () -> autores.alterar(adm, b.id(), "José da Silva", NaturezaAutor.PESSOA));
+            autores.alterar(adm, a.id(), "José da Silva Filho", NaturezaAutor.PESSOA);
         }
 
         @Test
         void copiarSomenteOsEscolhidos() {
-            Autor a = autores.cadastrar(2026, "Vereador A", NaturezaAutor.PESSOA);
-            autores.cadastrar(2026, "Vereador B", NaturezaAutor.PESSOA);
-            Autor mesa = autores.cadastrar(2026, "Mesa Diretora", NaturezaAutor.ORGAO);
+            Autor a = autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA);
+            autores.cadastrar(adm, 2026, "Vereador B", NaturezaAutor.PESSOA);
+            Autor mesa = autores.cadastrar(adm, 2026, "Mesa Diretora", NaturezaAutor.ORGAO);
 
-            List<Autor> copiados = autores.copiar(List.of(a.id(), mesa.id(), a.id()), 2027);
+            List<Autor> copiados = autores.copiar(adm, List.of(a.id(), mesa.id(), a.id()), 2027);
 
             assertEquals(2, copiados.size());
             assertEquals(List.of("Mesa Diretora", "Vereador A"),
-                    autores.listar(2027, false).stream().map(Autor::nome).toList());
-            assertEquals(3, autores.listar(2026, false).size(), "a origem não muda");
+                    autores.listar(adm, 2027, false).stream().map(Autor::nome).toList());
+            assertEquals(3, autores.listar(adm, 2026, false).size(), "a origem não muda");
         }
 
         @Test
         void copiaComConflitoNaoCopiaNada() {
-            Autor a = autores.cadastrar(2026, "Vereador A", NaturezaAutor.PESSOA);
-            Autor b = autores.cadastrar(2026, "Vereador B", NaturezaAutor.PESSOA);
-            autores.cadastrar(2027, "Vereador B", NaturezaAutor.PESSOA);
+            Autor a = autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA);
+            Autor b = autores.cadastrar(adm, 2026, "Vereador B", NaturezaAutor.PESSOA);
+            autores.cadastrar(adm, 2027, "Vereador B", NaturezaAutor.PESSOA);
 
-            assertThrows(RegistroDuplicado.class, () -> autores.copiar(List.of(a.id(), b.id()), 2027));
-            assertEquals(List.of("Vereador B"), autores.listar(2027, true).stream().map(Autor::nome).toList());
+            assertThrows(RegistroDuplicado.class, () -> autores.copiar(adm, List.of(a.id(), b.id()), 2027));
+            assertEquals(List.of("Vereador B"), autores.listar(adm, 2027, true).stream().map(Autor::nome).toList());
         }
 
         @Test
         void desativarMantemNoHistorico() {
-            Autor a = autores.cadastrar(2026, "Vereador A", NaturezaAutor.PESSOA);
-            autores.ativar(a.id(), false);
-            assertEquals(0, autores.listar(2026, false).size());
-            assertEquals(1, autores.listar(2026, true).size());
+            Autor a = autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA);
+            autores.ativar(adm, a.id(), false);
+            assertEquals(0, autores.listar(adm, 2026, false).size());
+            assertEquals(1, autores.listar(adm, 2026, true).size());
         }
     }
 
@@ -165,8 +167,8 @@ class CadastrosSqliteTest {
 
         @Test
         void naoExcluiNemMudaExercicio() {
-            tipos.cadastrar("Projeto de Lei", "PL", null);
-            autores.cadastrar(2026, "Vereador A", NaturezaAutor.PESSOA);
+            tipos.cadastrar(adm, "Projeto de Lei", "PL", null);
+            autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA);
             assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM tipos_materia"))
                     .getMessage().contains("desative"));
             assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM autores"))
@@ -184,7 +186,7 @@ class CadastrosSqliteTest {
 
         @Test
         void duplicidadeBarradaTambemPeloBanco() {
-            tipos.cadastrar("Projeto de Lei", "PL", null);
+            tipos.cadastrar(adm, "Projeto de Lei", "PL", null);
             assertTrue(assertThrows(SQLException.class, () -> sql("""
                     INSERT INTO tipos_materia (id, nome, nome_chave, sigla, sigla_chave, criado_em, alterado_em)
                     VALUES ('x', 'Outro', 'outro', 'pl', 'pl', 'a', 'a')

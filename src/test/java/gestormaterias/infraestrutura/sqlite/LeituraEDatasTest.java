@@ -38,10 +38,10 @@ class LeituraEDatasTest {
 
     @Test
     void leituraNaoGravaENaoEsperaPorGravacao() throws Exception {
-        BancoSqlite banco = BancoSqlite.abrir(pasta.resolve("protocolo.db"));
-        UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
-        ServicoDeTipos tipos = new ServicoDeTipos(uow, () -> Instant.parse("2026-12-15T13:00:00Z"));
-        tipos.cadastrar("Projeto de Lei", "PL", null);
+        Ambiente amb = Ambiente.abrir(pasta.resolve("protocolo.db"), () -> Instant.parse("2026-12-15T13:00:00Z"));
+        UnidadeDeTrabalhoSqlite uow = amb.uow;
+        ServicoDeTipos tipos = amb.s.tipos();
+        tipos.cadastrar(amb.adm, "Projeto de Lei", "PL", null);
 
         TipoDeMateria novo = TipoDeMateria.novo("Indicação", "IND", null, Instant.now());
         assertThrows(ErroDePersistencia.class, () -> uow.ler(r -> {
@@ -64,13 +64,13 @@ class LeituraEDatasTest {
         }));
         gravando.await();
         try {
-            List<TipoDeMateria> lidos = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> tipos.listar(true));
+            List<TipoDeMateria> lidos = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> tipos.listar(amb.adm, true));
             assertEquals(List.of("Projeto de Lei"), lidos.stream().map(TipoDeMateria::nome).toList(),
                     "a leitura vê o último estado confirmado, sem esperar a gravação em curso");
         } finally {
             liberar.countDown();
             escritor.join();
         }
-        assertEquals(2, tipos.listar(true).size());
+        assertEquals(2, tipos.listar(amb.adm, true).size());
     }
 }

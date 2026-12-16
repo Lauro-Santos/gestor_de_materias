@@ -13,8 +13,9 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Banco de dados da numeração (`infraestrutura/sqlite`) | SQLite com migração versionada, transações atômicas, recuperação de reservas e proteções no próprio banco |
 | Cadastros de tipos de matéria e autores (`dominio/cadastros`) | Implementados e testados: duplicidade sem diferenciar acentos/caixa, ativar/desativar, autores por exercício, cópia confirmada entre exercícios |
 | Matérias com versões (`dominio/materias`) | Implementadas e testadas: protocolo em duas etapas, correção com motivo e histórico de versões, cancelamento que libera os números |
+| Usuários, permissões e auditoria (`dominio/identidade`, `dominio/auditoria`) | Implementados e testados: papéis suporte/administrador/operador, permissões por operador, senhas Argon2id, senha temporária, confirmação por senha em correção e cancelamento, auditoria imutável |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Usuários, interface definitiva, PDF, pesquisa, relatórios | Não iniciados |
+| Interface definitiva, PDF, pesquisa, relatórios, backup | Não iniciados |
 
 ## Stack
 
@@ -41,7 +42,7 @@ A camada `apresentacao` (interface) será criada quando houver código para ela.
 
 No Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). No Linux ou macOS, rode `./testar.sh`.
 
-Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
+Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Com o banco vazio, o console pede para criar a conta de suporte e a do primeiro administrador; depois é só entrar com uma delas. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
 
 Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 

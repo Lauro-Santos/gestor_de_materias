@@ -1,17 +1,26 @@
 package gestormaterias.aplicacao.numeracao;
 
+import static gestormaterias.aplicacao.auditoria.Auditor.campos;
+
+import gestormaterias.aplicacao.auditoria.Auditor;
+import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.RegistroInativo;
 import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.auditoria.AcaoAuditada;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.Sequencia;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Casos de uso de numeração (documento mestre, §2 e §5).
@@ -20,17 +29,23 @@ import java.util.Objects;
  * só então confirma, também numa transação. Reservas que sobrarem de uma falha são descartadas na
  * recuperação, sem consumir números confirmados.
  *
- * <p>Ainda não verifica permissões: isso entra com o módulo de identidade (§7).
+ * <p>Reservar, confirmar e descartar são etapas internas dos casos de uso de matérias, que
+ * verificam as permissões; não devem ser expostas diretamente à interface.
  */
 public final class ServicoDeNumeracao {
     private final UnidadeDeTrabalho uow;
     private final Relogio relogio;
     private final CalendarioInstitucional calendario;
+    private final ControleDeAcesso acesso;
+    private final Auditor auditor;
 
-    public ServicoDeNumeracao(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario) {
+    public ServicoDeNumeracao(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            ControleDeAcesso acesso) {
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
         this.calendario = Objects.requireNonNull(calendario);
+        this.acesso = Objects.requireNonNull(acesso);
+        this.auditor = acesso.auditor();
     }
 
     /**
@@ -107,12 +122,22 @@ public final class ServicoDeNumeracao {
                         .forEach(a -> s.descartarReserva(a.id(), motivo, agora));
                 r.sequencias().salvar(s);
             }
+            if (!pendentes.isEmpty()) {
+                auditor.registrar(r, null, AcaoAuditada.RESERVAS_DESCARTADAS, ObjetoAuditado.NUMERACAO, null, null,
+                        campos("quantidade", String.valueOf(pendentes.size()),
+                                "reservas", pendentes.stream().map(a -> a.escopo() + " nº " + a.numero())
+                                        .collect(Collectors.joining("; "))),
+                        motivo);
+            }
             return pendentes.size();
         });
     }
 
     /** Situação atual de uma sequência (somente leitura). */
-    public Sequencia consultar(Escopo escopo) {
-        return uow.ler(r -> r.sequencias().carregar(escopo));
+    public Sequencia consultar(Sessao sessao, Escopo escopo) {
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.CONSULTAR);
+            return r.sequencias().carregar(escopo);
+        });
     }
 }

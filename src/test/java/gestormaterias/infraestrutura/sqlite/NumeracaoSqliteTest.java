@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import gestormaterias.aplicacao.numeracao.ReservaDeNumeros;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.Relogio;
-import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.EstadoAtribuicao;
@@ -37,6 +36,7 @@ class NumeracaoSqliteTest {
     Path pasta;
 
     Path arquivo;
+    Ambiente amb;
     BancoSqlite banco;
     UnidadeDeTrabalhoSqlite uow;
     ServicoDeNumeracao servico;
@@ -55,16 +55,17 @@ class NumeracaoSqliteTest {
     }
 
     void cadastrarTipos() {
-        var servicoTipos = new gestormaterias.aplicacao.cadastros.ServicoDeTipos(uow, RELOGIO);
-        tipos.put("PL", servicoTipos.cadastrar("Projeto de Lei", "PL", null).id());
-        tipos.put("REQ", servicoTipos.cadastrar("Requerimento", "REQ", null).id());
+        var servicoTipos = amb.s.tipos();
+        tipos.put("PL", servicoTipos.cadastrar(amb.adm, "Projeto de Lei", "PL", null).id());
+        tipos.put("REQ", servicoTipos.cadastrar(amb.adm, "Requerimento", "REQ", null).id());
     }
 
     void abrir() {
         arquivo = pasta.resolve("dados/protocolo.db");
-        banco = BancoSqlite.abrir(arquivo);
-        uow = new UnidadeDeTrabalhoSqlite(banco);
-        servico = new ServicoDeNumeracao(uow, RELOGIO, CalendarioInstitucional.padrao());
+        amb = Ambiente.abrir(arquivo, RELOGIO);
+        banco = amb.banco;
+        uow = amb.uow;
+        servico = amb.s.numeracao();
     }
 
     /** Simula fechar e reabrir o aplicativo sobre o mesmo arquivo. */
@@ -144,7 +145,7 @@ class NumeracaoSqliteTest {
         void viradaDeAnoPeloFuso() {
             java.util.concurrent.atomic.AtomicReference<Instant> agora =
                     new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2027-01-01T02:30:00Z"));
-            ServicoDeNumeracao s = new ServicoDeNumeracao(uow, agora::get, CalendarioInstitucional.padrao());
+            ServicoDeNumeracao s = Ambiente.servicos(uow, agora::get).numeracao();
             String pl = tipo("PL");
             ReservaDeNumeros r1 = s.reservar("m1", pl); // 23:30 de 31/12/2026 em Brasília
             s.confirmar(r1);
@@ -210,10 +211,8 @@ class NumeracaoSqliteTest {
                     String materia = "m" + i;
                     String tipo = i % 2 == 0 ? tipo("PL") : tipo("REQ");
                     // cada thread usa sua própria instância, como dois processos sobre o mesmo arquivo
-                    tarefas.add(() -> new ServicoDeNumeracao(
-                            new UnidadeDeTrabalhoSqlite(BancoSqlite.abrir(arquivo)), RELOGIO,
-                            CalendarioInstitucional.padrao())
-                            .reservar(materia, tipo));
+                    tarefas.add(() -> Ambiente.servicos(new UnidadeDeTrabalhoSqlite(BancoSqlite.abrir(arquivo)), RELOGIO)
+                            .numeracao().reservar(materia, tipo));
                 }
                 List<Integer> gerais = Collections.synchronizedList(new ArrayList<>());
                 for (Future<ReservaDeNumeros> f : pool.invokeAll(tarefas)) {

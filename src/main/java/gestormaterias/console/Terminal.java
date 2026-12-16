@@ -74,4 +74,30 @@ final class Terminal {
         }
         return lido.strip();
     }
+
+    /** Pergunta uma senha sem mostrá-la na tela (quando há console). Espaços nas pontas contam. */
+    String perguntarSenha(String pergunta) {
+        if (console != null) {
+            char[] lido = console.readPassword("%s", pergunta);
+            if (lido == null) {
+                throw new FimDaEntrada();
+            }
+            String senha = new String(lido);
+            java.util.Arrays.fill(lido, ' ');
+            return senha;
+        }
+        saida.print(pergunta);
+        saida.flush();
+        String lido;
+        try {
+            lido = leitor.readLine();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (lido == null) {
+            throw new FimDaEntrada();
+        }
+        saida.println("********");
+        return lido;
+    }
 }

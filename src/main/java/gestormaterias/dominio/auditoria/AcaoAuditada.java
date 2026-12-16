@@ -1,0 +1,38 @@
+package gestormaterias.dominio.auditoria;
+
+/** Ações registradas na auditoria (§7, RF083). Consultas não são registradas. */
+public enum AcaoAuditada {
+    CONFIGURACAO_INICIAL("configuração inicial"),
+    ENTRADA("entrada no sistema"),
+    ENTRADA_RECUSADA("entrada recusada"),
+    REAUTENTICACAO_RECUSADA("senha de confirmação incorreta"),
+    SENHA_ALTERADA("senha alterada pelo próprio usuário"),
+    SENHA_REDEFINIDA("senha redefinida"),
+    USUARIO_CRIADO("usuário criado"),
+    USUARIO_ALTERADO("usuário alterado"),
+    USUARIO_ATIVADO("usuário ativado"),
+    USUARIO_DESATIVADO("usuário desativado"),
+    TIPO_CADASTRADO("tipo de matéria cadastrado"),
+    TIPO_ALTERADO("tipo de matéria alterado"),
+    TIPO_ATIVADO("tipo de matéria ativado"),
+    TIPO_DESATIVADO("tipo de matéria desativado"),
+    AUTOR_CADASTRADO("autor cadastrado"),
+    AUTOR_ALTERADO("autor alterado"),
+    AUTOR_ATIVADO("autor ativado"),
+    AUTOR_DESATIVADO("autor desativado"),
+    AUTOR_COPIADO("autor copiado de outro exercício"),
+    MATERIA_PROTOCOLADA("matéria protocolada"),
+    MATERIA_CORRIGIDA("matéria corrigida"),
+    MATERIA_CANCELADA("matéria cancelada"),
+    RESERVAS_DESCARTADAS("reservas pendentes descartadas na abertura");
+
+    private final String descricao;
+
+    AcaoAuditada(String descricao) {
+        this.descricao = descricao;
+    }
+
+    public String descricao() {
+        return descricao;
+    }
+}

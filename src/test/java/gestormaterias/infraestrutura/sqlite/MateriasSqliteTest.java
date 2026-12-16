@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gestormaterias.aplicacao.cadastros.ServicoDeAutores;
 import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
+import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.aplicacao.materias.ServicoDeMaterias;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
@@ -48,8 +49,10 @@ class MateriasSqliteTest {
     @TempDir
     Path pasta;
 
+    Ambiente amb;
     BancoSqlite banco;
     UnidadeDeTrabalhoSqlite uow;
+    Sessao adm;
     ServicoDeMaterias materias;
     ServicoDeTipos tipos;
     ServicoDeAutores autores;
@@ -61,26 +64,30 @@ class MateriasSqliteTest {
 
     @BeforeEach
     void preparar() {
-        banco = BancoSqlite.abrir(pasta.resolve("protocolo.db"));
-        uow = new UnidadeDeTrabalhoSqlite(banco);
-        materias = new ServicoDeMaterias(uow, agora::get, cal);
-        tipos = new ServicoDeTipos(uow, agora::get);
-        autores = new ServicoDeAutores(uow, agora::get);
-        pl = tipos.cadastrar("Projeto de Lei", "PL", null).id();
-        req = tipos.cadastrar("Requerimento", "REQ", null).id();
-        ana = autores.cadastrar(2026, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
-        bruno = autores.cadastrar(2026, "Vereador Bruno Costa", NaturezaAutor.PESSOA).id();
-        mesa = autores.cadastrar(2026, "Mesa Diretora", NaturezaAutor.ORGAO).id();
+        abrir();
+        tipos = amb.s.tipos();
+        autores = amb.s.autores();
+        pl = tipos.cadastrar(adm, "Projeto de Lei", "PL", null).id();
+        req = tipos.cadastrar(adm, "Requerimento", "REQ", null).id();
+        ana = autores.cadastrar(adm, 2026, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
+        bruno = autores.cadastrar(adm, 2026, "Vereador Bruno Costa", NaturezaAutor.PESSOA).id();
+        mesa = autores.cadastrar(adm, 2026, "Mesa Diretora", NaturezaAutor.ORGAO).id();
+    }
+
+    void abrir() {
+        amb = Ambiente.abrir(pasta.resolve("protocolo.db"), agora::get);
+        banco = amb.banco;
+        uow = amb.uow;
+        adm = amb.adm;
+        materias = amb.s.materias();
     }
 
     void reabrir() {
-        banco = BancoSqlite.abrir(pasta.resolve("protocolo.db"));
-        uow = new UnidadeDeTrabalhoSqlite(banco);
-        materias = new ServicoDeMaterias(uow, agora::get, cal);
+        abrir();
     }
 
     Materia protocolar(String tipo, String ementa, String... autoresIds) {
-        return materias.protocolar(tipo, ementa, List.of(autoresIds));
+        return materias.protocolar(adm, tipo, ementa, List.of(autoresIds));
     }
 
     Sequencia sequencia(Escopo e) {
@@ -105,7 +112,7 @@ class MateriasSqliteTest {
             assertEquals(agora.get(), v.dataOficial());
 
             reabrir();
-            Materia lida = materias.buscar(m.id()).orElseThrow();
+            Materia lida = materias.buscar(adm, m.id()).orElseThrow();
             assertEquals(v, lida.vigente());
             assertEquals(EstadoMateria.PROTOCOLADA, lida.estado());
         }
@@ -116,18 +123,18 @@ class MateriasSqliteTest {
             protocolar(pl, "Lei A", ana);
             protocolar(req, "Requerimento A", bruno);
             protocolar(pl, "Lei B", mesa);
-            List<String> ids = materias.listar(2026).stream()
+            List<String> ids = materias.listar(adm, 2026).stream()
                     .map(m -> m.vigente().protocoloGeral() + " " + m.vigente().identificacao()).toList();
             assertEquals(List.of("001/2026 PL 001/2026", "002/2026 REQ 001/2026", "003/2026 PL 002/2026"), ids);
-            assertTrue(materias.listar(2027).isEmpty());
+            assertTrue(materias.listar(adm, 2027).isEmpty());
         }
 
         @Test
         @DisplayName("dados inválidos são recusados antes de reservar números")
         void validacoes() {
-            String outroAno = autores.cadastrar(2027, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
-            autores.ativar(mesa, false);
-            tipos.ativar(req, false);
+            String outroAno = autores.cadastrar(adm, 2027, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
+            autores.ativar(adm, mesa, false);
+            tipos.ativar(adm, req, false);
 
             assertThrows(ErroDeDominio.class, () -> protocolar(pl, "   ", ana));
             assertThrows(ErroDeDominio.class, () -> protocolar(pl, "Ementa"));
@@ -158,10 +165,10 @@ class MateriasSqliteTest {
                     return uow.ler(consulta);
                 }
             };
-            ServicoDeMaterias comFalha = new ServicoDeMaterias(falhaNaSegunda, agora::get, cal);
-            assertThrows(IllegalStateException.class, () -> comFalha.protocolar(pl, "Ementa", List.of(ana)));
+            ServicoDeMaterias comFalha = Ambiente.servicos(falhaNaSegunda, agora::get).materias();
+            assertThrows(IllegalStateException.class, () -> comFalha.protocolar(adm, pl, "Ementa", List.of(ana)));
 
-            assertTrue(materias.listar(2026).isEmpty());
+            assertTrue(materias.listar(adm, 2026).isEmpty());
             assertTrue(sequencia(Escopo.geral(2026)).atribuicoes().stream()
                     .allMatch(a -> a.estado() == EstadoAtribuicao.DESCARTADA));
             assertEquals("001/2026", protocolar(pl, "Ementa", ana).vigente().protocoloGeral());
@@ -177,7 +184,7 @@ class MateriasSqliteTest {
         void ementa() {
             Materia m = protocolar(pl, "Ementa original", ana);
             agora.set(agora.get().plusSeconds(60));
-            Materia c = materias.corrigir(m.id(), Correcao.motivo("erro de digitação").ementa("Ementa corrigida").montar());
+            Materia c = materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("erro de digitação").ementa("Ementa corrigida").montar());
 
             assertEquals(2, c.versoes().size());
             VersaoDaMateria v2 = c.vigente();
@@ -188,7 +195,7 @@ class MateriasSqliteTest {
             assertEquals(m.vigente().protocoloGeral(), v2.protocoloGeral());
 
             reabrir();
-            assertEquals(c.versoes(), materias.buscar(m.id()).orElseThrow().versoes());
+            assertEquals(c.versoes(), materias.buscar(adm, m.id()).orElseThrow().versoes());
         }
 
         @Test
@@ -196,21 +203,21 @@ class MateriasSqliteTest {
         void motivoEMudanca() {
             Materia m = protocolar(pl, "Ementa", ana);
             assertThrows(MotivoObrigatorio.class,
-                    () -> materias.corrigir(m.id(), Correcao.motivo(" ").ementa("Outra").montar()));
+                    () -> materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo(" ").ementa("Outra").montar()));
             assertThrows(ErroDeDominio.class,
-                    () -> materias.corrigir(m.id(), Correcao.motivo("nada").ementa(" Ementa ").montar()));
-            assertEquals(1, materias.buscar(m.id()).orElseThrow().versoes().size());
+                    () -> materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("nada").ementa(" Ementa ").montar()));
+            assertEquals(1, materias.buscar(adm, m.id()).orElseThrow().versoes().size());
         }
 
         @Test
         @DisplayName("autores: novo autor precisa estar ativo; autor já vinculado e depois desativado pode ficar")
         void autores() {
             Materia m = protocolar(pl, "Ementa", ana);
-            autores.ativar(ana, false);
-            autores.ativar(mesa, false);
+            autores.ativar(adm, ana, false);
+            autores.ativar(adm, mesa, false);
             assertThrows(RegistroInativo.class,
-                    () -> materias.corrigir(m.id(), Correcao.motivo("incluir").autores(List.of(ana, mesa)).montar()));
-            Materia c = materias.corrigir(m.id(), Correcao.motivo("incluir coautor").autores(List.of(ana, bruno)).montar());
+                    () -> materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("incluir").autores(List.of(ana, mesa)).montar()));
+            Materia c = materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("incluir coautor").autores(List.of(ana, bruno)).montar());
             assertEquals(Set.of(CampoCorrigivel.AUTORES), c.vigente().camposAlterados());
             assertEquals(2, c.vigente().autores().size());
         }
@@ -220,7 +227,7 @@ class MateriasSqliteTest {
         void tipo() {
             protocolar(req, "Requerimento existente", bruno);
             Materia m = protocolar(pl, "Era para ser requerimento", ana);
-            Materia c = materias.corrigir(m.id(), Correcao.motivo("tipo errado").tipo(req).montar());
+            Materia c = materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("tipo errado").tipo(req).montar());
 
             VersaoDaMateria v2 = c.vigente();
             assertEquals("REQ 002/2026", v2.identificacao());
@@ -237,16 +244,16 @@ class MateriasSqliteTest {
             Materia a = protocolar(pl, "A", ana);
             Materia b = protocolar(pl, "B", ana);
             Materia cMat = protocolar(pl, "C", ana);
-            materias.cancelar(a.id(), "protocolado por engano");
+            materias.cancelar(adm, Ambiente.SENHA, a.id(), "protocolado por engano");
 
             assertThrows(NumeroOcupado.class,
-                    () -> materias.corrigir(cMat.id(), Correcao.motivo("x").numeroGeral(2).montar()));
-            Materia c = materias.corrigir(cMat.id(), Correcao.motivo("reutilização autorizada").numeroGeral(1).montar());
+                    () -> materias.corrigir(adm, Ambiente.SENHA, cMat.id(), Correcao.motivo("x").numeroGeral(2).montar()));
+            Materia c = materias.corrigir(adm, Ambiente.SENHA, cMat.id(), Correcao.motivo("reutilização autorizada").numeroGeral(1).montar());
             assertEquals("001/2026", c.vigente().protocoloGeral());
             assertEquals(Set.of(CampoCorrigivel.NUMERO_GERAL), c.vigente().camposAlterados());
             assertEquals(List.of(3), sequencia(Escopo.geral(2026)).numerosLivresParaReuso());
             assertEquals(4, sequencia(Escopo.geral(2026)).proximoAutomatico());
-            assertEquals("002/2026", materias.buscar(b.id()).orElseThrow().vigente().protocoloGeral());
+            assertEquals("002/2026", materias.buscar(adm, b.id()).orElseThrow().vigente().protocoloGeral());
         }
 
         @Test
@@ -254,12 +261,12 @@ class MateriasSqliteTest {
         void dataOficial() {
             Materia m = protocolar(pl, "Ementa", ana);
             Instant ontem = agora.get().minusSeconds(86_400);
-            Materia c = materias.corrigir(m.id(), Correcao.motivo("data do recebimento").dataOficial(ontem).montar());
+            Materia c = materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("data do recebimento").dataOficial(ontem).montar());
             assertEquals(ontem, c.vigente().dataOficial());
 
-            assertThrows(ErroDeDominio.class, () -> materias.corrigir(m.id(),
+            assertThrows(ErroDeDominio.class, () -> materias.corrigir(adm, Ambiente.SENHA, m.id(),
                     Correcao.motivo("x").dataOficial(Instant.parse("2025-12-31T12:00:00Z")).montar()));
-            assertThrows(ErroDeDominio.class, () -> materias.corrigir(m.id(),
+            assertThrows(ErroDeDominio.class, () -> materias.corrigir(adm, Ambiente.SENHA, m.id(),
                     Correcao.motivo("x").dataOficial(agora.get().plusSeconds(3600)).montar()));
         }
 
@@ -267,9 +274,9 @@ class MateriasSqliteTest {
         @DisplayName("renomear tipo ou autor depois não reescreve o histórico")
         void snapshot() {
             Materia m = protocolar(pl, "Ementa", ana);
-            tipos.alterar(pl, "Projeto de Lei Ordinária", "PLO", null);
-            autores.alterar(ana, "Vereadora Ana Lima Souza", NaturezaAutor.PESSOA);
-            VersaoDaMateria v = materias.buscar(m.id()).orElseThrow().vigente();
+            tipos.alterar(adm, pl, "Projeto de Lei Ordinária", "PLO", null);
+            autores.alterar(adm, ana, "Vereadora Ana Lima Souza", NaturezaAutor.PESSOA);
+            VersaoDaMateria v = materias.buscar(adm, m.id()).orElseThrow().vigente();
             assertEquals("Projeto de Lei", v.tipoNome());
             assertEquals("PL 001/2026", v.identificacao());
             assertEquals("Vereadora Ana Lima", v.autores().getFirst().nome());
@@ -284,22 +291,22 @@ class MateriasSqliteTest {
         @DisplayName("AC03: libera os dois números, é definitivo e preserva o histórico")
         void cancelar() {
             Materia m = protocolar(pl, "Ementa", ana);
-            assertThrows(MotivoObrigatorio.class, () -> materias.cancelar(m.id(), ""));
-            Materia c = materias.cancelar(m.id(), "duplicada");
+            assertThrows(MotivoObrigatorio.class, () -> materias.cancelar(adm, Ambiente.SENHA, m.id(), ""));
+            Materia c = materias.cancelar(adm, Ambiente.SENHA, m.id(), "duplicada");
 
             assertEquals(EstadoMateria.CANCELADA, c.estado());
             assertEquals(List.of(1), sequencia(Escopo.geral(2026)).numerosLivresParaReuso());
             assertEquals(List.of(1), sequencia(Escopo.materia(2026, pl)).numerosLivresParaReuso());
-            assertThrows(ErroDeDominio.class, () -> materias.cancelar(m.id(), "de novo"));
+            assertThrows(ErroDeDominio.class, () -> materias.cancelar(adm, Ambiente.SENHA, m.id(), "de novo"));
             assertThrows(ErroDeDominio.class,
-                    () -> materias.corrigir(m.id(), Correcao.motivo("x").ementa("y").montar()));
+                    () -> materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("x").ementa("y").montar()));
 
             Materia nova = protocolar(pl, "Ementa", ana);
             assertEquals("002/2026", nova.vigente().protocoloGeral(), "o contador não retrocede");
             reabrir();
-            Materia lida = materias.buscar(m.id()).orElseThrow();
+            Materia lida = materias.buscar(adm, m.id()).orElseThrow();
             assertEquals("duplicada", lida.motivoCancelamento().orElseThrow());
-            assertEquals(2, materias.listar(2026).size(), "canceladas continuam listadas");
+            assertEquals(2, materias.listar(adm, 2026).size(), "canceladas continuam listadas");
         }
     }
 
@@ -335,7 +342,7 @@ class MateriasSqliteTest {
 
         @Test
         void canceladaNaoReativa() {
-            materias.cancelar(m.id(), "teste");
+            materias.cancelar(adm, Ambiente.SENHA, m.id(), "teste");
             recusa("UPDATE materias SET estado = 'PROTOCOLADA', cancelada_em = NULL, motivo_cancelamento = NULL",
                     "não pode ser alterada nem reativada");
         }
@@ -355,7 +362,7 @@ class MateriasSqliteTest {
         @Test
         void versaoVigenteSoAvancaUmaDeCadaVez() {
             recusa("UPDATE materias SET versao_vigente = 3", "só pode avançar");
-            assertFalse(materias.buscar(m.id()).orElseThrow().versoes().size() > 1);
+            assertFalse(materias.buscar(adm, m.id()).orElseThrow().versoes().size() > 1);
         }
     }
 }
