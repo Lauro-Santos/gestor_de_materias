@@ -26,9 +26,13 @@ import java.util.UUID;
 /**
  * Importação de PDF e rascunhos (§2 passos 1–3, §6 e §8). Exige a permissão de protocolar.
  *
- * <p>REFERÊNCIA: qualquer usuário com essa permissão vê, retoma e descarta os rascunhos abertos,
- * inclusive os de outros usuários; o responsável fica registrado. Somente criação e descarte vão
- * para a auditoria: o preenchimento do rascunho não é ato oficial.
+ * <p>APROVADO: cada rascunho é visto, retomado, protocolado e descartado só por quem o criou,
+ * inclusive em relação a administrador e suporte. Para os demais, o rascunho alheio simplesmente
+ * não existe ("rascunho não encontrado"), sem revelar de quem é.
+ *
+ * <p>REFERÊNCIA: dois usuários podem preparar rascunhos do mesmo PDF sem saber um do outro; o
+ * primeiro a protocolar vence e o outro recebe o aviso de duplicidade (§8). Somente criação e
+ * descarte vão para a auditoria: o preenchimento do rascunho não é ato oficial.
  */
 public final class ServicoDeRascunhos {
     private final UnidadeDeTrabalho uow;
@@ -57,7 +61,7 @@ public final class ServicoDeRascunhos {
         uow.ler(r -> acesso.exigir(r, sessao, Permissao.PROTOCOLAR));
         Recebido recebido = recepcao.copiar(arquivo);
         try {
-            Optional<Importacao> existente = uow.ler(r -> existente(r, recebido.hash()));
+            Optional<Importacao> existente = uow.ler(r -> existente(r, recebido.hash(), sessao.usuarioId()));
             if (existente.isPresent()) {
                 return existente.get();
             }
@@ -65,7 +69,7 @@ public final class ServicoDeRascunhos {
             String nome = arquivo.getFileName() == null ? null : arquivo.getFileName().toString();
             return uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-                Optional<Importacao> agora = existente(r, doc.hash()); // outra janela pode ter importado
+                Optional<Importacao> agora = existente(r, doc.hash(), ator.id()); // outra janela pode ter importado
                 if (agora.isPresent()) {
                     return agora.get();
                 }
@@ -82,9 +86,9 @@ public final class ServicoDeRascunhos {
         }
     }
 
-    private static Optional<Importacao> existente(Repositorios r, String hash) {
+    private static Optional<Importacao> existente(Repositorios r, String hash, String usuarioId) {
         RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
-        return r.rascunhos().abertoComDocumento(hash)
+        return r.rascunhos().abertoComDocumento(hash, usuarioId)
                 .map(ra -> new Importacao(ra, r.documentos().buscar(hash).orElseThrow(), true));
     }
 
@@ -94,8 +98,8 @@ public final class ServicoDeRascunhos {
      */
     public Rascunho salvar(Sessao sessao, String rascunhoId, String tipoId, String ementa, List<String> autorIds) {
         return uow.executar(r -> {
-            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-            Rascunho ra = obter(r, rascunhoId);
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = doUsuario(r, rascunhoId, ator);
             if (tipoId != null && !tipoId.isBlank() && r.tipos().buscar(tipoId).isEmpty()) {
                 throw new RegistroInexistente("tipo de matéria não encontrado");
             }
@@ -114,7 +118,7 @@ public final class ServicoDeRascunhos {
     public Rascunho descartar(Sessao sessao, String rascunhoId) {
         return uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-            Rascunho ra = obter(r, rascunhoId);
+            Rascunho ra = doUsuario(r, rascunhoId, ator);
             ra.descartar(relogio.agora());
             r.rascunhos().salvar(ra);
             auditor.registrar(r, ator, AcaoAuditada.RASCUNHO_DESCARTADO, ObjetoAuditado.RASCUNHO, ra.id(),
@@ -123,18 +127,16 @@ public final class ServicoDeRascunhos {
         });
     }
 
-    /** Rascunhos abertos, do mais recente para o mais antigo. */
+    /** Rascunhos abertos do próprio usuário, do mais recente para o mais antigo. */
     public List<Rascunho> abertos(Sessao sessao) {
-        return uow.ler(r -> {
-            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-            return r.rascunhos().abertos();
-        });
+        return uow.ler(r -> r.rascunhos().abertos(acesso.exigir(r, sessao, Permissao.PROTOCOLAR).id()));
     }
 
+    /** Rascunho do próprio usuário (em qualquer estado); o de outro usuário não é encontrado. */
     public Optional<Rascunho> buscar(Sessao sessao, String rascunhoId) {
         return uow.ler(r -> {
-            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-            return r.rascunhos().buscar(rascunhoId);
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            return r.rascunhos().buscar(rascunhoId).filter(ra -> ra.criadoPor().equals(ator.id()));
         });
     }
 
@@ -155,7 +157,9 @@ public final class ServicoDeRascunhos {
         });
     }
 
-    private static Rascunho obter(Repositorios r, String id) {
-        return r.rascunhos().buscar(id).orElseThrow(() -> new RegistroInexistente("rascunho não encontrado"));
+    /** Rascunho de quem pede; o de outro usuário é tratado como inexistente. */
+    public static Rascunho doUsuario(Repositorios r, String id, Usuario usuario) {
+        return r.rascunhos().buscar(id).filter(ra -> ra.criadoPor().equals(usuario.id()))
+                .orElseThrow(() -> new RegistroInexistente("rascunho não encontrado"));
     }
 }

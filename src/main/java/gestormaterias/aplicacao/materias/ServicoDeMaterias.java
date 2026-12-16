@@ -12,6 +12,7 @@ import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.MotivoObrigatorio;
@@ -91,9 +92,8 @@ public final class ServicoDeMaterias {
      */
     public Materia protocolar(Sessao sessao, String rascunhoId) {
         Rascunho rascunho = uow.ler(r -> {
-            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-            Rascunho ra = r.rascunhos().buscar(rascunhoId)
-                    .orElseThrow(() -> new RegistroInexistente("rascunho não encontrado"));
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = ServicoDeRascunhos.doUsuario(r, rascunhoId, ator);
             ra.exigirAberto();
             return ra;
         });
@@ -137,7 +137,7 @@ public final class ServicoDeMaterias {
                         validarAutores(r, autorIds, reserva.escopoGeral().exercicio(), List.of());
                 Rascunho ra = null;
                 if (rascunho != null) {
-                    ra = r.rascunhos().buscar(rascunho.id()).orElseThrow();
+                    ra = ServicoDeRascunhos.doUsuario(r, rascunho.id(), ator);
                     ra.exigirAberto(); // outra janela pode ter protocolado ou descartado
                     if (!ra.alteradoEm().equals(rascunho.alteradoEm())) {
                         throw new ErroDeDominio("o rascunho foi alterado enquanto era protocolado; confira e tente de novo");

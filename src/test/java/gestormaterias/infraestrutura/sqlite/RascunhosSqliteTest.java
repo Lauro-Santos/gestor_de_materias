@@ -118,7 +118,7 @@ class RascunhosSqliteTest {
         void mesmoPdfRetomaRascunho() {
             Rascunho r = rascunhos.importar(adm, pdfA).rascunho();
             Path copia = Pdfs.escrever(pasta.resolve("outro nome.pdf"), lerBytes(pdfA));
-            Importacao i = rascunhos.importar(amb.suporte, copia);
+            Importacao i = rascunhos.importar(adm, copia);
             assertTrue(i.retomado());
             assertEquals(r.id(), i.rascunho().id());
             assertEquals(1, rascunhos.abertos(adm).size());
@@ -235,8 +235,47 @@ class RascunhosSqliteTest {
             assertThrows(AcessoNegado.class, () -> amb.s.materias().protocolar(consulta, r.id()));
 
             Sessao protocolista = amb.operador("protocolista", Permissao.PROTOCOLAR);
-            rascunhos.salvar(protocolista, r.id(), pl, "Dispõe sobre algo", List.of(ana));
-            assertEquals("PL 001/2026", amb.s.materias().protocolar(protocolista, r.id()).vigente().identificacao());
+            Rascunho proprio = rascunhos.importar(protocolista, pdfB).rascunho();
+            rascunhos.salvar(protocolista, proprio.id(), pl, "Dispõe sobre algo", List.of(ana));
+            assertEquals("PL 001/2026", amb.s.materias().protocolar(protocolista, proprio.id()).vigente().identificacao());
+        }
+    }
+
+    @Nested
+    @DisplayName("rascunho é privado de quem o criou")
+    class Privacidade {
+        @Test
+        @DisplayName("nenhum outro usuário vê, altera, descarta ou protocola o rascunho, nem o suporte")
+        void outrosNaoEnxergam() {
+            Rascunho r = rascunhos.importar(adm, pdfA).rascunho();
+            Sessao colega = amb.operador("colega", Permissao.PROTOCOLAR);
+            for (Sessao outro : List.of(colega, amb.suporte)) {
+                assertTrue(rascunhos.abertos(outro).isEmpty());
+                assertTrue(rascunhos.buscar(outro, r.id()).isEmpty());
+                assertEquals("rascunho não encontrado", assertThrows(ErroDeDominio.class,
+                        () -> rascunhos.salvar(outro, r.id(), pl, "x", List.of(ana))).getMessage());
+                assertThrows(ErroDeDominio.class, () -> rascunhos.descartar(outro, r.id()));
+                assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(outro, r.id()));
+            }
+            assertEquals(1, rascunhos.abertos(adm).size());
+            assertEquals(EstadoRascunho.ABERTO, rascunhos.buscar(adm, r.id()).orElseThrow().estado());
+        }
+
+        @Test
+        @DisplayName("o mesmo PDF em rascunhos de dois usuários: o segundo a protocolar recebe a duplicidade")
+        void mesmoPdfEmDoisUsuarios() {
+            Sessao colega = amb.operador("colega", Permissao.PROTOCOLAR);
+            Rascunho meu = rascunhos.importar(adm, pdfA).rascunho();
+            Importacao dele = rascunhos.importar(colega, pdfA);
+            assertFalse(dele.retomado(), "o rascunho de outro usuário não é retomado nem revelado");
+            assertNotEquals(meu.id(), dele.rascunho().id());
+
+            rascunhos.salvar(adm, meu.id(), pl, "Dispõe sobre a praça", List.of(ana));
+            rascunhos.salvar(colega, dele.rascunho().id(), pl, "Dispõe sobre a praça", List.of(ana));
+            amb.s.materias().protocolar(adm, meu.id());
+            assertThrows(DocumentoDuplicado.class, () -> amb.s.materias().protocolar(colega, dele.rascunho().id()));
+            assertEquals(1, maiorNumeroGeral(), "a reserva do segundo foi descartada");
+            rascunhos.descartar(colega, dele.rascunho().id());
         }
     }
 

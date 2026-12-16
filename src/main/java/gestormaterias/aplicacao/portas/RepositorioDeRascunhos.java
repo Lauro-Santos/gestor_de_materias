@@ -7,11 +7,11 @@ import java.util.Optional;
 public interface RepositorioDeRascunhos {
     Optional<Rascunho> buscar(String id);
 
-    /** Rascunho aberto com este PDF (há no máximo um). */
-    Optional<Rascunho> abertoComDocumento(String hash);
+    /** Rascunho aberto do usuário com este PDF (há no máximo um por usuário). */
+    Optional<Rascunho> abertoComDocumento(String hash, String usuarioId);
 
-    /** Rascunhos abertos, do mais recente para o mais antigo. */
-    List<Rascunho> abertos();
+    /** Rascunhos abertos do usuário, do mais recente para o mais antigo. */
+    List<Rascunho> abertos(String usuarioId);
 
     void salvar(Rascunho rascunho);
 }

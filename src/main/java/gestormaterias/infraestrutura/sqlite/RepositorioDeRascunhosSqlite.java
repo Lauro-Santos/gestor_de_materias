@@ -30,14 +30,14 @@ final class RepositorioDeRascunhosSqlite implements RepositorioDeRascunhos {
     }
 
     @Override
-    public Optional<Rascunho> abertoComDocumento(String hash) {
-        List<Rascunho> l = carregar("WHERE documento = ? AND estado = 'ABERTO'", hash);
+    public Optional<Rascunho> abertoComDocumento(String hash, String usuarioId) {
+        List<Rascunho> l = carregar("WHERE documento = ? AND criado_por = ? AND estado = 'ABERTO'", hash, usuarioId);
         return l.isEmpty() ? Optional.empty() : Optional.of(l.getFirst());
     }
 
     @Override
-    public List<Rascunho> abertos() {
-        return carregar("WHERE estado = 'ABERTO' ORDER BY alterado_em DESC, id");
+    public List<Rascunho> abertos(String usuarioId) {
+        return carregar("WHERE criado_por = ? AND estado = 'ABERTO' ORDER BY alterado_em DESC, id", usuarioId);
     }
 
     @Override
