@@ -3,10 +3,12 @@ package gestormaterias.aplicacao.materias;
 import static gestormaterias.aplicacao.auditoria.Auditor.campos;
 
 import gestormaterias.aplicacao.auditoria.Auditor;
+import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.numeracao.ReservaDeNumeros;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
+import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
@@ -20,6 +22,7 @@ import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.materias.AutorDaVersao;
@@ -29,6 +32,8 @@ import gestormaterias.dominio.materias.VersaoDaMateria;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.Sequencia;
+import gestormaterias.dominio.rascunhos.Rascunho;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -46,7 +51,8 @@ import java.util.UUID;
  * <p>Cada operação confere a permissão do usuário no banco e grava a auditoria na mesma
  * transação. Correção e cancelamento exigem também a senha de quem os faz (§6).
  *
- * <p>Ainda sem PDF, selo e duplicidade por hash: entram com os módulos correspondentes. O ponto em que o PDF será gerado e validado está marcado em {@link #protocolar}.
+ * <p>O PDF original vem do rascunho e pode ser substituído por correção; o selo ainda não é
+ * aplicado (o ponto em que será gerado e validado está marcado em {@link #protocolar}).
  */
 public final class ServicoDeMaterias {
     private final UnidadeDeTrabalho uow;
@@ -55,10 +61,12 @@ public final class ServicoDeMaterias {
     private final ServicoDeNumeracao numeracao;
     private final ControleDeAcesso acesso;
     private final Auditor auditor;
+    private final RecepcaoDePdf recepcao;
 
     public ServicoDeMaterias(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
-            ControleDeAcesso acesso) {
+            ControleDeAcesso acesso, RecepcaoDePdf recepcao) {
         this.uow = Objects.requireNonNull(uow);
+        this.recepcao = Objects.requireNonNull(recepcao);
         this.relogio = Objects.requireNonNull(relogio);
         this.calendario = Objects.requireNonNull(calendario);
         this.acesso = Objects.requireNonNull(acesso);
@@ -69,43 +77,91 @@ public final class ServicoDeMaterias {
     // ------------------------------------------------------------------ protocolo
 
     /**
-     * Protocola uma matéria do exercício corrente.
+     * Protocola a matéria preparada num rascunho (§2, passo 6).
      *
      * <ol>
-     *   <li>Transação 1: valida tipo e autores e reserva os dois números.
-     *   <li>(Futuro) Gera o PDF com selo, valida e grava em arquivo temporário, fora de transação.
-     *   <li>Transação 2: confirma os números e grava a matéria com a versão 1.
+     *   <li>Transação 1: confere permissão, rascunho, tipo, ementa, autores e duplicidade do PDF,
+     *       e reserva os dois números.
+     *   <li>Fora de transação: confere o PDF guardado (existe e o conteúdo bate com o hash). O
+     *       selo será gerado e validado aqui.
+     *   <li>Transação 2: confirma os números, grava a matéria com a versão 1 e encerra o rascunho.
      * </ol>
      * Se a etapa 2 ou 3 falhar, a reserva é descartada; se nem isso for possível (queda de
-     * energia), a recuperação ao iniciar o aplicativo a descarta.
+     * energia), a recuperação ao iniciar o aplicativo a descarta. O rascunho continua aberto.
+     */
+    public Materia protocolar(Sessao sessao, String rascunhoId) {
+        Rascunho rascunho = uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = r.rascunhos().buscar(rascunhoId)
+                    .orElseThrow(() -> new RegistroInexistente("rascunho não encontrado"));
+            ra.exigirAberto();
+            return ra;
+        });
+        return protocolar(sessao, rascunho.tipoId().orElse(null), rascunho.ementa().orElse(null),
+                rascunho.autorIds(), rascunho);
+    }
+
+    /**
+     * PROVISÓRIO: protocolo sem PDF, usado nos testes de numeração e de correção. O fluxo do
+     * aplicativo é importar o PDF, preparar o rascunho e protocolar com {@link #protocolar(Sessao,
+     * String)}. Será removido quando o selo for implementado.
      */
     public Materia protocolar(Sessao sessao, String tipoId, String ementa, List<String> autorIds) {
+        return protocolar(sessao, tipoId, ementa, autorIds, null);
+    }
+
+    private Materia protocolar(Sessao sessao, String tipoId, String ementa, List<String> autorIds,
+            Rascunho rascunho) {
         Textos.exigir(ementa, "ementa", VersaoDaMateria.MAX_EMENTA);
         String materiaId = UUID.randomUUID().toString();
+        String hash = rascunho == null ? null : rascunho.documentoHash();
         ReservaDeNumeros reserva = uow.executar(r -> {
             acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             int exercicio = calendario.exercicioDe(relogio.agora());
             validarTipo(r, tipoId);
             validarAutores(r, autorIds, exercicio, List.of());
+            if (hash != null) {
+                RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+            }
             return numeracao.reservar(r, materiaId, tipoId);
         });
         try {
-            // Etapa 2 (módulo de PDF): gerar, validar e preparar os arquivos aqui.
+            if (hash != null) {
+                recepcao.armazem().conferir(hash); // etapa 2; o selo será aplicado aqui
+            }
             return uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
                 numeracao.confirmar(r, reserva);
                 TipoDeMateria tipo = validarTipo(r, tipoId);
                 List<AutorDaVersao> autores =
                         validarAutores(r, autorIds, reserva.escopoGeral().exercicio(), List.of());
+                Rascunho ra = null;
+                if (rascunho != null) {
+                    ra = r.rascunhos().buscar(rascunho.id()).orElseThrow();
+                    ra.exigirAberto(); // outra janela pode ter protocolado ou descartado
+                    if (!ra.alteradoEm().equals(rascunho.alteradoEm())) {
+                        throw new ErroDeDominio("o rascunho foi alterado enquanto era protocolado; confira e tente de novo");
+                    }
+                    RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+                }
                 VersaoDaMateria v1 = new VersaoDaMateria(1, reserva.escopoGeral().exercicio(),
                         tipo.id(), tipo.nome(), tipo.sigla().orElse(null),
                         reserva.numeroGeral(), reserva.atribuicaoGeralId(),
                         reserva.numeroMateria(), reserva.atribuicaoMateriaId(),
-                        ementa, autores, reserva.reservadaEm(), Set.of(), null, relogio.agora());
+                        ementa, autores, reserva.reservadaEm(),
+                        hash, ra == null ? null : ra.nomeArquivo(), Set.of(), null, relogio.agora());
                 Materia m = Materia.protocolar(materiaId, v1);
                 r.materias().salvar(m);
+                if (ra != null) {
+                    ra.marcarProtocolado(m.id(), relogio.agora());
+                    r.rascunhos().salvar(ra);
+                }
+                Map<String, String> depois = descrever(v1);
+                if (ra != null) {
+                    depois.put("rascunho", ra.id());
+                }
                 auditor.registrar(r, ator, AcaoAuditada.MATERIA_PROTOCOLADA, ObjetoAuditado.MATERIA, m.id(), null,
-                        descrever(v1), null);
+                        depois, null);
                 return m;
             });
         } catch (RuntimeException e) {
@@ -129,6 +185,26 @@ public final class ServicoDeMaterias {
         String motivo = MotivoObrigatorio.exigir(c.motivo());
         uow.ler(r -> acesso.exigir(r, sessao, Permissao.CORRIGIR)); // antes de pedir a senha
         acesso.confirmarSenha(sessao, senha);
+        if (c.pdfOriginal() == null) {
+            return corrigir(sessao, materiaId, c, motivo, null, null);
+        }
+        Recebido recebido = recepcao.copiar(c.pdfOriginal());
+        try {
+            uow.ler(r -> {
+                RecepcaoDePdf.exigirSemDuplicidade(r, recebido.hash(), materiaId);
+                return null;
+            });
+            Documento novoPdf = recepcao.guardar(recebido);
+            Path nome = c.pdfOriginal().getFileName();
+            return corrigir(sessao, materiaId, c, motivo, novoPdf,
+                    Rascunho.nomeDoArquivo(nome == null ? null : nome.toString()));
+        } finally {
+            recepcao.descartar(recebido);
+        }
+    }
+
+    private Materia corrigir(Sessao sessao, String materiaId, Correcao c, String motivo, Documento novoPdf,
+            String nomeDoNovoPdf) {
         return uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CORRIGIR);
             if (c.numeroGeral() != null || c.numeroMateria() != null) {
@@ -175,10 +251,21 @@ public final class ServicoDeMaterias {
             }
 
             String ementa = c.ementa() == null ? atual.ementa() : c.ementa();
+
+            // PDF original
+            String pdf = atual.documentoOriginal();
+            String nomePdf = atual.nomeArquivoOriginal();
+            if (novoPdf != null) {
+                RecepcaoDePdf.exigirSemDuplicidade(r, novoPdf.hash(), materiaId);
+                r.documentos().registrar(novoPdf);
+                pdf = novoPdf.hash();
+                nomePdf = nomeDoNovoPdf;
+            }
+
             VersaoDaMateria nova = VersaoDaMateria.corrigida(atual,
                     tipo.id(), tipo.nome(), tipo.sigla().orElse(null),
                     geral.numero(), geral.id(), doTipo.numero(), doTipo.id(),
-                    ementa, autores, dataOficial, motivo, agora);
+                    ementa, autores, dataOficial, pdf, nomePdf, motivo, agora);
             m.corrigir(nova, calendario);
             r.materias().salvar(m);
             Map<String, String> antes = new LinkedHashMap<>();
@@ -273,8 +360,12 @@ public final class ServicoDeMaterias {
     private Map<String, String> descrever(VersaoDaMateria v) {
         Map<String, String> m = new LinkedHashMap<>();
         for (CampoCorrigivel campo : List.of(CampoCorrigivel.NUMERO_GERAL, CampoCorrigivel.NUMERO_MATERIA,
-                CampoCorrigivel.TIPO, CampoCorrigivel.EMENTA, CampoCorrigivel.AUTORES, CampoCorrigivel.DATA_OFICIAL)) {
-            m.put(campo.descricao(), valor(v, campo));
+                CampoCorrigivel.TIPO, CampoCorrigivel.EMENTA, CampoCorrigivel.AUTORES, CampoCorrigivel.DATA_OFICIAL,
+                CampoCorrigivel.PDF_ORIGINAL)) {
+            String valor = valor(v, campo);
+            if (valor != null) {
+                m.put(campo.descricao(), valor);
+            }
         }
         return m;
     }
@@ -288,7 +379,9 @@ public final class ServicoDeMaterias {
             case EMENTA -> v.ementa();
             case AUTORES -> String.join("; ", v.autores().stream().map(AutorDaVersao::nome).toList());
             case DATA_OFICIAL -> calendario.textoParaRegistro(v.dataOficial());
-            default -> null; // selo e PDF entram com o módulo de PDF
+            case PDF_ORIGINAL -> v.documentoOriginal() == null ? null
+                    : v.nomeArquivoOriginal() + " (SHA-256 " + v.documentoOriginal() + ")";
+            default -> null; // o selo entra com o módulo do selo
         };
     }
 

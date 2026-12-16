@@ -30,5 +30,9 @@ public interface UnidadeDeTrabalho {
         RepositorioDeUsuarios usuarios();
 
         RepositorioDeAuditoria auditoria();
+
+        RepositorioDeDocumentos documentos();
+
+        RepositorioDeRascunhos rascunhos();
     }
 }

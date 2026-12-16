@@ -14,8 +14,9 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Cadastros de tipos de matéria e autores (`dominio/cadastros`) | Implementados e testados: duplicidade sem diferenciar acentos/caixa, ativar/desativar, autores por exercício, cópia confirmada entre exercícios |
 | Matérias com versões (`dominio/materias`) | Implementadas e testadas: protocolo em duas etapas, correção com motivo e histórico de versões, cancelamento que libera os números |
 | Usuários, permissões e auditoria (`dominio/identidade`, `dominio/auditoria`) | Implementados e testados: papéis suporte/administrador/operador, permissões por operador, senhas Argon2id, senha temporária, bloqueio de 15 min após 5 senhas erradas (exceto suporte), confirmação por senha em correção e cancelamento, auditoria imutável |
+| Importação de PDF e rascunhos (`dominio/documentos`, `dominio/rascunhos`) | Implementados e testados: PDF guardado intacto pelo SHA-256, contagem de páginas e assinaturas, rascunho retomável que não consome número, bloqueio de PDF idêntico ao de matéria vigente, protocolo a partir do rascunho, correção do PDF original. **Selo ainda não aplicado** |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Interface definitiva, PDF, pesquisa, relatórios, backup | Não iniciados |
+| Selo no PDF, cópia externa, interface definitiva, pesquisa, relatórios, backup | Não iniciados |
 
 ## Stack
 
@@ -27,7 +28,7 @@ Java 25 (LTS) com Gradle 9. Demais componentes no §15 do documento mestre.
 src/main/java/gestormaterias/
   dominio/         regras de negócio puras (sem interface, banco ou rede)
   aplicacao/       casos de uso e portas (interfaces para banco, relógio etc.)
-  infraestrutura/  adaptadores (SQLite)
+  infraestrutura/  adaptadores (SQLite, pasta de documentos, PDFBox, Argon2id)
   console/         console de testes (provisório)
   Sistema.java     montagem do aplicativo (trava, banco, serviços, recuperação)
 src/main/resources/db/migracao/   migrações do banco (Flyway)
@@ -43,6 +44,8 @@ A camada `apresentacao` (interface) será criada quando houver código para ela.
 No Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). No Linux ou macOS, rode `./testar.sh`.
 
 Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Com o banco vazio, o console pede para criar a conta de suporte e a do primeiro administrador; depois é só entrar com uma delas. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
+
+Para protocolar, use a opção 3: importe um PDF (no Windows, arraste o arquivo para a janela do console ou cole o caminho), preencha tipo, ementa e autores e protocole. O PDF é copiado para `dados-de-teste/documentos/`; o arquivo de origem não é alterado. Use PDFs fictícios ou públicos.
 
 Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 

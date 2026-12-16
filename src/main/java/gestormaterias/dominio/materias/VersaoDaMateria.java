@@ -3,6 +3,7 @@ package gestormaterias.dominio.materias;
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.MotivoObrigatorio;
 import gestormaterias.dominio.Textos;
+import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.numeracao.FormatoNumero;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -33,6 +34,8 @@ public record VersaoDaMateria(
         String ementa,
         List<AutorDaVersao> autores,
         Instant dataOficial,
+        String documentoOriginal,
+        String nomeArquivoOriginal,
         Set<CampoCorrigivel> camposAlterados,
         String motivo,
         Instant criadaEm) {
@@ -54,6 +57,12 @@ public record VersaoDaMateria(
         }
         ementa = Textos.exigir(ementa, "ementa", MAX_EMENTA);
         autores = List.copyOf(Objects.requireNonNull(autores, "autores"));
+        if ((documentoOriginal == null) != (nomeArquivoOriginal == null)) {
+            throw new IllegalArgumentException("PDF original sem nome de arquivo, ou o contrário");
+        }
+        if (documentoOriginal != null) {
+            Documento.exigirHash(documentoOriginal);
+        }
         if (autores.isEmpty()) {
             throw new ErroDeDominio("informe ao menos um autor");
         }
@@ -85,8 +94,17 @@ public record VersaoDaMateria(
      */
     public static VersaoDaMateria corrigida(VersaoDaMateria atual, String tipoId, String tipoNome, String tipoSigla,
             int numeroGeral, String atribuicaoGeralId, int numeroMateria, String atribuicaoMateriaId,
-            String ementa, List<AutorDaVersao> autores, Instant dataOficial, String motivo, Instant criadaEm) {
+            String ementa, List<AutorDaVersao> autores, Instant dataOficial, String documentoOriginal,
+            String nomeArquivoOriginal, String motivo, Instant criadaEm) {
+        if (atual.documentoOriginal() != null && documentoOriginal == null) {
+            throw new ErroDeDominio("o PDF original pode ser substituído, mas não removido");
+        }
         Set<CampoCorrigivel> d = EnumSet.noneOf(CampoCorrigivel.class);
+        if (!Objects.equals(atual.documentoOriginal(), documentoOriginal)) {
+            d.add(CampoCorrigivel.PDF_ORIGINAL);
+        } else {
+            nomeArquivoOriginal = atual.nomeArquivoOriginal(); // mesmo conteúdo: o nome não muda
+        }
         if (!atual.atribuicaoGeralId().equals(atribuicaoGeralId)) {
             d.add(CampoCorrigivel.NUMERO_GERAL);
         }
@@ -110,10 +128,10 @@ public record VersaoDaMateria(
         }
         return new VersaoDaMateria(atual.versao() + 1, atual.exercicio(), tipoId, tipoNome, tipoSigla,
                 numeroGeral, atribuicaoGeralId, numeroMateria, atribuicaoMateriaId,
-                ementa, autores, dataOficial, d, motivo, criadaEm);
+                ementa, autores, dataOficial, documentoOriginal, nomeArquivoOriginal, d, motivo, criadaEm);
     }
 
-    /** Campos que diferem entre duas versões (selo e PDF entram com o módulo de PDF). */
+    /** Campos que diferem entre duas versões (o selo entra com o módulo do selo). */
     public static Set<CampoCorrigivel> diferencas(VersaoDaMateria a, VersaoDaMateria b) {
         Set<CampoCorrigivel> d = EnumSet.noneOf(CampoCorrigivel.class);
         if (!a.atribuicaoGeralId().equals(b.atribuicaoGeralId())) {
@@ -134,6 +152,9 @@ public record VersaoDaMateria(
         if (!a.dataOficial().equals(b.dataOficial())) {
             d.add(CampoCorrigivel.DATA_OFICIAL);
         }
+        if (!Objects.equals(a.documentoOriginal(), b.documentoOriginal())) {
+            d.add(CampoCorrigivel.PDF_ORIGINAL);
+        }
         return d;
     }
 
@@ -144,6 +165,11 @@ public record VersaoDaMateria(
 
     public Optional<String> sigla() {
         return Optional.ofNullable(tipoSigla);
+    }
+
+    /** SHA-256 do PDF original; vazio nas matérias protocoladas antes do módulo de PDF. */
+    public Optional<String> pdfOriginal() {
+        return Optional.ofNullable(documentoOriginal);
     }
 
     public Optional<String> motivoDaCorrecao() {

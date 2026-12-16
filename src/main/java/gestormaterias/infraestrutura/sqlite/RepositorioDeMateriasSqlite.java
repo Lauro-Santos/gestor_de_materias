@@ -46,6 +46,13 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
     }
 
     @Override
+    public Optional<Materia> vigenteComDocumento(String hash) {
+        List<Materia> l = carregar("JOIN documentos_vigentes dv ON dv.materia_id = m.id WHERE dv.documento = ?",
+                ps -> ps.setString(1, hash));
+        return l.isEmpty() ? Optional.empty() : Optional.of(l.getFirst());
+    }
+
+    @Override
     public void salvar(Materia m) {
         try {
             int gravadas = versoesGravadas(m.id());
@@ -92,8 +99,9 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO materia_versoes (materia_id, versao, exercicio, tipo_id, tipo_nome, tipo_sigla,
                     numero_geral, atribuicao_geral_id, numero_materia, atribuicao_materia_id,
-                    ementa, data_oficial, campos_alterados, motivo, criada_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ementa, data_oficial, campos_alterados, motivo, criada_em,
+                    documento_original, nome_arquivo_original)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """)) {
             ps.setString(1, materiaId);
             ps.setInt(2, v.versao());
@@ -111,6 +119,8 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                     : EnumSet.copyOf(v.camposAlterados()).stream().map(Enum::name).collect(Collectors.joining(",")));
             texto(ps, 14, v.motivo());
             instante(ps, 15, v.criadaEm());
+            texto(ps, 16, v.documentoOriginal());
+            texto(ps, 17, v.nomeArquivoOriginal());
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
@@ -190,7 +200,8 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                                 rs.getString("tipo_sigla"), rs.getInt("numero_geral"), rs.getString("atribuicao_geral_id"),
                                 rs.getInt("numero_materia"), rs.getString("atribuicao_materia_id"), rs.getString("ementa"),
                                 autores.getOrDefault(mid + "#" + versao, List.of()),
-                                Jdbc.instante(rs.getString("data_oficial")), alterados, rs.getString("motivo"),
+                                Jdbc.instante(rs.getString("data_oficial")), rs.getString("documento_original"),
+                                rs.getString("nome_arquivo_original"), alterados, rs.getString("motivo"),
                                 Jdbc.instante(rs.getString("criada_em"))));
                     }
                 }

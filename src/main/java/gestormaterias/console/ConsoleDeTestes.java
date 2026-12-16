@@ -6,12 +6,14 @@ import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
 import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.materias.Correcao;
+import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.auditoria.EventoDeAuditoria;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
@@ -25,6 +27,8 @@ import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.FormatoNumero;
 import gestormaterias.dominio.numeracao.Sequencia;
+import gestormaterias.dominio.rascunhos.Rascunho;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -198,7 +202,7 @@ public final class ConsoleDeTestes {
                     + ") | exercício atual: " + s.materias().exercicioAtual());
             t.linha(" 1  Tipos de matéria");
             t.linha(" 2  Autores");
-            t.linha(" 3  Protocolar matéria");
+            t.linha(" 3  Protocolar matéria (importar PDF, rascunhos)");
             t.linha(" 4  Listar matérias");
             t.linha(" 5  Ver matéria e histórico de versões");
             t.linha(" 6  Corrigir matéria");
@@ -430,34 +434,165 @@ public final class ConsoleDeTestes {
         }
     }
 
+    // ------------------------------------------------------------------ protocolo (PDF e rascunhos)
+
     private void protocolar() {
         exigir(Permissao.PROTOCOLAR);
-        int exercicio = s.materias().exercicioAtual();
+        while (true) {
+            List<Rascunho> abertos = s.rascunhos().abertos(sessao);
+            t.linha();
+            t.linha("--- PROTOCOLAR: importar PDF e preparar o rascunho (exercício " + s.materias().exercicioAtual()
+                    + ") ---");
+            t.linha("Rascunhos abertos (não consomem número): " + (abertos.isEmpty() ? "nenhum" : abertos.size()));
+            for (int i = 0; i < abertos.size(); i++) {
+                t.linha(String.format("  %2d) %s", i + 1, descreverRascunho(abertos.get(i))));
+            }
+            t.linha(" I  Importar um PDF");
+            t.linha(" número  Abrir o rascunho");
+            t.linha(" 0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            if (op.equals("0") || op.equals("-") || op.isEmpty()) {
+                return;
+            }
+            tentar(() -> {
+                if (op.equals("i")) {
+                    importarPdf();
+                } else {
+                    abrirRascunho(item(abertos, op));
+                }
+            });
+        }
+    }
+
+    private void importarPdf() {
+        t.linha("Dica: no Windows, arraste o arquivo para esta janela, ou use \"Copiar como caminho\" e cole aqui.");
+        Path arquivo = lerCaminho("Caminho do PDF: ");
+        ServicoDeRascunhos.Importacao imp = s.rascunhos().importar(sessao, arquivo);
         t.linha();
-        t.linha("--- PROTOCOLAR MATÉRIA (exercício " + exercicio + ") ---");
-        t.linha("(digite - em qualquer pergunta para desistir)");
+        if (imp.retomado()) {
+            t.linha("Este PDF já tinha um rascunho aberto; ele foi retomado (nenhum rascunho novo foi criado).");
+        } else {
+            t.linha("PDF importado: " + imp.documento().resumo() + ". Rascunho criado.");
+        }
+        abrirRascunho(imp.rascunho());
+    }
+
+    private void abrirRascunho(Rascunho r0) {
+        Rascunho r = r0;
+        while (true) {
+            Documento doc = s.rascunhos().documento(sessao, r.documentoHash()).orElseThrow();
+            t.linha();
+            t.linha("=== RASCUNHO: " + r.nomeArquivo() + " ===");
+            t.linha("  PDF: " + doc.resumo() + "   SHA-256 " + Documento.abreviar(doc.hash()) + "…");
+            avisarAssinatura(doc);
+            t.linha("  Arquivo guardado: " + s.rascunhos().caminhoDoPdf(sessao, doc.hash()));
+            t.linha("  Tipo: " + r.tipoId().map(this::nomeDoTipo).orElse("(não informado)"));
+            t.linha("  Ementa: " + r.ementa().orElse("(não informada)"));
+            t.linha("  Autores: " + (r.autorIds().isEmpty() ? "(não informados)"
+                    : r.autorIds().stream().map(this::nomeDoAutor).collect(Collectors.joining("; "))));
+            t.linha("  Criado em " + dataHora(r.criadoEm()) + ", alterado em " + dataHora(r.alteradoEm()));
+            t.linha(" E  Preencher ou alterar os dados");
+            t.linha(" P  Protocolar (atribui os números)");
+            t.linha(" D  Descartar o rascunho");
+            t.linha(" 0  Voltar (o rascunho fica guardado)");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            switch (op) {
+                case "e" -> r = editarRascunho(r);
+                case "p" -> {
+                    Materia m = s.materias().protocolar(sessao, r.id());
+                    VersaoDaMateria v = m.vigente();
+                    t.linha();
+                    t.linha("PROTOCOLADA: " + v.identificacao() + "   protocolo geral " + v.protocoloGeral()
+                            + "   em " + dataHora(v.dataOficial()));
+                    t.linha("(o selo no PDF ainda não é aplicado: é a próxima etapa do desenvolvimento)");
+                    return;
+                }
+                case "d" -> {
+                    t.linha("Descartar não consome número; o PDF continua guardado.");
+                    if (confirmar()) {
+                        s.rascunhos().descartar(sessao, r.id());
+                        t.linha("Rascunho descartado.");
+                        return;
+                    }
+                }
+                case "0", "-", "" -> {
+                    return;
+                }
+                default -> t.linha("Opção inválida.");
+            }
+        }
+    }
+
+    private Rascunho editarRascunho(Rascunho r) {
+        int exercicio = s.materias().exercicioAtual();
+        t.linha("(Enter mantém o valor atual; digite - para desistir)");
         List<TipoDeMateria> tipos = s.tipos().listar(sessao, false);
         if (tipos.isEmpty()) {
-            t.linha("Cadastre antes um tipo de matéria ativo (menu 1).");
-            return;
+            t.linha("Não há tipo de matéria ativo: cadastre no menu 1.");
         }
         mostrarTipos(tipos);
-        TipoDeMateria tipo = escolher(tipos, "Tipo: ");
-        String ementa = ler("Ementa: ");
+        String respTipo = ler("Tipo [" + r.tipoId().map(this::nomeDoTipo).orElse("") + "]: ");
+        String tipoId = respTipo.isEmpty() ? r.tipoId().orElse(null) : item(tipos, respTipo).id();
+        String ementa = lerOuManter("Ementa [" + r.ementa().map(e -> resumir(e, 60)).orElse("") + "]: ",
+                r.ementa().orElse(null));
         List<Autor> autores = s.autores().listar(sessao, exercicio, false);
         if (autores.isEmpty()) {
-            t.linha("Cadastre antes ao menos um autor ativo em " + exercicio + " (menu 2).");
-            return;
+            t.linha("Não há autor ativo em " + exercicio + ": cadastre no menu 2.");
         }
         mostrarAutores(autores);
-        List<Autor> escolhidos = escolherVarios(autores,
-                ler("Autores (números separados por vírgula; o primeiro é o principal): "));
-        Materia m = s.materias().protocolar(sessao, tipo.id(), ementa,
-                escolhidos.stream().map(Autor::id).toList());
-        VersaoDaMateria v = m.vigente();
-        t.linha();
-        t.linha("PROTOCOLADA: " + v.identificacao() + "   protocolo geral " + v.protocoloGeral()
-                + "   em " + dataHora(v.dataOficial()));
+        String respAutores = ler("Autores (números separados por vírgula; o primeiro é o principal) [manter]: ");
+        List<String> autorIds = respAutores.isEmpty() ? r.autorIds()
+                : escolherVarios(autores, respAutores).stream().map(Autor::id).toList();
+        Rascunho salvo = s.rascunhos().salvar(sessao, r.id(), tipoId, ementa, autorIds);
+        t.linha("Rascunho salvo.");
+        return salvo;
+    }
+
+    private String descreverRascunho(Rascunho r) {
+        return String.format("%s | %s | %s | %d autor(es) | alterado %s", resumir(r.nomeArquivo(), 30),
+                r.tipoId().map(this::nomeDoTipo).orElse("sem tipo"),
+                r.ementa().map(e -> resumir(e, 40)).orElse("sem ementa"), r.autorIds().size(),
+                dataHora(r.alteradoEm()));
+    }
+
+    private void avisarAssinatura(Documento doc) {
+        if (doc.assinado()) {
+            t.linha("  ATENÇÃO: PDF assinado digitalmente. O original fica guardado intacto; a aplicação do selo");
+            t.linha("  em PDF assinado será tratada no módulo do selo (§4).");
+        }
+    }
+
+    private String nomeDoTipo(String id) {
+        return s.tipos().listar(sessao, true).stream().filter(tp -> tp.id().equals(id)).findFirst()
+                .map(TipoDeMateria::nome).orElse("(tipo não encontrado)");
+    }
+
+    private String nomeDoAutor(String id) {
+        return s.autores().listar(sessao, s.materias().exercicioAtual(), true).stream()
+                .filter(a -> a.id().equals(id)).findFirst().map(Autor::nome).orElse("(autor de outro exercício)");
+    }
+
+    /** Caminho digitado, colado ou arrastado para a janela: tira aspas e espaços das pontas. */
+    private Path lerCaminho(String pergunta) {
+        return caminho(ler(pergunta));
+    }
+
+    private Path caminho(String resposta) {
+        String r = resposta.strip();
+        if (r.startsWith("& ")) {
+            r = r.substring(2).strip(); // PowerShell: & 'C:\...'
+        }
+        if (r.length() >= 2 && (r.startsWith("\"") && r.endsWith("\"") || r.startsWith("'") && r.endsWith("'"))) {
+            r = r.substring(1, r.length() - 1);
+        }
+        if (r.isEmpty()) {
+            throw new Desistencia();
+        }
+        try {
+            return Path.of(r);
+        } catch (InvalidPathException e) {
+            throw new ErroDeDominio("caminho inválido: " + r);
+        }
     }
 
     private void listarMaterias() {
@@ -513,6 +648,14 @@ public final class ConsoleDeTestes {
             t.linha("  Data oficial: " + dataHora(v.dataOficial()));
             t.linha("  Autores: " + v.autores().stream().map(AutorDaVersao::nome).collect(Collectors.joining("; ")));
             t.linha("  Ementa: " + v.ementa());
+            if (v.pdfOriginal().isPresent()) {
+                Documento doc = s.rascunhos().documento(sessao, v.documentoOriginal()).orElseThrow();
+                t.linha("  PDF original: " + v.nomeArquivoOriginal() + " (" + doc.resumo() + ")   SHA-256 "
+                        + Documento.abreviar(doc.hash()) + "…");
+                t.linha("    guardado em " + s.rascunhos().caminhoDoPdf(sessao, doc.hash()));
+            } else {
+                t.linha("  PDF original: (protocolada sem PDF, antes do módulo de PDF)");
+            }
         }
         if (sessao.papel().gestor()) {
             t.linha();
@@ -571,6 +714,12 @@ public final class ConsoleDeTestes {
         Instant data = lerDataOpcional("Data oficial (dd/mm/aaaa hh:mm) [" + dataHora(v.dataOficial()) + "]: ");
         if (data != null) {
             c.dataOficial(data);
+        }
+
+        String atualPdf = v.pdfOriginal().isPresent() ? v.nomeArquivoOriginal() : "sem PDF";
+        String respPdf = ler("Substituir o PDF original: caminho do novo arquivo [manter " + atualPdf + "]: ");
+        if (!respPdf.isBlank()) {
+            c.pdfOriginal(caminho(respPdf));
         }
 
         Correcao correcao = c.montar();

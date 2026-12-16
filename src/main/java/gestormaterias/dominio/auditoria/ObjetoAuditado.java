@@ -7,5 +7,6 @@ public enum ObjetoAuditado {
     TIPO_DE_MATERIA,
     AUTOR,
     MATERIA,
+    RASCUNHO,
     NUMERACAO
 }

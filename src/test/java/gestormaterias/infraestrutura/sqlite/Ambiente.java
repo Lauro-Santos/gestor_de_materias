@@ -3,12 +3,18 @@ package gestormaterias.infraestrutura.sqlite;
 import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
+import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
+import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
 import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.List;
@@ -28,9 +34,12 @@ final class Ambiente {
     final Servicos s;
     final Sessao suporte;
     final Sessao adm;
+    final ArmazemEmPasta armazem;
 
-    private Ambiente(BancoSqlite banco, UnidadeDeTrabalhoSqlite uow, Servicos s, Sessao suporte, Sessao adm) {
+    private Ambiente(BancoSqlite banco, UnidadeDeTrabalhoSqlite uow, Servicos s, Sessao suporte, Sessao adm,
+            ArmazemEmPasta armazem) {
         this.banco = banco;
+        this.armazem = armazem;
         this.uow = uow;
         this.s = s;
         this.suporte = suporte;
@@ -41,17 +50,32 @@ final class Ambiente {
     static Ambiente abrir(Path arquivo, Relogio relogio) {
         BancoSqlite banco = BancoSqlite.abrir(arquivo);
         UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
-        Servicos s = servicos(uow, relogio);
+        ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
+        Servicos s = servicos(uow, relogio, armazem);
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
         }
         return new Ambiente(banco, uow, s, s.identidade().entrar("suporte", SENHA),
-                s.identidade().entrar("admin", SENHA));
+                s.identidade().entrar("admin", SENHA), armazem);
     }
 
+    static ArmazemEmPasta armazem(Path pasta) {
+        return new ArmazemEmPasta(pasta, 10L * 1024 * 1024);
+    }
+
+    /** Serviços com uma pasta de documentos temporária própria. */
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio) {
-        return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS);
+        try {
+            return servicos(uow, relogio, armazem(Files.createTempDirectory("documentos-teste")));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem) {
+        return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
+                new AnalisadorPdfBox());
     }
 
     /** Cria um operador com as permissões dadas, já com a senha definitiva {@link #SENHA}. */

@@ -1,0 +1,161 @@
+package gestormaterias.aplicacao.rascunhos;
+
+import static gestormaterias.aplicacao.auditoria.Auditor.campos;
+
+import gestormaterias.aplicacao.auditoria.Auditor;
+import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
+import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
+import gestormaterias.aplicacao.portas.Relogio;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.auditoria.AcaoAuditada;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
+import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.identidade.Permissao;
+import gestormaterias.dominio.identidade.Usuario;
+import gestormaterias.dominio.rascunhos.Rascunho;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Importação de PDF e rascunhos (§2 passos 1–3, §6 e §8). Exige a permissão de protocolar.
+ *
+ * <p>REFERÊNCIA: qualquer usuário com essa permissão vê, retoma e descarta os rascunhos abertos,
+ * inclusive os de outros usuários; o responsável fica registrado. Somente criação e descarte vão
+ * para a auditoria: o preenchimento do rascunho não é ato oficial.
+ */
+public final class ServicoDeRascunhos {
+    private final UnidadeDeTrabalho uow;
+    private final Relogio relogio;
+    private final ControleDeAcesso acesso;
+    private final Auditor auditor;
+    private final RecepcaoDePdf recepcao;
+
+    public ServicoDeRascunhos(UnidadeDeTrabalho uow, Relogio relogio, ControleDeAcesso acesso,
+            RecepcaoDePdf recepcao) {
+        this.uow = Objects.requireNonNull(uow);
+        this.relogio = Objects.requireNonNull(relogio);
+        this.acesso = Objects.requireNonNull(acesso);
+        this.auditor = acesso.auditor();
+        this.recepcao = Objects.requireNonNull(recepcao);
+    }
+
+    /** Resultado da importação: rascunho novo, ou o rascunho aberto que já tinha este PDF. */
+    public record Importacao(Rascunho rascunho, Documento documento, boolean retomado) {}
+
+    /**
+     * Importa um PDF e cria o rascunho. Recusa PDF idêntico ao de matéria vigente; se já houver
+     * rascunho aberto com o mesmo PDF, devolve esse rascunho para ser retomado.
+     */
+    public Importacao importar(Sessao sessao, Path arquivo) {
+        uow.ler(r -> acesso.exigir(r, sessao, Permissao.PROTOCOLAR));
+        Recebido recebido = recepcao.copiar(arquivo);
+        try {
+            Optional<Importacao> existente = uow.ler(r -> existente(r, recebido.hash()));
+            if (existente.isPresent()) {
+                return existente.get();
+            }
+            Documento doc = recepcao.guardar(recebido);
+            String nome = arquivo.getFileName() == null ? null : arquivo.getFileName().toString();
+            return uow.executar(r -> {
+                Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+                Optional<Importacao> agora = existente(r, doc.hash()); // outra janela pode ter importado
+                if (agora.isPresent()) {
+                    return agora.get();
+                }
+                r.documentos().registrar(doc);
+                Rascunho novo = Rascunho.novo(UUID.randomUUID().toString(), doc.hash(), nome, ator.id(),
+                        relogio.agora());
+                r.rascunhos().salvar(novo);
+                auditor.registrar(r, ator, AcaoAuditada.RASCUNHO_CRIADO, ObjetoAuditado.RASCUNHO, novo.id(), null,
+                        campos("arquivo", novo.nomeArquivo(), "SHA-256", doc.hash(), "conteúdo", doc.resumo()), null);
+                return new Importacao(novo, r.documentos().buscar(doc.hash()).orElseThrow(), false);
+            });
+        } finally {
+            recepcao.descartar(recebido);
+        }
+    }
+
+    private static Optional<Importacao> existente(Repositorios r, String hash) {
+        RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+        return r.rascunhos().abertoComDocumento(hash)
+                .map(ra -> new Importacao(ra, r.documentos().buscar(hash).orElseThrow(), true));
+    }
+
+    /**
+     * Guarda os dados em preparação. Pode ficar incompleto; tipo e autores, quando informados,
+     * precisam existir. A conferência completa acontece no protocolo.
+     */
+    public Rascunho salvar(Sessao sessao, String rascunhoId, String tipoId, String ementa, List<String> autorIds) {
+        return uow.executar(r -> {
+            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = obter(r, rascunhoId);
+            if (tipoId != null && !tipoId.isBlank() && r.tipos().buscar(tipoId).isEmpty()) {
+                throw new RegistroInexistente("tipo de matéria não encontrado");
+            }
+            for (String a : autorIds == null ? List.<String>of() : autorIds) {
+                if (r.autores().buscar(a).isEmpty()) {
+                    throw new RegistroInexistente("autor não encontrado");
+                }
+            }
+            ra.atualizar(tipoId, ementa, autorIds, relogio.agora());
+            r.rascunhos().salvar(ra);
+            return ra;
+        });
+    }
+
+    /** Descarta o rascunho. O PDF continua guardado; nenhum número foi consumido. */
+    public Rascunho descartar(Sessao sessao, String rascunhoId) {
+        return uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = obter(r, rascunhoId);
+            ra.descartar(relogio.agora());
+            r.rascunhos().salvar(ra);
+            auditor.registrar(r, ator, AcaoAuditada.RASCUNHO_DESCARTADO, ObjetoAuditado.RASCUNHO, ra.id(),
+                    campos("arquivo", ra.nomeArquivo(), "SHA-256", ra.documentoHash()), null, null);
+            return ra;
+        });
+    }
+
+    /** Rascunhos abertos, do mais recente para o mais antigo. */
+    public List<Rascunho> abertos(Sessao sessao) {
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            return r.rascunhos().abertos();
+        });
+    }
+
+    public Optional<Rascunho> buscar(Sessao sessao, String rascunhoId) {
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            return r.rascunhos().buscar(rascunhoId);
+        });
+    }
+
+    /** Dados de um PDF guardado. Basta estar ativo: o hash vem de algo que o usuário já pode ver. */
+    public Optional<Documento> documento(Sessao sessao, String hash) {
+        return uow.ler(r -> {
+            acesso.operante(r, sessao);
+            return r.documentos().buscar(hash);
+        });
+    }
+
+    /** Arquivo guardado, para abrir no visualizador. Não deve ser alterado. */
+    public Path caminhoDoPdf(Sessao sessao, String hash) {
+        return uow.ler(r -> {
+            acesso.operante(r, sessao);
+            r.documentos().buscar(hash).orElseThrow(() -> new RegistroInexistente("documento não encontrado"));
+            return recepcao.armazem().caminho(hash);
+        });
+    }
+
+    private static Rascunho obter(Repositorios r, String id) {
+        return r.rascunhos().buscar(id).orElseThrow(() -> new RegistroInexistente("rascunho não encontrado"));
+    }
+}

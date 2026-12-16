@@ -4,6 +4,8 @@ import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.infraestrutura.TravaDeInstancia;
+import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
+import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
 import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
 import gestormaterias.infraestrutura.sqlite.BancoSqlite;
 import gestormaterias.infraestrutura.sqlite.UnidadeDeTrabalhoSqlite;
@@ -15,10 +17,14 @@ import java.util.Objects;
  *
  * <p>Ordem: obtém a trava de instância única (sem ela, descartar reservas pendentes poderia
  * apagar a reserva de uma operação em andamento em outra janela), abre o banco aplicando as
- * migrações e descarta reservas que sobraram de uma falha anterior (§5).
+ * migrações, apaga cópias temporárias de PDF e descarta reservas que sobraram de uma falha
+ * anterior (§5).
  */
 public final class Sistema implements AutoCloseable {
     public static final String ARQUIVO_DO_BANCO = "gestor-materias.db";
+    public static final String PASTA_DE_DOCUMENTOS = "documentos";
+    /** REFERÊNCIA: limite de tamanho de um PDF importado, a confirmar com o uso real. */
+    public static final long TAMANHO_MAXIMO_DO_PDF = 100L * 1024 * 1024;
 
     private final TravaDeInstancia trava;
     private final Servicos servicos;
@@ -36,8 +42,10 @@ public final class Sistema implements AutoCloseable {
         TravaDeInstancia trava = TravaDeInstancia.obter(pastaDeDados);
         try {
             BancoSqlite banco = BancoSqlite.abrir(pastaDeDados.resolve(ARQUIVO_DO_BANCO));
+            ArmazemEmPasta armazem = new ArmazemEmPasta(pastaDeDados.resolve(PASTA_DE_DOCUMENTOS), TAMANHO_MAXIMO_DO_PDF);
+            armazem.limparTemporarios(); // cópias de importações interrompidas
             return new Sistema(trava, Servicos.montar(new UnidadeDeTrabalhoSqlite(banco), Relogio.sistema(),
-                    CalendarioInstitucional.padrao(), new Argon2idSenhas()));
+                    CalendarioInstitucional.padrao(), new Argon2idSenhas(), armazem, new AnalisadorPdfBox()));
         } catch (RuntimeException e) {
             trava.close();
             throw e;

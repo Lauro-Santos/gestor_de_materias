@@ -1,5 +1,6 @@
 package gestormaterias.aplicacao.materias;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -18,7 +19,8 @@ public record Correcao(
         String tipoId,
         Integer numeroGeral,
         Integer numeroMateria,
-        Instant dataOficial) {
+        Instant dataOficial,
+        Path pdfOriginal) {
 
     public static Builder motivo(String motivo) {
         return new Builder(motivo);
@@ -32,6 +34,7 @@ public record Correcao(
         private Integer numeroGeral;
         private Integer numeroMateria;
         private Instant dataOficial;
+        private Path pdfOriginal;
 
         private Builder(String motivo) {
             this.motivo = motivo;
@@ -43,9 +46,11 @@ public record Correcao(
         public Builder numeroGeral(int v) { numeroGeral = v; return this; }
         public Builder numeroMateria(int v) { numeroMateria = v; return this; }
         public Builder dataOficial(Instant v) { dataOficial = Objects.requireNonNull(v); return this; }
+        /** Arquivo que substitui o PDF original (o anterior continua guardado no histórico). */
+        public Builder pdfOriginal(Path v) { pdfOriginal = Objects.requireNonNull(v); return this; }
 
         public Correcao montar() {
-            return new Correcao(motivo, ementa, autorIds, tipoId, numeroGeral, numeroMateria, dataOficial);
+            return new Correcao(motivo, ementa, autorIds, tipoId, numeroGeral, numeroMateria, dataOficial, pdfOriginal);
         }
     }
 }

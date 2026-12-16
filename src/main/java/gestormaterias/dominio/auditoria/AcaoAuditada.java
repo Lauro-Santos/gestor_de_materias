@@ -23,6 +23,8 @@ public enum AcaoAuditada {
     AUTOR_ATIVADO("autor ativado"),
     AUTOR_DESATIVADO("autor desativado"),
     AUTOR_COPIADO("autor copiado de outro exercício"),
+    RASCUNHO_CRIADO("PDF importado (rascunho criado)"),
+    RASCUNHO_DESCARTADO("rascunho descartado"),
     MATERIA_PROTOCOLADA("matéria protocolada"),
     MATERIA_CORRIGIDA("matéria corrigida"),
     MATERIA_CANCELADA("matéria cancelada"),
