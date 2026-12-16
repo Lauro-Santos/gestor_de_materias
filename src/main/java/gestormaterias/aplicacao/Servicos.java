@@ -25,7 +25,7 @@ public record Servicos(
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas) {
-        ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, senhas, new Auditor(relogio));
+        ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         return new Servicos(
                 calendario,
                 new ServicoDeIdentidade(uow, relogio, senhas, acesso),

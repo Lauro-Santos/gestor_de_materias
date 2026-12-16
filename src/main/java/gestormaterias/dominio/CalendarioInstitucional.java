@@ -34,4 +34,12 @@ public record CalendarioInstitucional(ZoneId fuso) {
     public LocalDateTime local(Instant instante) {
         return LocalDateTime.ofInstant(instante, fuso);
     }
+
+    /**
+     * Data e hora no fuso institucional, com o deslocamento explícito e precisão de segundos, para
+     * registros legíveis e sem ambiguidade (ex.: {@code 2026-12-15T10:00:05-03:00}).
+     */
+    public String textoParaRegistro(Instant instante) {
+        return instante.truncatedTo(java.time.temporal.ChronoUnit.SECONDS).atZone(fuso).toOffsetDateTime().toString();
+    }
 }

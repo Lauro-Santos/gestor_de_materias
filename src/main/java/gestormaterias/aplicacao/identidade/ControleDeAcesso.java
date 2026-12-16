@@ -5,6 +5,7 @@ import gestormaterias.aplicacao.portas.CodificadorDeSenhas;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.identidade.AcessoNegado;
@@ -25,12 +26,15 @@ import java.util.Objects;
 public final class ControleDeAcesso {
     private final UnidadeDeTrabalho uow;
     private final Relogio relogio;
+    private final CalendarioInstitucional calendario;
     private final CodificadorDeSenhas senhas;
     private final Auditor auditor;
 
-    public ControleDeAcesso(UnidadeDeTrabalho uow, Relogio relogio, CodificadorDeSenhas senhas, Auditor auditor) {
+    public ControleDeAcesso(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            CodificadorDeSenhas senhas, Auditor auditor) {
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
+        this.calendario = Objects.requireNonNull(calendario);
         this.senhas = Objects.requireNonNull(senhas);
         this.auditor = Objects.requireNonNull(auditor);
     }
@@ -125,7 +129,7 @@ public final class ControleDeAcesso {
             if (bloqueou) {
                 auditor.registrar(r, atual, AcaoAuditada.CONTA_BLOQUEADA, ObjetoAuditado.USUARIO, atual.id(), null,
                         Auditor.campos("tentativas", String.valueOf(atual.tentativasErradas()),
-                                "bloqueada até", atual.bloqueadoAte().orElseThrow().toString()), null);
+                                "bloqueada até", calendario.textoParaRegistro(atual.bloqueadoAte().orElseThrow())), null);
             }
             return atual;
         });

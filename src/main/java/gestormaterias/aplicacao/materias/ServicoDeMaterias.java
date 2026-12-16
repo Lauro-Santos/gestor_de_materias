@@ -287,7 +287,7 @@ public final class ServicoDeMaterias {
             case TIPO -> v.tipoNome();
             case EMENTA -> v.ementa();
             case AUTORES -> String.join("; ", v.autores().stream().map(AutorDaVersao::nome).toList());
-            case DATA_OFICIAL -> v.dataOficial().atZone(calendario.fuso()).toOffsetDateTime().toString();
+            case DATA_OFICIAL -> calendario.textoParaRegistro(v.dataOficial());
             default -> null; // selo e PDF entram com o módulo de PDF
         };
     }

@@ -350,6 +350,10 @@ class IdentidadeSqliteTest {
                     usuario("oper").id())).stream().map(EventoDeAuditoria::acao).toList();
             assertEquals(2, acoes.stream().filter(a -> a == AcaoAuditada.CONTA_BLOQUEADA).count());
             assertTrue(acoes.contains(AcaoAuditada.CONTA_DESBLOQUEADA));
+            EventoDeAuditoria bloqueio = auditoria(FiltroDeAuditoria.doRegistro(ObjetoAuditado.USUARIO,
+                    usuario("oper").id())).stream().filter(e -> e.acao() == AcaoAuditada.CONTA_BLOQUEADA)
+                    .findFirst().orElseThrow();
+            assertEquals("2026-12-15T10:15-03:00", bloqueio.depois().get("bloqueada até"), "horário de Fortaleza");
         }
 
         @Test
