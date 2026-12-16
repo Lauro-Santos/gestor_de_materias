@@ -25,3 +25,6 @@ poc/saida-reais/
 .idea/
 *.iml
 out/
+
+# Banco do console de testes
+dados-de-teste/

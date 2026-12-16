@@ -13,7 +13,8 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Banco de dados da numeração (`infraestrutura/sqlite`) | SQLite com migração versionada, transações atômicas, recuperação de reservas e proteções no próprio banco |
 | Cadastros de tipos de matéria e autores (`dominio/cadastros`) | Implementados e testados: duplicidade sem diferenciar acentos/caixa, ativar/desativar, autores por exercício, cópia confirmada entre exercícios |
 | Matérias com versões (`dominio/materias`) | Implementadas e testadas: protocolo em duas etapas, correção com motivo e histórico de versões, cancelamento que libera os números |
-| Usuários, interface, PDF, pesquisa, relatórios | Não iniciados |
+| Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
+| Usuários, interface definitiva, PDF, pesquisa, relatórios | Não iniciados |
 
 ## Stack
 
@@ -26,6 +27,8 @@ src/main/java/gestormaterias/
   dominio/         regras de negócio puras (sem interface, banco ou rede)
   aplicacao/       casos de uso e portas (interfaces para banco, relógio etc.)
   infraestrutura/  adaptadores (SQLite)
+  console/         console de testes (provisório)
+  Sistema.java     montagem do aplicativo (trava, banco, serviços, recuperação)
 src/main/resources/db/migracao/   migrações do banco (Flyway)
 src/test/java/     testes JUnit 5
 docs/              documento mestre
@@ -33,6 +36,14 @@ poc/               provas de conceito (código descartável)
 ```
 
 A camada `apresentacao` (interface) será criada quando houver código para ela.
+
+## Testar à mão (console de testes)
+
+No Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). No Linux ou macOS, rode `./testar.sh`.
+
+Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
+
+Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 
 ## Desenvolvimento
 

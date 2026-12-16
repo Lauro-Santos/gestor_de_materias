@@ -110,4 +110,9 @@ public final class ServicoDeNumeracao {
             return pendentes.size();
         });
     }
+
+    /** Situação atual de uma sequência (somente leitura). */
+    public Sequencia consultar(Escopo escopo) {
+        return uow.ler(r -> r.sequencias().carregar(escopo));
+    }
 }

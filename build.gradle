@@ -1,5 +1,5 @@
 plugins {
-    id 'java'
+    id 'application'
 }
 
 group = 'gestormaterias'
@@ -36,5 +36,58 @@ test {
     testLogging {
         events = ['failed']
         exceptionFormat = 'full'
+    }
+}
+
+// ---------------------------------------------------------------- console de testes
+// Ferramenta provisória para o usuário experimentar as regras já implementadas.
+// NÃO é a interface definitiva (documento mestre, §11).
+
+application {
+    mainClass = 'gestormaterias.console.ConsoleDeTestes'
+    applicationDefaultJvmArgs = ['--enable-native-access=ALL-UNNAMED']
+}
+
+run {
+    standardInput = System.in
+    args 'dados-de-teste'
+}
+
+// Gera build/console/iniciar.bat e build/console/iniciar.sh, que chamam diretamente o Java 25
+// obtido pelo Gradle. Rodar fora do Gradle deixa o console interativo de verdade (acentos,
+// edição da linha), o que não acontece com "gradlew run".
+def lancadorJava = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+tasks.register('prepararConsole') {
+    group = 'application'
+    description = 'Prepara os inicializadores do console de testes.'
+    dependsOn 'installDist'
+    def pastaConsole = layout.buildDirectory.dir('console')
+    def pastaLib = layout.buildDirectory.dir('install/gestor-materias/lib')
+    def pastaProjeto = layout.projectDirectory
+    outputs.dir(pastaConsole)
+    outputs.upToDateWhen { false }
+    doLast {
+        def java = lancadorJava.get().executablePath.asFile.absolutePath
+        def lib = pastaLib.get().asFile.absolutePath
+        def dados = pastaProjeto.dir('dados-de-teste').asFile.absolutePath
+        def principal = 'gestormaterias.console.ConsoleDeTestes'
+        def saida = pastaConsole.get().asFile
+        saida.mkdirs()
+        // O cmd lê cada linha do .bat na página de código atual. Os caminhos podem ter acentos
+        // (ex.: pasta do usuário), então são lidos em UTF-8 e a página original é restaurada
+        // antes de iniciar o Java, que precisa dela para mostrar e ler acentos no console.
+        new File(saida, 'iniciar.bat').setText([
+                '@echo off',
+                'for /f "tokens=2 delims=:." %%a in (\'chcp\') do set "CP_ORIGINAL=%%a"',
+                'chcp 65001 >nul',
+                "set \"JAVA_EXE=${java}\"",
+                "set \"LIB_DIR=${lib}\"",
+                "set \"DADOS=${dados}\"",
+                'chcp %CP_ORIGINAL: =% >nul',
+                "\"%JAVA_EXE%\" --enable-native-access=ALL-UNNAMED -cp \"%LIB_DIR%\\*\" ${principal} \"%DADOS%\"",
+                ''].join('\r\n'), 'UTF-8')
+        def sh = new File(saida, 'iniciar.sh')
+        sh.setText("#!/bin/sh\nexec '${java}' --enable-native-access=ALL-UNNAMED -cp '${lib}/*' ${principal} '${dados}'\n", 'UTF-8')
+        sh.setExecutable(true)
     }
 }
