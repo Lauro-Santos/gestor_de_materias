@@ -353,12 +353,29 @@ class IdentidadeSqliteTest {
         }
 
         @Test
-        void somenteOSuporteDesbloqueiaOSuporte() {
-            bloquear("suporte");
-            assertThrows(AcessoNegado.class, () -> id.desbloquear(adm, suporte.usuarioId()));
-            assertThrows(AcessoNegado.class, () -> id.desbloquear(amb.operador("oper", Permissao.values()),
-                    usuario("oper").id()));
-            assertThrows(ContaBloqueada.class, () -> id.entrar("suporte", SENHA));
+        void contaDeSuporteNuncaEhBloqueada() {
+            errar("suporte", 12);
+            assertEquals(12, usuario("suporte").tentativasErradas(), "as tentativas são contadas");
+            for (int i = 0; i < 6; i++) {
+                assertThrows(SenhaIncorreta.class,
+                        () -> amb.s.identidade().trocarMinhaSenha(suporte, "errada-000", "nova-senha-9"));
+            }
+            assertDoesNotThrow(() -> id.entrar("suporte", SENHA));
+            assertEquals(0, usuario("suporte").tentativasErradas());
+
+            List<AcaoAuditada> acoes = auditoria(FiltroDeAuditoria.doRegistro(ObjetoAuditado.USUARIO,
+                    suporte.usuarioId())).stream().map(EventoDeAuditoria::acao).toList();
+            assertEquals(12, acoes.stream().filter(x -> x == AcaoAuditada.ENTRADA_RECUSADA).count());
+            assertEquals(6, acoes.stream().filter(x -> x == AcaoAuditada.REAUTENTICACAO_RECUSADA).count());
+            assertFalse(acoes.contains(AcaoAuditada.CONTA_BLOQUEADA));
+        }
+
+        @Test
+        void quemViraSuporteDeixaDeEstarBloqueado() {
+            amb.operador("oper", Permissao.CONSULTAR);
+            bloquear("oper");
+            id.alterar(suporte, usuario("oper").id(), "Novo suporte", Papel.SUPORTE, Set.of());
+            assertDoesNotThrow(() -> id.entrar("oper", SENHA));
         }
 
         @Test

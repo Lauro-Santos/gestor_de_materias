@@ -95,8 +95,9 @@ public final class Usuario {
 
     // ------------------------------------------------------------------ bloqueio por senha errada
 
+    /** A conta de suporte nunca fica bloqueada (decisão do usuário, 2026-12-16). */
     public boolean bloqueado(Instant agora) {
-        return bloqueadoAte != null && agora.isBefore(bloqueadoAte);
+        return papel != Papel.SUPORTE && bloqueadoAte != null && agora.isBefore(bloqueadoAte);
     }
 
     /** Lança {@link ContaBloqueada} se o bloqueio estiver em vigor. */
@@ -117,6 +118,9 @@ public final class Usuario {
             tentativasErradas = 0;
         }
         tentativasErradas++;
+        if (papel == Papel.SUPORTE) {
+            return false; // conta, para aparecer na lista e na auditoria, mas nunca bloqueia
+        }
         if (tentativasErradas >= PoliticaDeBloqueio.TENTATIVAS && bloqueadoAte == null) {
             bloqueadoAte = agora.plus(PoliticaDeBloqueio.DURACAO);
             return true;
