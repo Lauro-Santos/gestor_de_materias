@@ -15,6 +15,7 @@ import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.externa.SituacaoDaCopia;
 import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
@@ -91,6 +92,14 @@ public final class ConsoleDeTestes {
             if (sistema.reservasDescartadasNaAbertura() > 0) {
                 terminal.linha("Recuperação: " + sistema.reservasDescartadasNaAbertura()
                         + " reserva(s) pendente(s) de uma falha anterior foram descartadas.");
+            }
+            var copias = sistema.copiasNaAbertura();
+            if (copias.emDia() > 0) {
+                terminal.linha("Pasta externa: " + copias.emDia() + " cópia(s) pendente(s) gravada(s) agora.");
+            }
+            if (!copias.comProblema().isEmpty()) {
+                terminal.linha("Pasta externa: " + copias.comProblema().size()
+                        + " matéria(s) com cópia pendente ou em conflito (veja a opção 11).");
             }
             new ConsoleDeTestes(sistema.servicos(), terminal).iniciar();
         } catch (Terminal.FimDaEntrada e) {
@@ -214,6 +223,7 @@ public final class ConsoleDeTestes {
             t.linha(" 6  Corrigir matéria");
             t.linha(" 7  Cancelar matéria");
             t.linha(" 8  Situação da numeração");
+            t.linha(" 11 Pasta externa (cópias para o site e a tramitação)");
             if (sessao.papel().gestor()) {
                 t.linha(" 9  Usuários");
                 t.linha(" 10 Auditoria");
@@ -237,6 +247,7 @@ public final class ConsoleDeTestes {
                     case "6" -> corrigir();
                     case "7" -> cancelar();
                     case "8" -> numeracao();
+                    case "11" -> menuPastaExterna();
                     default -> t.linha("Opção inválida.");
                 }
             });
@@ -534,6 +545,7 @@ public final class ConsoleDeTestes {
                             + "   em " + dataHora(v.dataOficial()));
                     t.linha((v.formaDeEntrega() == FormaDeEntrega.SELO ? "PDF com selo: " : "Comprovante: ")
                             + s.rascunhos().caminhoDoPdf(sessao, v.documentoProtocolado()));
+                    mostrarCopia(m.id(), "");
                     return;
                 }
                 case "d" -> {
@@ -745,6 +757,8 @@ public final class ConsoleDeTestes {
                 t.linha("  PDF original: (protocolada sem PDF, antes do módulo de PDF)");
             }
         }
+        t.linha();
+        mostrarCopia(m.id(), "");
         if (sessao.papel().gestor()) {
             t.linha();
             t.linha("Auditoria desta matéria:");
@@ -824,6 +838,7 @@ public final class ConsoleDeTestes {
         t.linha("Corrigida. Versão " + nova.versao() + ": " + nova.identificacao() + "   protocolo geral "
                 + nova.protocoloGeral() + ". Campos: " + nova.camposAlterados().stream()
                         .map(CampoCorrigivel::descricao).collect(Collectors.joining(", ")));
+        mostrarCopia(corrigida.id(), "");
     }
 
     private void cancelar() {
@@ -838,6 +853,102 @@ public final class ConsoleDeTestes {
         String senha = t.perguntarSenha("Confirme com a sua senha: ");
         s.materias().cancelar(sessao, senha, m.id(), motivo);
         t.linha("Cancelada.");
+        mostrarCopia(m.id(), "");
+    }
+
+    // ------------------------------------------------------------------ pasta externa
+
+    /** Situação da cópia externa da matéria e os caminhos dos arquivos gravados. */
+    private void mostrarCopia(String materiaId, String recuo) {
+        var c = s.copiaExterna().consultar(sessao, materiaId);
+        if (c.situacao().isEmpty()) {
+            t.linha(recuo + "Cópia externa: (ainda não processada)");
+            return;
+        }
+        SituacaoDaCopia sc = c.situacao().get();
+        t.linha(recuo + "Cópia externa: " + sc.estado().descricao()
+                + sc.detalheOpcional().map(d -> " - " + d).orElse(""));
+        for (Path p : c.arquivos()) {
+            t.linha(recuo + "  " + p);
+        }
+    }
+
+    private void menuPastaExterna() {
+        while (true) {
+            t.linha();
+            t.linha("--- PASTA EXTERNA ---");
+            t.linha("Só a versão vigente de cada matéria; o sistema nunca sobrescreve nem apaga arquivo que não gravou.");
+            Optional<Path> pasta = s.copiaExterna().pasta(sessao);
+            t.linha("Pasta: " + pasta.map(Path::toString).orElse("(não configurada; nenhuma cópia é gravada até ser escolhida)"));
+            List<SituacaoDaCopia> problemas = s.copiaExterna().comProblema(sessao);
+            if (pasta.isEmpty()) {
+                // nada a listar: todas ficam pendentes até a escolha da pasta
+            } else if (problemas.isEmpty()) {
+                t.linha("Todas as cópias estão em dia.");
+            } else {
+                t.linha("Precisam de atenção:");
+                for (int i = 0; i < problemas.size(); i++) {
+                    SituacaoDaCopia p = problemas.get(i);
+                    String id = s.materias().buscar(sessao, p.materiaId()).map(m -> m.vigente().identificacao()
+                            + (m.estado() == EstadoMateria.CANCELADA ? " (cancelada)" : "")).orElse(p.materiaId());
+                    t.linha(String.format("  %2d) %-14s %s%s", i + 1, id, p.estado().descricao(),
+                            p.detalheOpcional().map(d -> " - " + d).orElse("")));
+                }
+            }
+            if (sessao.papel().gestor()) {
+                t.linha(" C  Escolher a pasta");
+            }
+            t.linha(" V  Verificar a pasta (grava o que falta e aponta conflitos)");
+            t.linha(" R  Restaurar a cópia de uma matéria em conflito");
+            t.linha(" 0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            switch (op) {
+                case "0", "" -> {
+                    return;
+                }
+                case "c" -> tentar(() -> {
+                    Path p = caminhoDePasta(ler("Caminho completo da pasta (ela deve existir): "));
+                    var r = s.copiaExterna().configurarPasta(sessao, p);
+                    t.linha("Pasta configurada. Em dia: " + r.emDia() + "; precisam de atenção: "
+                            + r.comProblema().size() + ".");
+                });
+                case "v" -> tentar(() -> {
+                    var r = s.copiaExterna().verificar(sessao);
+                    t.linha("Verificação concluída. Em dia: " + r.emDia() + "; precisam de atenção: "
+                            + r.comProblema().size() + ".");
+                });
+                case "r" -> tentar(() -> {
+                    if (problemas.isEmpty()) {
+                        t.linha("Nenhuma cópia em conflito.");
+                        return;
+                    }
+                    SituacaoDaCopia p = escolher(problemas, "Número na lista acima: ");
+                    t.linha("O arquivo diferente será renomeado para \"(arquivo anterior)\" (nada é apagado)"
+                            + " e a cópia certa será gravada.");
+                    if (!confirmar()) {
+                        throw new Desistencia();
+                    }
+                    SituacaoDaCopia r = s.copiaExterna().restaurar(sessao, p.materiaId());
+                    t.linha("Cópia externa: " + r.estado().descricao() + r.detalheOpcional().map(d -> " - " + d).orElse(""));
+                });
+                default -> t.linha("Opção inválida.");
+            }
+        }
+    }
+
+    private Path caminhoDePasta(String resposta) {
+        String r = resposta.strip();
+        if (r.length() >= 2 && (r.startsWith("\"") && r.endsWith("\"") || r.startsWith("'") && r.endsWith("'"))) {
+            r = r.substring(1, r.length() - 1);
+        }
+        if (r.isEmpty()) {
+            throw new Desistencia();
+        }
+        try {
+            return Path.of(r);
+        } catch (InvalidPathException e) {
+            throw new ErroDeDominio("caminho inválido: " + r);
+        }
     }
 
     // ------------------------------------------------------------------ numeração

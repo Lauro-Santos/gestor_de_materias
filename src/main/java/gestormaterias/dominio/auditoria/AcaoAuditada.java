@@ -28,6 +28,8 @@ public enum AcaoAuditada {
     MATERIA_PROTOCOLADA("matéria protocolada"),
     MATERIA_CORRIGIDA("matéria corrigida"),
     MATERIA_CANCELADA("matéria cancelada"),
+    PASTA_EXTERNA_CONFIGURADA("pasta externa configurada"),
+    COPIA_EXTERNA_RESTAURADA("cópia externa restaurada"),
     RESERVAS_DESCARTADAS("reservas pendentes descartadas na abertura");
 
     private final String descricao;

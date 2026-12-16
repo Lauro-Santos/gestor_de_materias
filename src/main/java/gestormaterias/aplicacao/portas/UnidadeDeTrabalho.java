@@ -34,5 +34,9 @@ public interface UnidadeDeTrabalho {
         RepositorioDeDocumentos documentos();
 
         RepositorioDeRascunhos rascunhos();
+
+        RepositorioDeConfiguracoes configuracoes();
+
+        RepositorioDeCopiasExternas copiasExternas();
     }
 }

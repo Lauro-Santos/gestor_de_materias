@@ -11,8 +11,8 @@ public enum Permissao {
     CANCELAR("cancelar matérias"),
     REUTILIZAR_NUMEROS("escolher números manualmente (reutilização)"),
     GERIR_CADASTROS("cadastrar e alterar tipos de matéria e autores"),
-    /** Ainda sem operação correspondente: entra com os relatórios e cópias externas. */
-    EXPORTAR("exportar documentos e relatórios"),
+    /** Verificar e restaurar a pasta externa; os relatórios entram depois. */
+    EXPORTAR("verificar e restaurar a pasta externa (e, no futuro, exportar relatórios)"),
     /** Ainda sem operação correspondente: entra com o módulo de selos. */
     CONFIGURAR_SELOS("configurar selos");
 

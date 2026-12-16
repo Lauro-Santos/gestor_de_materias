@@ -1,10 +1,12 @@
 package gestormaterias;
 
 import gestormaterias.aplicacao.Servicos;
+import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.infraestrutura.TravaDeInstancia;
 import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
+import gestormaterias.infraestrutura.arquivos.PastaExternaEmDisco;
 import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
 import gestormaterias.infraestrutura.pdf.GeradorDeSeloPdfBox;
 import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
@@ -19,7 +21,7 @@ import java.util.Objects;
  * <p>Ordem: obtém a trava de instância única (sem ela, descartar reservas pendentes poderia
  * apagar a reserva de uma operação em andamento em outra janela), abre o banco aplicando as
  * migrações, apaga cópias temporárias de PDF e descarta reservas que sobraram de uma falha
- * anterior (§5).
+ * anterior (§5). Por fim, repete as cópias externas que ficaram pendentes.
  */
 public final class Sistema implements AutoCloseable {
     public static final String ARQUIVO_DO_BANCO = "gestor-materias.db";
@@ -30,12 +32,14 @@ public final class Sistema implements AutoCloseable {
     private final TravaDeInstancia trava;
     private final Servicos servicos;
     private final int reservasDescartadasNaAbertura;
+    private final ServicoDeCopiaExterna.Resumo copiasNaAbertura;
 
     private Sistema(TravaDeInstancia trava, Servicos servicos) {
         this.trava = trava;
         this.servicos = servicos;
         this.reservasDescartadasNaAbertura =
                 servicos.numeracao().descartarReservasPendentes("recuperação na abertura do aplicativo");
+        this.copiasNaAbertura = servicos.copiaExterna().sincronizarPendentes();
     }
 
     public static Sistema abrir(Path pastaDeDados) {
@@ -47,7 +51,7 @@ public final class Sistema implements AutoCloseable {
             armazem.limparTemporarios(); // cópias de importações interrompidas
             return new Sistema(trava, Servicos.montar(new UnidadeDeTrabalhoSqlite(banco), Relogio.sistema(),
                     CalendarioInstitucional.padrao(), new Argon2idSenhas(), armazem, new AnalisadorPdfBox(),
-                    new GeradorDeSeloPdfBox()));
+                    new GeradorDeSeloPdfBox(), new PastaExternaEmDisco()));
         } catch (RuntimeException e) {
             trava.close();
             throw e;
@@ -56,6 +60,9 @@ public final class Sistema implements AutoCloseable {
 
     public Servicos servicos() { return servicos; }
     public int reservasDescartadasNaAbertura() { return reservasDescartadasNaAbertura; }
+
+    /** Cópias externas pendentes refeitas na abertura e as que ainda precisam de atenção. */
+    public ServicoDeCopiaExterna.Resumo copiasNaAbertura() { return copiasNaAbertura; }
 
     @Override
     public void close() {

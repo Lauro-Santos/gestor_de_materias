@@ -16,8 +16,9 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Usuários, permissões e auditoria (`dominio/identidade`, `dominio/auditoria`) | Implementados e testados: papéis suporte/administrador/operador, permissões por operador, senhas Argon2id, senha temporária, bloqueio de 15 min após 5 senhas erradas (exceto suporte), confirmação por senha em correção e cancelamento, auditoria imutável |
 | Importação de PDF e rascunhos (`dominio/documentos`, `dominio/rascunhos`) | Implementados e testados: PDF guardado intacto pelo SHA-256, contagem de páginas e assinaturas, rascunho retomável que não consome número, bloqueio de PDF idêntico ao de matéria vigente, protocolo a partir do rascunho, correção do PDF original |
 | Selo e comprovante (`dominio/selo`, `infraestrutura/pdf`) | Implementados e testados: três modelos, grade 3 × 3, rotação, escala e ajuste por página, gravação incremental que preserva o original, prévia, comprovante separado para PDF assinado, correção do selo |
+| Cópia externa (`dominio/externa`, `aplicacao/externa`) | Implementada e testada: pasta escolhida pelo administrador, só a versão vigente (`2026/Projeto de Lei/PL 001-2026.pdf`, comprovante ao lado), atualizada em correção e retirada no cancelamento, repetição de cópias pendentes, conflito sem sobrescrever arquivo alheio, verificação e restauração |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Cópia externa, validação de assinaturas, interface definitiva, pesquisa, relatórios, backup | Não iniciados |
+| Validação de assinaturas, interface definitiva, pesquisa, relatórios, backup | Não iniciados |
 
 ## Stack
 
@@ -47,6 +48,8 @@ No Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). N
 Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Com o banco vazio, o console pede para criar a conta de suporte e a do primeiro administrador; depois é só entrar com uma delas. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
 
 Para protocolar, use a opção 3: importe um PDF (no Windows, arraste o arquivo para a janela do console ou cole o caminho), preencha tipo, ementa e autores (E), configure o selo (S), veja a prévia (V) e protocole (P). O console mostra o caminho do PDF com selo, ou do comprovante quando o PDF é assinado, para abrir no leitor de PDF. O PDF é copiado para `dados-de-teste/documentos/`; o arquivo de origem não é alterado. Use PDFs fictícios ou públicos.
+
+Para a pasta de fácil acesso, use a opção 11: o administrador escolhe a pasta (C), que deve existir. A partir daí cada matéria protocolada, corrigida ou cancelada atualiza a cópia, e "Ver matéria" mostra o caminho. Para testar a proteção, apague ou edite um PDF da pasta e use V (verificar) e R (restaurar).
 
 Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 

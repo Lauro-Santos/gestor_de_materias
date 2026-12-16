@@ -5,12 +5,14 @@ import gestormaterias.aplicacao.auditoria.ServicoDeAuditoria;
 import gestormaterias.aplicacao.cadastros.ServicoDeAutores;
 import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
+import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
 import gestormaterias.aplicacao.identidade.ServicoDeIdentidade;
 import gestormaterias.aplicacao.materias.ServicoDeMaterias;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.AnalisadorDePdf;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
+import gestormaterias.aplicacao.portas.ArquivosExternos;
 import gestormaterias.aplicacao.portas.CodificadorDeSenhas;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
 import gestormaterias.aplicacao.portas.Relogio;
@@ -27,13 +29,15 @@ public record Servicos(
         ServicoDeAutores autores,
         ServicoDeNumeracao numeracao,
         ServicoDeRascunhos rascunhos,
-        ServicoDeMaterias materias) {
+        ServicoDeMaterias materias,
+        ServicoDeCopiaExterna copiaExterna) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
-            GeradorDeSelo gerador) {
+            GeradorDeSelo gerador, ArquivosExternos externos) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, relogio, calendario);
+        ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
         return new Servicos(
                 calendario,
                 new ServicoDeIdentidade(uow, relogio, senhas, acesso),
@@ -42,6 +46,7 @@ public record Servicos(
                 new ServicoDeAutores(uow, relogio, acesso),
                 new ServicoDeNumeracao(uow, relogio, calendario, acesso),
                 new ServicoDeRascunhos(uow, relogio, calendario, acesso, recepcao),
-                new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao));
+                new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia),
+                copia);
     }
 }

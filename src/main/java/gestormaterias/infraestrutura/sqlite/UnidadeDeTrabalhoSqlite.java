@@ -2,6 +2,8 @@ package gestormaterias.infraestrutura.sqlite;
 
 import gestormaterias.aplicacao.portas.RepositorioDeAuditoria;
 import gestormaterias.aplicacao.portas.RepositorioDeAutores;
+import gestormaterias.aplicacao.portas.RepositorioDeConfiguracoes;
+import gestormaterias.aplicacao.portas.RepositorioDeCopiasExternas;
 import gestormaterias.aplicacao.portas.RepositorioDeDocumentos;
 import gestormaterias.aplicacao.portas.RepositorioDeMaterias;
 import gestormaterias.aplicacao.portas.RepositorioDeRascunhos;
@@ -66,6 +68,8 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeAuditoria auditoria;
         private RepositorioDeDocumentos documentos;
         private RepositorioDeRascunhos rascunhos;
+        private RepositorioDeConfiguracoes configuracoes;
+        private RepositorioDeCopiasExternas copiasExternas;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -133,6 +137,22 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 rascunhos = new RepositorioDeRascunhosSqlite(c);
             }
             return rascunhos;
+        }
+
+        @Override
+        public RepositorioDeConfiguracoes configuracoes() {
+            if (configuracoes == null) {
+                configuracoes = new RepositorioDeConfiguracoesSqlite(c);
+            }
+            return configuracoes;
+        }
+
+        @Override
+        public RepositorioDeCopiasExternas copiasExternas() {
+            if (copiasExternas == null) {
+                copiasExternas = new RepositorioDeCopiasExternasSqlite(c);
+            }
+            return copiasExternas;
         }
     }
 

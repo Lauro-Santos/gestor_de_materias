@@ -4,6 +4,7 @@ import static gestormaterias.aplicacao.auditoria.Auditor.campos;
 
 import gestormaterias.aplicacao.auditoria.Auditor;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
+import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.numeracao.ReservaDeNumeros;
@@ -55,8 +56,9 @@ import java.util.UUID;
  * <p>Cada operação confere a permissão do usuário no banco e grava a auditoria na mesma
  * transação. Correção e cancelamento exigem também a senha de quem os faz (§6).
  *
- * <p>O PDF original vem do rascunho e pode ser substituído por correção; o selo ainda não é
- * aplicado (o ponto em que será gerado e validado está marcado em {@link #protocolar}).
+ * <p>O PDF original vem do rascunho e pode ser substituído por correção. Depois de confirmada
+ * cada operação, a cópia externa da versão vigente é atualizada ({@link ServicoDeCopiaExterna});
+ * uma falha nela não desfaz a operação.
  */
 public final class ServicoDeMaterias {
     private final UnidadeDeTrabalho uow;
@@ -66,9 +68,11 @@ public final class ServicoDeMaterias {
     private final ControleDeAcesso acesso;
     private final Auditor auditor;
     private final RecepcaoDePdf recepcao;
+    private final ServicoDeCopiaExterna copiaExterna;
 
     public ServicoDeMaterias(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
-            ControleDeAcesso acesso, RecepcaoDePdf recepcao) {
+            ControleDeAcesso acesso, RecepcaoDePdf recepcao, ServicoDeCopiaExterna copiaExterna) {
+        this.copiaExterna = Objects.requireNonNull(copiaExterna);
         this.uow = Objects.requireNonNull(uow);
         this.recepcao = Objects.requireNonNull(recepcao);
         this.relogio = Objects.requireNonNull(relogio);
@@ -133,6 +137,7 @@ public final class ServicoDeMaterias {
             return new Etapa1(numeracao.reservar(r, materiaId, tipoId), tipo, autores, original);
         });
         ReservaDeNumeros reserva = e1.reserva();
+        boolean confirmada = false;
         try {
             // Etapa 2, fora de transação: gerar, conferir e guardar o PDF protocolado.
             Documento protocolado = null;
@@ -151,7 +156,7 @@ public final class ServicoDeMaterias {
             Documento emitido = protocolado;
             FormaDeEntrega formaFinal = forma;
             ConfiguracaoDoSelo seloFinal = selo;
-            return uow.executar(r -> {
+            Materia protocolada = uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
                 numeracao.confirmar(r, reserva);
                 TipoDeMateria tipo = validarTipo(r, tipoId);
@@ -188,9 +193,16 @@ public final class ServicoDeMaterias {
                 }
                 auditor.registrar(r, ator, AcaoAuditada.MATERIA_PROTOCOLADA, ObjetoAuditado.MATERIA, m.id(), null,
                         depois, null);
+                copiaExterna.marcarPendente(r, m.id());
                 return m;
             });
+            confirmada = true;
+            copiaExterna.copiarSemFalhar(protocolada.id()); // falha aqui não desfaz o protocolo (§5)
+            return protocolada;
         } catch (RuntimeException e) {
+            if (confirmada) {
+                throw e; // o protocolo já vale: a reserva foi consumida
+            }
             try {
                 numeracao.descartar(reserva, "protocolo não concluído: " + e.getMessage());
             } catch (RuntimeException falhaAoDescartar) {
@@ -231,7 +243,7 @@ public final class ServicoDeMaterias {
 
     private Materia corrigir(Sessao sessao, String materiaId, Correcao c, String motivo, Documento novoPdf,
             String nomeDoNovoPdf) {
-        return uow.executar(r -> {
+        Materia corrigida = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CORRIGIR);
             if (c.numeroGeral() != null || c.numeroMateria() != null) {
                 acesso.exigir(r, sessao, Permissao.REUTILIZAR_NUMEROS);
@@ -345,8 +357,11 @@ public final class ServicoDeMaterias {
             }
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CORRIGIDA, ObjetoAuditado.MATERIA, m.id(), antes, depois,
                     motivo);
+            copiaExterna.marcarPendente(r, m.id());
             return m;
         });
+        copiaExterna.copiarSemFalhar(corrigida.id());
+        return corrigida;
     }
 
     /**
@@ -383,7 +398,7 @@ public final class ServicoDeMaterias {
         String m0 = MotivoObrigatorio.exigir(motivo);
         uow.ler(r -> acesso.exigir(r, sessao, Permissao.CANCELAR)); // antes de pedir a senha
         acesso.confirmarSenha(sessao, senha);
-        return uow.executar(r -> {
+        Materia cancelada = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CANCELAR);
             Instant agora = relogio.agora();
             Materia m = obter(r, materiaId);
@@ -399,8 +414,11 @@ public final class ServicoDeMaterias {
             r.materias().salvar(m);
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CANCELADA, ObjetoAuditado.MATERIA, m.id(), null,
                     campos("identificação", v.identificacao(), "protocolo geral", v.protocoloGeral()), m0);
+            copiaExterna.marcarPendente(r, m.id());
             return m;
         });
+        copiaExterna.copiarSemFalhar(cancelada.id()); // retira a cópia externa (§6)
+        return cancelada;
     }
 
     // ------------------------------------------------------------------ consulta
