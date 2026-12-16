@@ -61,7 +61,7 @@ public final class ServicoDeAutores {
     }
 
     public List<Autor> listar(int exercicio, boolean incluirInativos) {
-        return uow.executar(r -> r.autores().listar(exercicio, incluirInativos));
+        return uow.ler(r -> r.autores().listar(exercicio, incluirInativos));
     }
 
     /**

@@ -158,7 +158,7 @@ public final class Sequencia {
     private Atribuicao reservar(int numero, String materiaId, OrigemAtribuicao origem, String motivo, Instant em) {
         Objects.requireNonNull(em, "em");
         if (materiaId == null || materiaId.isBlank()) {
-            throw new IllegalArgumentException("materiaId obrigatório");
+            throw new IllegalArgumentException("materiaId obrigatório"); // erro de programação, não do usuário
         }
         if (numero < 1) {
             throw new NumeroInvalido("número deve ser inteiro positivo: " + numero);

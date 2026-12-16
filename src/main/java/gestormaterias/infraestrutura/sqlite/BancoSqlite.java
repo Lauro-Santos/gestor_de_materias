@@ -21,9 +21,11 @@ public final class BancoSqlite {
     private static final int ESPERA_BLOQUEIO_MS = 10_000;
 
     private final SQLiteDataSource fonte;
+    private final SQLiteDataSource fonteLeitura;
 
-    private BancoSqlite(SQLiteDataSource fonte) {
+    private BancoSqlite(SQLiteDataSource fonte, SQLiteDataSource fonteLeitura) {
         this.fonte = fonte;
+        this.fonteLeitura = fonteLeitura;
     }
 
     /** Abre (ou cria) o banco no arquivo e aplica as migrações pendentes. */
@@ -37,15 +39,9 @@ public final class BancoSqlite {
         } catch (java.io.IOException e) {
             throw new ErroDePersistencia("não foi possível criar a pasta do banco", e);
         }
-        SQLiteConfig config = new SQLiteConfig();
-        config.setJournalMode(SQLiteConfig.JournalMode.WAL);
-        config.setSynchronous(SQLiteConfig.SynchronousMode.FULL);
-        config.enforceForeignKeys(true);
-        config.setBusyTimeout(ESPERA_BLOQUEIO_MS);
-        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
-
-        SQLiteDataSource fonte = new SQLiteDataSource(config);
-        fonte.setUrl("jdbc:sqlite:" + arquivo.toAbsolutePath());
+        String url = "jdbc:sqlite:" + arquivo.toAbsolutePath();
+        SQLiteDataSource fonte = new SQLiteDataSource(configuracao(SQLiteConfig.TransactionMode.IMMEDIATE, false));
+        fonte.setUrl(url);
 
         Flyway.configure()
                 .dataSource(fonte)
@@ -53,10 +49,30 @@ public final class BancoSqlite {
                 .failOnMissingLocations(true)
                 .load()
                 .migrate();
-        return new BancoSqlite(fonte);
+
+        // Leituras: conexão somente leitura e transação adiada. No modo WAL, leitores não
+        // bloqueiam gravações nem esperam por elas, e enxergam um retrato consistente do banco.
+        SQLiteDataSource fonteLeitura = new SQLiteDataSource(configuracao(SQLiteConfig.TransactionMode.DEFERRED, true));
+        fonteLeitura.setUrl(url);
+        return new BancoSqlite(fonte, fonteLeitura);
+    }
+
+    private static SQLiteConfig configuracao(SQLiteConfig.TransactionMode modo, boolean somenteLeitura) {
+        SQLiteConfig config = new SQLiteConfig();
+        config.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        config.setSynchronous(SQLiteConfig.SynchronousMode.FULL);
+        config.enforceForeignKeys(true);
+        config.setBusyTimeout(ESPERA_BLOQUEIO_MS);
+        config.setTransactionMode(modo);
+        config.setReadOnly(somenteLeitura);
+        return config;
     }
 
     Connection conectar() throws SQLException {
         return fonte.getConnection();
+    }
+
+    Connection conectarLeitura() throws SQLException {
+        return fonteLeitura.getConnection();
     }
 }

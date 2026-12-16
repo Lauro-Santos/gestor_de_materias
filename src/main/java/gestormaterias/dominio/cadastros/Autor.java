@@ -1,5 +1,6 @@
 package gestormaterias.dominio.cadastros;
 
+import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.Textos;
 import java.time.Instant;
 import java.util.Objects;
@@ -27,7 +28,7 @@ public final class Autor {
     private Autor(String id, int exercicio, String nome, NaturezaAutor natureza, boolean ativo,
             String copiadoDeId, Instant criadoEm, Instant alteradoEm) {
         if (exercicio < 1900 || exercicio > 9999) {
-            throw new IllegalArgumentException("exercício inválido: " + exercicio);
+            throw new ErroDeDominio("exercício inválido: " + exercicio);
         }
         this.id = Objects.requireNonNull(id, "id");
         this.exercicio = exercicio;
@@ -46,7 +47,7 @@ public final class Autor {
     /** Novo registro no exercício de destino, com os dados deste autor. */
     public Autor copiarPara(int exercicioDestino, Instant em) {
         if (exercicioDestino == exercicio) {
-            throw new IllegalArgumentException("o exercício de destino deve ser diferente do de origem");
+            throw new ErroDeDominio("o exercício de destino deve ser diferente do de origem");
         }
         return new Autor(UUID.randomUUID().toString(), exercicioDestino, nome, natureza, true, id, em, em);
     }

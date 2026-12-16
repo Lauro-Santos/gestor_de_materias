@@ -86,8 +86,8 @@ final class RepositorioDeAutoresSqlite implements RepositorioDeAutores {
             ps.setString(5, a.natureza().name());
             ps.setInt(6, a.ativo() ? 1 : 0);
             texto(ps, 7, a.copiadoDeId().orElse(null));
-            ps.setString(8, a.criadoEm().toString());
-            ps.setString(9, a.alteradoEm().toString());
+            Jdbc.instante(ps, 8, a.criadoEm());
+            Jdbc.instante(ps, 9, a.alteradoEm());
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha ao gravar o autor: " + e.getMessage(), e);

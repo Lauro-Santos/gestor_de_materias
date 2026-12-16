@@ -2,6 +2,7 @@ package gestormaterias.aplicacao.numeracao;
 
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.RegistroInativo;
 import gestormaterias.dominio.RegistroInexistente;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
@@ -24,45 +25,59 @@ import java.util.Objects;
 public final class ServicoDeNumeracao {
     private final UnidadeDeTrabalho uow;
     private final Relogio relogio;
+    private final CalendarioInstitucional calendario;
 
-    public ServicoDeNumeracao(UnidadeDeTrabalho uow, Relogio relogio) {
+    public ServicoDeNumeracao(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario) {
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
+        this.calendario = Objects.requireNonNull(calendario);
     }
 
-    /** Reserva o próximo protocolo geral e o próximo número do tipo, atomicamente. O tipo deve estar ativo. */
-    public ReservaDeNumeros reservar(String materiaId, int exercicio, String tipoId) {
+    /**
+     * Reserva o próximo protocolo geral e o próximo número do tipo, atomicamente. O tipo deve estar
+     * ativo. O exercício é o ano corrente no fuso institucional: não há protocolo retroativo.
+     */
+    public ReservaDeNumeros reservar(String materiaId, String tipoId) {
+        return uow.executar(r -> reservar(r, materiaId, tipoId));
+    }
+
+    /** Variante para compor com outras operações na mesma transação. */
+    public ReservaDeNumeros reservar(UnidadeDeTrabalho.Repositorios r, String materiaId, String tipoId) {
+        Instant agora = relogio.agora();
+        int exercicio = calendario.exercicioDe(agora);
+        TipoDeMateria tipo = r.tipos().buscar(tipoId)
+                .orElseThrow(() -> new RegistroInexistente("tipo de matéria não encontrado"));
+        if (!tipo.ativo()) {
+            throw new RegistroInativo("o tipo \"" + tipo.nome() + "\" está inativo");
+        }
         Escopo geral = Escopo.geral(exercicio);
         Escopo materia = Escopo.materia(exercicio, tipoId);
-        return uow.executar(r -> {
-            TipoDeMateria tipo = r.tipos().buscar(tipoId)
-                    .orElseThrow(() -> new RegistroInexistente("tipo de matéria não encontrado"));
-            if (!tipo.ativo()) {
-                throw new RegistroInativo("o tipo \"" + tipo.nome() + "\" está inativo");
-            }
-            Instant agora = relogio.agora();
-            Sequencia sg = r.sequencias().carregar(geral);
-            Sequencia sm = r.sequencias().carregar(materia);
-            Atribuicao ag = sg.reservarAutomatico(materiaId, agora);
-            Atribuicao am = sm.reservarAutomatico(materiaId, agora);
-            r.sequencias().salvar(sg);
-            r.sequencias().salvar(sm);
-            return new ReservaDeNumeros(materiaId, geral, ag.id(), ag.numero(), materia, am.id(), am.numero());
-        });
+        Sequencia sg = r.sequencias().carregar(geral);
+        Sequencia sm = r.sequencias().carregar(materia);
+        Atribuicao ag = sg.reservarAutomatico(materiaId, agora);
+        Atribuicao am = sm.reservarAutomatico(materiaId, agora);
+        r.sequencias().salvar(sg);
+        r.sequencias().salvar(sm);
+        return new ReservaDeNumeros(materiaId, geral, ag.id(), ag.numero(), materia, am.id(), am.numero());
     }
 
     /** Torna vigentes os dois números reservados, atomicamente. */
     public void confirmar(ReservaDeNumeros reserva) {
         uow.executar(r -> {
-            Instant agora = relogio.agora();
-            Sequencia sg = r.sequencias().carregar(reserva.escopoGeral());
-            Sequencia sm = r.sequencias().carregar(reserva.escopoMateria());
-            sg.confirmar(reserva.atribuicaoGeralId(), agora);
-            sm.confirmar(reserva.atribuicaoMateriaId(), agora);
-            r.sequencias().salvar(sg);
-            r.sequencias().salvar(sm);
+            confirmar(r, reserva);
             return null;
         });
+    }
+
+    /** Variante para compor com outras operações na mesma transação. */
+    public void confirmar(UnidadeDeTrabalho.Repositorios r, ReservaDeNumeros reserva) {
+        Instant agora = relogio.agora();
+        Sequencia sg = r.sequencias().carregar(reserva.escopoGeral());
+        Sequencia sm = r.sequencias().carregar(reserva.escopoMateria());
+        sg.confirmar(reserva.atribuicaoGeralId(), agora);
+        sm.confirmar(reserva.atribuicaoMateriaId(), agora);
+        r.sequencias().salvar(sg);
+        r.sequencias().salvar(sm);
     }
 
     /** Descarta todas as reservas não consolidadas (recuperação ao iniciar). Devolve quantas. */

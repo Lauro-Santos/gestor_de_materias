@@ -104,9 +104,9 @@ final class RepositorioDeSequenciasSqlite implements RepositorioDeSequencias {
                     ps.setString(5, a.origem().name());
                     texto(ps, 6, a.motivo().orElse(null));
                     ps.setString(7, a.estado().name());
-                    ps.setString(8, a.reservadaEm().toString());
-                    texto(ps, 9, a.confirmadaEm().map(Instant::toString).orElse(null));
-                    texto(ps, 10, a.encerradaEm().map(Instant::toString).orElse(null));
+                    Jdbc.instante(ps, 8, a.reservadaEm());
+                    Jdbc.instante(ps, 9, a.confirmadaEm().orElse(null));
+                    Jdbc.instante(ps, 10, a.encerradaEm().orElse(null));
                     texto(ps, 11, a.motivoEncerramento().orElse(null));
                     ps.executeUpdate();
                 }

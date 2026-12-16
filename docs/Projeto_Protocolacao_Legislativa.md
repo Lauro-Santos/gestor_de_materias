@@ -252,3 +252,11 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - Ainda não implementados: política de busca de similaridade por tipo (§8), permissões e auditoria dos cadastros (§7).
 
 **2026-12-15 — APROVADO:** Java 25 (LTS mais recente) no lugar de Java 21, para maior período de suporte. Gradle atualizado de 8.14 para 9.9.4. Testes executados com `--enable-native-access=ALL-UNNAMED`, exigido pelo Java 25 para a biblioteca nativa do sqlite-jdbc; o mesmo parâmetro deverá constar do lançador do aplicativo. Versões curtas (26, 27) descartadas por terem suporte de apenas seis meses. A PoC em `poc/java` permanece em Java 21 por ser código descartável.
+
+**2026-12-16 — Revisão do código e correções:**
+- Exercício do protocolo passa a ser calculado pelo relógio no fuso institucional; o serviço não aceita mais ano informado por quem chama (impede protocolo retroativo, §1). **REFERÊNCIA aprovada pelo usuário:** fuso padrão `America/Fortaleza` (horário de Brasília, sem horário de verão), a tornar configuração institucional.
+- Datas reais gravadas em UTC com largura fixa (microssegundos), para que a ordem do texto seja a cronológica em consultas e relatórios.
+- Normalização de texto trata espaço não separável, espaços Unicode e caracteres invisíveis; a chave de comparação usa NFKD ("1º" = "1o").
+- Trava de instância única na pasta de dados (`TravaDeInstancia`), pré-requisito para descartar reservas pendentes ao iniciar.
+- Consultas em conexão somente leitura, que não esperam gravações em curso (WAL).
+- Validações de dados do usuário lançam erros de domínio, não erros técnicos.

@@ -57,7 +57,7 @@ public final class ServicoDeTipos {
     }
 
     public List<TipoDeMateria> listar(boolean incluirInativos) {
-        return uow.executar(r -> r.tipos().listar(incluirInativos));
+        return uow.ler(r -> r.tipos().listar(incluirInativos));
     }
 
     static TipoDeMateria obter(RepositorioDeTipos repo, String id) {

@@ -67,8 +67,8 @@ final class RepositorioDeTiposSqlite implements RepositorioDeTipos {
             texto(ps, 5, Textos.chave(t.sigla().orElse(null)));
             texto(ps, 6, t.descricao().orElse(null));
             ps.setInt(7, t.ativo() ? 1 : 0);
-            ps.setString(8, t.criadoEm().toString());
-            ps.setString(9, t.alteradoEm().toString());
+            Jdbc.instante(ps, 8, t.criadoEm());
+            Jdbc.instante(ps, 9, t.alteradoEm());
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha ao gravar o tipo de matéria: " + e.getMessage(), e);

@@ -8,6 +8,7 @@ import gestormaterias.aplicacao.cadastros.ServicoDeAutores;
 import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.Relogio;
+import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.RegistroDuplicado;
 import gestormaterias.dominio.RegistroInativo;
 import gestormaterias.dominio.RegistroInexistente;
@@ -76,22 +77,22 @@ class CadastrosSqliteTest {
         @Test
         void desativarImpedeNovosProtocolosSemApagarHistorico() {
             TipoDeMateria moc = tipos.cadastrar("Moção", "MOC", null);
-            ServicoDeNumeracao numeracao = new ServicoDeNumeracao(uow, RELOGIO);
-            numeracao.confirmar(numeracao.reservar("m1", 2026, moc.id()));
+            ServicoDeNumeracao numeracao = new ServicoDeNumeracao(uow, RELOGIO, CalendarioInstitucional.padrao());
+            numeracao.confirmar(numeracao.reservar("m1", moc.id()));
 
             tipos.ativar(moc.id(), false);
-            assertThrows(RegistroInativo.class, () -> numeracao.reservar("m2", 2026, moc.id()));
+            assertThrows(RegistroInativo.class, () -> numeracao.reservar("m2", moc.id()));
             assertEquals(0, tipos.listar(false).size());
             assertEquals(1, tipos.listar(true).size());
 
             tipos.ativar(moc.id(), true);
-            assertEquals(2, numeracao.reservar("m2", 2026, moc.id()).numeroMateria());
+            assertEquals(2, numeracao.reservar("m2", moc.id()).numeroMateria());
         }
 
         @Test
         void numeracaoExigeTipoCadastrado() {
-            ServicoDeNumeracao numeracao = new ServicoDeNumeracao(uow, RELOGIO);
-            assertThrows(RegistroInexistente.class, () -> numeracao.reservar("m1", 2026, "inexistente"));
+            ServicoDeNumeracao numeracao = new ServicoDeNumeracao(uow, RELOGIO, CalendarioInstitucional.padrao());
+            assertThrows(RegistroInexistente.class, () -> numeracao.reservar("m1", "inexistente"));
         }
     }
 

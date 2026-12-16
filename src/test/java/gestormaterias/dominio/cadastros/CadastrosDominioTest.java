@@ -73,6 +73,6 @@ class CadastrosDominioTest {
         assertEquals(a.id(), c.copiadoDeId().orElseThrow());
         assertTrue(c.ativo(), "a cópia começa ativa");
         assertFalse(a.ativo());
-        assertThrows(IllegalArgumentException.class, () -> a.copiarPara(2026, AGORA));
+        assertThrows(ErroDeDominio.class, () -> a.copiarPara(2026, AGORA));
     }
 }

@@ -2,25 +2,39 @@ package gestormaterias.dominio;
 
 import java.text.Normalizer;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Utilidades de texto usadas nas regras de cadastro. */
 public final class Textos {
+    /** Caracteres invisíveis de formatação (espaço de largura zero, hífen opcional, BOM etc.). */
+    private static final Pattern INVISIVEIS = Pattern.compile("\\p{Cf}+");
+    /** Qualquer espaço Unicode, inclusive o não separável que vem de Word e PDF. */
+    private static final Pattern ESPACOS = Pattern.compile("[\\p{Z}\\s]+");
+
     private Textos() {}
 
-    /** Remove espaços nas pontas e junta espaços repetidos. */
+    /**
+     * Remove caracteres invisíveis, troca qualquer tipo de espaço por um espaço comum, junta
+     * espaços repetidos e tira os das pontas.
+     */
     public static String limpar(String s) {
-        return s == null ? null : s.strip().replaceAll("\\s+", " ");
+        if (s == null) {
+            return null;
+        }
+        String semInvisiveis = INVISIVEIS.matcher(s).replaceAll("");
+        return ESPACOS.matcher(semInvisiveis).replaceAll(" ").strip();
     }
 
     /**
      * Chave de comparação: sem acentos, minúsculas e espaços normalizados.
      * "José  da Silva" e "JOSE DA SILVA" têm a mesma chave, para impedir cadastros duplicados.
+     * A decomposição de compatibilidade (NFKD) também iguala variantes como "1º" e "1o".
      */
     public static String chave(String s) {
         if (s == null) {
             return null;
         }
-        String semAcento = Normalizer.normalize(limpar(s), Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        String semAcento = Normalizer.normalize(limpar(s), Normalizer.Form.NFKD).replaceAll("\\p{M}+", "");
         return semAcento.toLowerCase(Locale.ROOT);
     }
 

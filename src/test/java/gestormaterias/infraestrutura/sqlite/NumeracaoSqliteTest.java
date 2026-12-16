@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import gestormaterias.aplicacao.numeracao.ReservaDeNumeros;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.Relogio;
+import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.numeracao.Atribuicao;
 import gestormaterias.dominio.numeracao.Escopo;
 import gestormaterias.dominio.numeracao.EstadoAtribuicao;
@@ -63,7 +64,7 @@ class NumeracaoSqliteTest {
         arquivo = pasta.resolve("dados/protocolo.db");
         banco = BancoSqlite.abrir(arquivo);
         uow = new UnidadeDeTrabalhoSqlite(banco);
-        servico = new ServicoDeNumeracao(uow, RELOGIO);
+        servico = new ServicoDeNumeracao(uow, RELOGIO, CalendarioInstitucional.padrao());
     }
 
     /** Simula fechar e reabrir o aplicativo sobre o mesmo arquivo. */
@@ -72,7 +73,7 @@ class NumeracaoSqliteTest {
     }
 
     ReservaDeNumeros protocolar(String materia, String tipo) {
-        ReservaDeNumeros r = servico.reservar(materia, 2026, tipo);
+        ReservaDeNumeros r = servico.reservar(materia, tipo);
         servico.confirmar(r);
         return r;
     }
@@ -139,12 +140,30 @@ class NumeracaoSqliteTest {
         }
 
         @Test
+        @DisplayName("AC02: exercício vem do relógio no fuso da Câmara; numeração reinicia na virada")
+        void viradaDeAnoPeloFuso() {
+            java.util.concurrent.atomic.AtomicReference<Instant> agora =
+                    new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2027-01-01T02:30:00Z"));
+            ServicoDeNumeracao s = new ServicoDeNumeracao(uow, agora::get, CalendarioInstitucional.padrao());
+            String pl = tipo("PL");
+            ReservaDeNumeros r1 = s.reservar("m1", pl); // 23:30 de 31/12/2026 em Brasília
+            s.confirmar(r1);
+            assertEquals(2026, r1.escopoGeral().exercicio());
+
+            agora.set(Instant.parse("2027-01-01T03:30:00Z")); // 00:30 de 01/01/2027
+            ReservaDeNumeros r2 = s.reservar("m2", pl);
+            assertEquals(2027, r2.escopoGeral().exercicio());
+            assertEquals(1, r2.numeroGeral());
+            assertEquals(1, r2.numeroMateria());
+        }
+
+        @Test
         @DisplayName("migrações não são reaplicadas ao reabrir")
         void reabrirNaoRecria() {
             protocolar("m1", tipo("PL"));
             reiniciar();
             reiniciar();
-            assertEquals(2, servico.reservar("m2", 2026, tipo("PL")).numeroGeral());
+            assertEquals(2, servico.reservar("m2", tipo("PL")).numeroGeral());
         }
     }
 
@@ -163,14 +182,14 @@ class NumeracaoSqliteTest {
             }));
             reiniciar();
             assertEquals(0, carregar(Escopo.geral(2026)).atribuicoes().size());
-            assertEquals(1, servico.reservar("m1", 2026, tipo("PL")).numeroGeral());
+            assertEquals(1, servico.reservar("m1", tipo("PL")).numeroGeral());
         }
 
         @Test
         @DisplayName("AC13: queda após reservar e antes de confirmar; recuperação descarta sem criar lacuna")
         void quedaEntreReservaEConfirmacao() {
             protocolar("m1", tipo("PL"));
-            servico.reservar("m2", 2026, tipo("PL")); // arquivos seriam gerados aqui; o aplicativo cai
+            servico.reservar("m2", tipo("PL")); // arquivos seriam gerados aqui; o aplicativo cai
             reiniciar();
 
             assertEquals(2, servico.descartarReservasPendentes("reserva não consolidada após reinício"));
@@ -192,8 +211,9 @@ class NumeracaoSqliteTest {
                     String tipo = i % 2 == 0 ? tipo("PL") : tipo("REQ");
                     // cada thread usa sua própria instância, como dois processos sobre o mesmo arquivo
                     tarefas.add(() -> new ServicoDeNumeracao(
-                            new UnidadeDeTrabalhoSqlite(BancoSqlite.abrir(arquivo)), RELOGIO)
-                            .reservar(materia, 2026, tipo));
+                            new UnidadeDeTrabalhoSqlite(BancoSqlite.abrir(arquivo)), RELOGIO,
+                            CalendarioInstitucional.padrao())
+                            .reservar(materia, tipo));
                 }
                 List<Integer> gerais = Collections.synchronizedList(new ArrayList<>());
                 for (Future<ReservaDeNumeros> f : pool.invokeAll(tarefas)) {

@@ -19,11 +19,24 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
 
     @Override
     public <T> T executar(Function<Repositorios, T> trabalho) {
-        try (Connection c = banco.conectar()) {
+        return emTransacao(true, trabalho);
+    }
+
+    @Override
+    public <T> T ler(Function<Repositorios, T> consulta) {
+        return emTransacao(false, consulta);
+    }
+
+    private <T> T emTransacao(boolean gravar, Function<Repositorios, T> trabalho) {
+        try (Connection c = gravar ? banco.conectar() : banco.conectarLeitura()) {
             c.setAutoCommit(false);
             try {
                 T resultado = trabalho.apply(new RepositoriosSqlite(c));
-                c.commit();
+                if (gravar) {
+                    c.commit();
+                } else {
+                    c.rollback();
+                }
                 return resultado;
             } catch (RuntimeException | Error e) {
                 desfazer(c, e);

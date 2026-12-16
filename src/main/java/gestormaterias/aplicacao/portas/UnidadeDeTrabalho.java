@@ -11,6 +11,12 @@ public interface UnidadeDeTrabalho {
 
     <T> T executar(Function<Repositorios, T> trabalho);
 
+    /**
+     * Executa uma consulta numa transação somente leitura. Não espera por gravações em curso;
+     * qualquer tentativa de gravar falha.
+     */
+    <T> T ler(Function<Repositorios, T> consulta);
+
     /** Repositórios vinculados à transação em curso. */
     interface Repositorios {
         RepositorioDeSequencias sequencias();
