@@ -19,6 +19,7 @@ import gestormaterias.dominio.auditoria.EventoDeAuditoria;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.identidade.AcessoNegado;
+import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.SenhaIncorreta;
@@ -31,6 +32,7 @@ import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -41,6 +43,7 @@ class IdentidadeSqliteTest {
     @TempDir
     Path pasta;
 
+    final AtomicReference<Instant> agora = new AtomicReference<>(Instant.parse("2026-12-15T13:00:00Z"));
     Ambiente amb;
     ServicoDeIdentidade id;
     Sessao adm;
@@ -50,7 +53,7 @@ class IdentidadeSqliteTest {
 
     @BeforeEach
     void preparar() {
-        amb = Ambiente.abrir(pasta.resolve("protocolo.db"), () -> Instant.parse("2026-12-15T13:00:00Z"));
+        amb = Ambiente.abrir(pasta.resolve("protocolo.db"), agora::get);
         id = amb.s.identidade();
         adm = amb.adm;
         suporte = amb.suporte;
@@ -250,6 +253,120 @@ class IdentidadeSqliteTest {
             Usuario u = id.criar(adm, "chefe", "Chefe", Papel.ADMINISTRADOR, Set.of(Permissao.CONSULTAR), "temporaria-1");
             assertTrue(u.permissoes().isEmpty());
             assertTrue(u.pode(Permissao.CANCELAR), "administrador tem todas");
+        }
+    }
+
+    @Nested
+    @DisplayName("Bloqueio por senhas erradas")
+    class Bloqueio {
+
+        void errar(String login, int vezes) {
+            for (int i = 0; i < vezes; i++) {
+                assertThrows(SenhaIncorreta.class, () -> id.entrar(login, "errada-000"));
+            }
+        }
+
+        /** Quatro senhas erradas e a quinta bloqueia. */
+        void bloquear(String login) {
+            errar(login, 4);
+            assertThrows(ContaBloqueada.class, () -> id.entrar(login, "errada-000"));
+        }
+
+        void avancar(int minutos) {
+            agora.set(agora.get().plusSeconds(60L * minutos));
+        }
+
+        @Test
+        void quintaSenhaErradaBloqueiaPorQuinzeMinutos() {
+            amb.operador("oper", Permissao.CONSULTAR);
+            errar("oper", 4);
+            ContaBloqueada b = assertThrows(ContaBloqueada.class, () -> id.entrar("oper", "errada-000"));
+            assertEquals(Instant.parse("2026-12-15T13:15:00Z"), b.ate());
+            assertThrows(ContaBloqueada.class, () -> id.entrar("oper", SENHA), "nem a senha certa entra");
+            avancar(14);
+            assertThrows(ContaBloqueada.class, () -> id.entrar("oper", SENHA));
+            avancar(1);
+            assertDoesNotThrow(() -> id.entrar("oper", SENHA), "o bloqueio termina sozinho");
+            assertEquals(0, usuario("oper").tentativasErradas());
+        }
+
+        @Test
+        void senhaCertaZeraAContagem() {
+            amb.operador("oper", Permissao.CONSULTAR);
+            errar("oper", 4);
+            id.entrar("oper", SENHA);
+            errar("oper", 4);
+            assertFalse(usuario("oper").bloqueado(agora.get()));
+        }
+
+        @Test
+        void depoisDoBloqueioAContagemRecomeca() {
+            amb.operador("oper", Permissao.CONSULTAR);
+            errar("oper", 4);
+            assertThrows(ContaBloqueada.class, () -> id.entrar("oper", "errada-000"));
+            avancar(16);
+            errar("oper", 1);
+            assertEquals(1, usuario("oper").tentativasErradas());
+            assertFalse(usuario("oper").bloqueado(agora.get()));
+        }
+
+        @Test
+        void tentativasBloqueadasNaoConferemASenhaNemProlongamOBloqueio() {
+            amb.operador("oper", Permissao.CONSULTAR);
+            errar("oper", 4);
+            assertThrows(ContaBloqueada.class, () -> id.entrar("oper", "errada-000"));
+            avancar(10);
+            for (int i = 0; i < 5; i++) {
+                assertThrows(ContaBloqueada.class, () -> id.entrar("oper", "errada-000"));
+            }
+            assertEquals(Instant.parse("2026-12-15T13:15:00Z"), usuario("oper").bloqueadoAte().orElseThrow());
+        }
+
+        @Test
+        void senhaErradaAoConfirmarOperacaoTambemConta() {
+            Sessao op = amb.operador("oper", Permissao.values());
+            Materia m = amb.s.materias().protocolar(op, pl, "Ementa", List.of(ana));
+            for (int i = 0; i < 4; i++) {
+                assertThrows(SenhaIncorreta.class, () -> amb.s.materias().cancelar(op, "errada-000", m.id(), "x"));
+            }
+            assertThrows(ContaBloqueada.class, () -> amb.s.materias().cancelar(op, "errada-000", m.id(), "x"));
+            assertThrows(ContaBloqueada.class, () -> amb.s.materias().cancelar(op, SENHA, m.id(), "x"));
+            assertThrows(ContaBloqueada.class, () -> id.entrar("oper", SENHA));
+            assertEquals(gestormaterias.dominio.materias.EstadoMateria.PROTOCOLADA, amb.s.materias().buscar(adm, m.id()).orElseThrow().estado());
+        }
+
+        @Test
+        void administradorDesbloqueiaENovaSenhaTambemDesbloqueia() {
+            amb.operador("oper", Permissao.CONSULTAR);
+            bloquear("oper");
+            id.desbloquear(adm, usuario("oper").id());
+            assertDoesNotThrow(() -> id.entrar("oper", SENHA));
+
+            bloquear("oper");
+            id.redefinirSenha(adm, SENHA, usuario("oper").id(), "nova-temp-1");
+            assertDoesNotThrow(() -> id.entrar("oper", "nova-temp-1"));
+
+            List<AcaoAuditada> acoes = auditoria(FiltroDeAuditoria.doRegistro(ObjetoAuditado.USUARIO,
+                    usuario("oper").id())).stream().map(EventoDeAuditoria::acao).toList();
+            assertEquals(2, acoes.stream().filter(a -> a == AcaoAuditada.CONTA_BLOQUEADA).count());
+            assertTrue(acoes.contains(AcaoAuditada.CONTA_DESBLOQUEADA));
+        }
+
+        @Test
+        void somenteOSuporteDesbloqueiaOSuporte() {
+            bloquear("suporte");
+            assertThrows(AcessoNegado.class, () -> id.desbloquear(adm, suporte.usuarioId()));
+            assertThrows(AcessoNegado.class, () -> id.desbloquear(amb.operador("oper", Permissao.values()),
+                    usuario("oper").id()));
+            assertThrows(ContaBloqueada.class, () -> id.entrar("suporte", SENHA));
+        }
+
+        @Test
+        void loginInexistenteNaoQuebraNada() {
+            for (int i = 0; i < 10; i++) {
+                assertThrows(SenhaIncorreta.class, () -> id.entrar("ninguem", "errada-000"));
+            }
+            assertDoesNotThrow(() -> id.entrar("admin", SENHA));
         }
     }
 

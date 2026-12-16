@@ -6,6 +6,8 @@ public enum AcaoAuditada {
     ENTRADA("entrada no sistema"),
     ENTRADA_RECUSADA("entrada recusada"),
     REAUTENTICACAO_RECUSADA("senha de confirmação incorreta"),
+    CONTA_BLOQUEADA("conta bloqueada por senhas erradas"),
+    CONTA_DESBLOQUEADA("conta desbloqueada"),
     SENHA_ALTERADA("senha alterada pelo próprio usuário"),
     SENHA_REDEFINIDA("senha redefinida"),
     USUARIO_CRIADO("usuário criado"),

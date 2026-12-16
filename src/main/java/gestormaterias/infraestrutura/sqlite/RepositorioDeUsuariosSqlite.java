@@ -19,7 +19,8 @@ import java.util.stream.Collectors;
 
 final class RepositorioDeUsuariosSqlite implements RepositorioDeUsuarios {
     private static final String COLUNAS =
-            "id, login, nome, papel, permissoes, ativo, senha, trocar_senha, criado_em, alterado_em";
+            "id, login, nome, papel, permissoes, ativo, senha, trocar_senha, tentativas_erradas, bloqueado_ate,"
+            + " criado_em, alterado_em";
 
     private final Connection c;
 
@@ -65,12 +66,13 @@ final class RepositorioDeUsuariosSqlite implements RepositorioDeUsuarios {
     public void salvar(Usuario u) {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO usuarios (id, login, login_chave, nome, papel, permissoes, ativo, senha, trocar_senha,
-                                      criado_em, alterado_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      criado_em, alterado_em, tentativas_erradas, bloqueado_ate)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (id) DO UPDATE SET
                     nome = excluded.nome, papel = excluded.papel, permissoes = excluded.permissoes,
                     ativo = excluded.ativo, senha = excluded.senha, trocar_senha = excluded.trocar_senha,
-                    alterado_em = excluded.alterado_em
+                    alterado_em = excluded.alterado_em, tentativas_erradas = excluded.tentativas_erradas,
+                    bloqueado_ate = excluded.bloqueado_ate
                 """)) {
             ps.setString(1, u.id());
             ps.setString(2, u.login());
@@ -83,6 +85,8 @@ final class RepositorioDeUsuariosSqlite implements RepositorioDeUsuarios {
             ps.setInt(9, u.trocarSenha() ? 1 : 0);
             Jdbc.instante(ps, 10, u.criadoEm());
             Jdbc.instante(ps, 11, u.alteradoEm());
+            ps.setInt(12, u.tentativasErradas());
+            Jdbc.instante(ps, 13, u.bloqueadoAte().orElse(null));
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha ao gravar o usuário: " + e.getMessage(), e);
@@ -117,7 +121,8 @@ final class RepositorioDeUsuariosSqlite implements RepositorioDeUsuarios {
         }
         return Usuario.reconstituir(rs.getString("id"), rs.getString("login"), rs.getString("nome"),
                 Papel.valueOf(rs.getString("papel")), permissoes, rs.getInt("ativo") == 1, rs.getString("senha"),
-                rs.getInt("trocar_senha") == 1, Jdbc.instante(rs.getString("criado_em")),
+                rs.getInt("trocar_senha") == 1, rs.getInt("tentativas_erradas"),
+                Jdbc.instante(rs.getString("bloqueado_ate")), Jdbc.instante(rs.getString("criado_em")),
                 Jdbc.instante(rs.getString("alterado_em")));
     }
 }

@@ -12,6 +12,7 @@ import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
@@ -155,6 +156,9 @@ public final class ConsoleDeTestes {
             String senha = t.perguntarSenha("Senha: ");
             try {
                 sessao = s.identidade().entrar(login, senha);
+            } catch (ContaBloqueada e) {
+                t.linha(">> " + e.getMessage() + " (bloqueio termina em " + dataHora(e.ate()) + ")");
+                continue;
             } catch (ErroDeDominio e) {
                 t.linha(">> " + e.getMessage());
                 continue;
@@ -237,6 +241,8 @@ public final class ConsoleDeTestes {
             throw e;
         } catch (Desistencia e) {
             t.linha("Operação cancelada; nada foi alterado.");
+        } catch (ContaBloqueada e) {
+            t.linha(">> " + e.getMessage() + " (bloqueio termina em " + dataHora(e.ate()) + ")");
         } catch (ErroDeDominio e) {
             t.linha(">> Não foi possível: " + e.getMessage());
         } catch (RuntimeException e) {
@@ -655,7 +661,7 @@ public final class ConsoleDeTestes {
                 t.linha(String.format("  %2d) %s", i + 1, descreverUsuario(usuarios.get(i))));
             }
             t.linha(" c  criar   a  alterar nome/papel/permissões   d  ativar/desativar");
-            t.linha(" r  redefinir senha   h  histórico (auditoria) do usuário   0  voltar");
+            t.linha(" r  redefinir senha   b  desbloquear   h  histórico (auditoria) do usuário   0  voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             if (op.equals("0") || op.isEmpty()) {
                 return;
@@ -693,6 +699,11 @@ public final class ConsoleDeTestes {
                         String minha = t.perguntarSenha("Confirme com a SUA senha: ");
                         s.identidade().redefinirSenha(sessao, minha, u.id(), nova);
                         t.linha("Senha redefinida. " + u.login() + " vai trocá-la no próximo acesso.");
+                    }
+                    case "b" -> {
+                        Usuario u = escolher(usuarios, "Número do usuário: ");
+                        s.identidade().desbloquear(sessao, u.id());
+                        t.linha("Desbloqueado: " + u.login());
                     }
                     case "h" -> {
                         Usuario u = escolher(usuarios, "Número do usuário: ");
@@ -739,11 +750,13 @@ public final class ConsoleDeTestes {
         return escolhidas;
     }
 
-    private static String descreverUsuario(Usuario u) {
+    private String descreverUsuario(Usuario u) {
         return u.login() + " - " + u.nome() + " (" + u.papel().descricao() + ")"
                 + (u.papel() == Papel.OPERADOR ? " permissões: " + (u.permissoes().isEmpty() ? "nenhuma"
                         : u.permissoes().stream().map(Permissao::descricao).collect(Collectors.joining(", "))) : "")
                 + (u.trocarSenha() ? "  [senha temporária]" : "")
+                + (u.bloqueado(java.time.Instant.now()) ? "  [BLOQUEADO até " + dataHora(u.bloqueadoAte().orElseThrow()) + "]"
+                        : u.tentativasErradas() > 0 ? "  [" + u.tentativasErradas() + " senha(s) errada(s)]" : "")
                 + (u.ativo() ? "" : "  (INATIVO)");
     }
 

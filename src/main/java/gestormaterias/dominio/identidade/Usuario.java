@@ -32,11 +32,14 @@ public final class Usuario {
     private boolean ativo;
     private String senhaCodificada;
     private boolean trocarSenha;
+    private int tentativasErradas;
+    private Instant bloqueadoAte;
     private final Instant criadoEm;
     private Instant alteradoEm;
 
     private Usuario(String id, String login, String nome, Papel papel, Set<Permissao> permissoes, boolean ativo,
-            String senhaCodificada, boolean trocarSenha, Instant criadoEm, Instant alteradoEm) {
+            String senhaCodificada, boolean trocarSenha, int tentativasErradas, Instant bloqueadoAte,
+            Instant criadoEm, Instant alteradoEm) {
         this.id = Objects.requireNonNull(id, "id");
         this.login = validarLogin(login);
         this.nome = Textos.exigir(nome, "nome do usuário", MAX_NOME);
@@ -45,6 +48,11 @@ public final class Usuario {
         this.ativo = ativo;
         this.senhaCodificada = Objects.requireNonNull(senhaCodificada, "senhaCodificada");
         this.trocarSenha = trocarSenha;
+        if (tentativasErradas < 0) {
+            throw new IllegalArgumentException("tentativas negativas");
+        }
+        this.tentativasErradas = tentativasErradas;
+        this.bloqueadoAte = bloqueadoAte;
         this.criadoEm = Objects.requireNonNull(criadoEm, "criadoEm");
         this.alteradoEm = Objects.requireNonNull(alteradoEm, "alteradoEm");
     }
@@ -52,13 +60,14 @@ public final class Usuario {
     public static Usuario novo(String login, String nome, Papel papel, Set<Permissao> permissoes,
             String senhaCodificada, boolean trocarSenha, Instant em) {
         return new Usuario(UUID.randomUUID().toString(), login, nome, papel, permissoes, true,
-                senhaCodificada, trocarSenha, em, em);
+                senhaCodificada, trocarSenha, 0, null, em, em);
     }
 
     public static Usuario reconstituir(String id, String login, String nome, Papel papel, Set<Permissao> permissoes,
-            boolean ativo, String senhaCodificada, boolean trocarSenha, Instant criadoEm, Instant alteradoEm) {
+            boolean ativo, String senhaCodificada, boolean trocarSenha, int tentativasErradas, Instant bloqueadoAte,
+            Instant criadoEm, Instant alteradoEm) {
         return new Usuario(id, login, nome, papel, permissoes, ativo, senhaCodificada, trocarSenha,
-                criadoEm, alteradoEm);
+                tentativasErradas, bloqueadoAte, criadoEm, alteradoEm);
     }
 
     /** Usuário ativo com a permissão (gestores têm todas). */
@@ -75,10 +84,58 @@ public final class Usuario {
         this.alteradoEm = em;
     }
 
+    /** Nova senha (definida pelo usuário ou redefinida pelo administrador) também desbloqueia a conta. */
     public void definirSenha(String senhaCodificada, boolean trocarNoProximoAcesso, Instant em) {
         this.senhaCodificada = Objects.requireNonNull(senhaCodificada, "senhaCodificada");
         this.trocarSenha = trocarNoProximoAcesso;
+        this.tentativasErradas = 0;
+        this.bloqueadoAte = null;
         this.alteradoEm = em;
+    }
+
+    // ------------------------------------------------------------------ bloqueio por senha errada
+
+    public boolean bloqueado(Instant agora) {
+        return bloqueadoAte != null && agora.isBefore(bloqueadoAte);
+    }
+
+    /** Lança {@link ContaBloqueada} se o bloqueio estiver em vigor. */
+    public void exigirDesbloqueado(Instant agora) {
+        if (bloqueado(agora)) {
+            throw new ContaBloqueada(bloqueadoAte);
+        }
+    }
+
+    /**
+     * Conta uma senha errada. Um bloqueio já vencido é esquecido e a contagem recomeça.
+     *
+     * @return {@code true} se esta tentativa bloqueou a conta
+     */
+    public boolean registrarSenhaErrada(Instant agora) {
+        if (bloqueadoAte != null && !agora.isBefore(bloqueadoAte)) {
+            bloqueadoAte = null;
+            tentativasErradas = 0;
+        }
+        tentativasErradas++;
+        if (tentativasErradas >= PoliticaDeBloqueio.TENTATIVAS && bloqueadoAte == null) {
+            bloqueadoAte = agora.plus(PoliticaDeBloqueio.DURACAO);
+            return true;
+        }
+        return false;
+    }
+
+    /** Senha certa: zera a contagem. Devolve {@code true} se havia algo a zerar. */
+    public boolean registrarSenhaCerta() {
+        boolean mudou = tentativasErradas != 0 || bloqueadoAte != null;
+        tentativasErradas = 0;
+        bloqueadoAte = null;
+        return mudou;
+    }
+
+    public void desbloquear(Instant em) {
+        tentativasErradas = 0;
+        bloqueadoAte = null;
+        alteradoEm = em;
     }
 
     public void ativar(Instant em) {
@@ -127,6 +184,9 @@ public final class Usuario {
     public boolean ativo() { return ativo; }
     public String senhaCodificada() { return senhaCodificada; }
     public boolean trocarSenha() { return trocarSenha; }
+    public int tentativasErradas() { return tentativasErradas; }
+    /** Fim do último bloqueio (pode já ter passado). */
+    public java.util.Optional<Instant> bloqueadoAte() { return java.util.Optional.ofNullable(bloqueadoAte); }
     public Instant criadoEm() { return criadoEm; }
     public Instant alteradoEm() { return alteradoEm; }
 

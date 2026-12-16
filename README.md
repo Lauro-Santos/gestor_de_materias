@@ -13,7 +13,7 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Banco de dados da numeração (`infraestrutura/sqlite`) | SQLite com migração versionada, transações atômicas, recuperação de reservas e proteções no próprio banco |
 | Cadastros de tipos de matéria e autores (`dominio/cadastros`) | Implementados e testados: duplicidade sem diferenciar acentos/caixa, ativar/desativar, autores por exercício, cópia confirmada entre exercícios |
 | Matérias com versões (`dominio/materias`) | Implementadas e testadas: protocolo em duas etapas, correção com motivo e histórico de versões, cancelamento que libera os números |
-| Usuários, permissões e auditoria (`dominio/identidade`, `dominio/auditoria`) | Implementados e testados: papéis suporte/administrador/operador, permissões por operador, senhas Argon2id, senha temporária, confirmação por senha em correção e cancelamento, auditoria imutável |
+| Usuários, permissões e auditoria (`dominio/identidade`, `dominio/auditoria`) | Implementados e testados: papéis suporte/administrador/operador, permissões por operador, senhas Argon2id, senha temporária, bloqueio de 15 min após 5 senhas erradas, confirmação por senha em correção e cancelamento, auditoria imutável |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
 | Interface definitiva, PDF, pesquisa, relatórios, backup | Não iniciados |
 

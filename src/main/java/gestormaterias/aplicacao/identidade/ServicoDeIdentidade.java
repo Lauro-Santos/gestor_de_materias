@@ -108,11 +108,8 @@ public final class ServicoDeIdentidade {
             registrarRecusa(null, login);
             throw new SenhaIncorreta("usuário ou senha incorretos");
         }
-        Usuario u = encontrado.get();
-        if (senha == null || !senhas.confere(senha, u.senhaCodificada())) {
-            registrarRecusa(u, login);
-            throw new SenhaIncorreta("usuário ou senha incorretos");
-        }
+        Usuario u = acesso.conferirSenha(encontrado.get().id(), senha, AcaoAuditada.ENTRADA_RECUSADA,
+                campos("login informado", loginRegistrado(login)), "usuário ou senha incorretos");
         if (!u.ativo()) {
             registrarRecusa(u, login);
             throw new AcessoNegado("esta conta está desativada; procure o administrador");
@@ -257,18 +254,36 @@ public final class ServicoDeIdentidade {
         });
     }
 
+    /** Desbloqueia antes do prazo uma conta bloqueada por senhas erradas. */
+    public Usuario desbloquear(Sessao sessao, String usuarioId) {
+        return uow.executar(r -> {
+            Usuario ator = acesso.exigirGestor(r, sessao);
+            Usuario alvo = obter(r, usuarioId);
+            ator.exigirPodeAlterar(alvo);
+            if (!alvo.bloqueado(relogio.agora()) && alvo.tentativasErradas() == 0) {
+                return alvo;
+            }
+            alvo.desbloquear(relogio.agora());
+            r.usuarios().salvar(alvo);
+            auditor.registrar(r, ator, AcaoAuditada.CONTA_DESBLOQUEADA, ObjetoAuditado.USUARIO, alvo.id(), null,
+                    campos("login", alvo.login()), null);
+            return alvo;
+        });
+    }
+
     // ------------------------------------------------------------------ auxiliares
 
     private static Sessao sessao(Usuario u) {
         return new Sessao(u.id(), u.login(), u.nome(), u.papel(), u.trocarSenha());
     }
 
-    private void registrarRecusa(Usuario u, String loginInformado) {
+    private static String loginRegistrado(String loginInformado) {
         String l = loginInformado == null ? "" : Textos.limpar(loginInformado);
-        if (l.length() > MAX_LOGIN_REGISTRADO) {
-            l = l.substring(0, MAX_LOGIN_REGISTRADO);
-        }
-        String registrado = l;
+        return l.length() > MAX_LOGIN_REGISTRADO ? l.substring(0, MAX_LOGIN_REGISTRADO) : l;
+    }
+
+    private void registrarRecusa(Usuario u, String loginInformado) {
+        String registrado = loginRegistrado(loginInformado);
         uow.executar(r -> {
             auditor.registrar(r, u, AcaoAuditada.ENTRADA_RECUSADA, ObjetoAuditado.USUARIO, u == null ? null : u.id(),
                     null, campos("login informado", registrado), null);
