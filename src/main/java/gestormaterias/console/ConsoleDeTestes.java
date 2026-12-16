@@ -33,6 +33,7 @@ import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.FormaDeEntrega;
 import gestormaterias.dominio.selo.ModeloDeSelo;
 import gestormaterias.dominio.selo.PosicaoDoSelo;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -660,11 +661,16 @@ public final class ConsoleDeTestes {
         if (r.isEmpty()) {
             throw new Desistencia();
         }
+        Path p;
         try {
-            return Path.of(r);
+            p = Path.of(r);
         } catch (InvalidPathException e) {
             throw new ErroDeDominio("caminho inválido: " + r);
         }
+        if (!Files.isRegularFile(p)) {
+            throw new ErroDeDominio("arquivo não encontrado: " + r);
+        }
+        return p;
     }
 
     private void listarMaterias() {
