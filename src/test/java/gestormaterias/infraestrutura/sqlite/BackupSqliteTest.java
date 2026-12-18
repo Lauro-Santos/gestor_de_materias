@@ -368,4 +368,58 @@ class BackupSqliteTest {
         assertEquals(PoliticaDeBackup.PADRAO, backup.politica(adm));
         assertTrue(backup.executarSeDevido().feito().isPresent(), "nunca deixa de fazer backup");
     }
+
+    @Test
+    void verificacaoPeriodicaReleOsBackupsAntigos() throws IOException {
+        configurar();
+        ManifestoDeBackup completo = backup.executarSeDevido().feito().orElseThrow().manifesto();
+        avancarDias(1);
+        Path incremental = backup.executarSeDevido().feito().orElseThrow().arquivo();
+        assertTrue(backup.verificarSeDevido().isEmpty(), "recém-gravados já foram conferidos na gravação");
+
+        avancarDias(29);
+        ServicoDeBackup.VerificacaoPeriodica v = backup.verificarSeDevido().orElseThrow();
+        assertEquals(1, v.verificados(), "só o completo tem 30 dias sem conferência");
+        assertTrue(v.comProblema().isEmpty());
+        assertEquals(0, v.pendentes());
+        avancarDias(1);
+        assertEquals(1, backup.verificarSeDevido().orElseThrow().verificados(), "agora o incremental");
+        assertTrue(backup.verificarSeDevido().isEmpty(), "nada mais a verificar");
+
+        // O completo de base some da pasta: o incremental deixa de ser restaurável.
+        Files.delete(naPasta().stream().filter(b -> b.manifesto().id().equals(completo.id())).findFirst()
+                .orElseThrow().arquivo());
+        avancarDias(30);
+        v = backup.verificarSeDevido().orElseThrow();
+        assertEquals(1, v.comProblema().size());
+        assertEquals(incremental, v.comProblema().getFirst().arquivo());
+        assertTrue(v.comProblema().getFirst().problema().contains("não foi encontrado"));
+        assertTrue(backup.situacao(adm).alertas().stream().anyMatch(a -> a.startsWith("o backup " + incremental.getFileName()
+                + " falhou na verificação de")), backup.situacao(adm).alertas().toString());
+        assertTrue(amb.s.auditoria().listar(adm, FiltroDeAuditoria.recentes(50)).stream()
+                .anyMatch(e -> e.acao() == AcaoAuditada.BACKUP_COM_PROBLEMA));
+    }
+
+    @Test
+    void verificacaoManualFicaNoHistoricoEDesfazOAviso() {
+        configurar();
+        ManifestoDeBackup c = backup.executarAgora(adm, TipoDeBackup.COMPLETO).manifesto();
+        // Simula uma verificação anterior com falha (pendrive com mau contato, por exemplo).
+        amb.uow.executar(r -> {
+            r.backups().registrarVerificacao(new gestormaterias.dominio.backup.VerificacaoDeBackup(c.id(), "x.gmbk",
+                    agora.get(), false, "leitura interrompida", null), null);
+            return null;
+        });
+        assertTrue(backup.situacao(adm).alertas().stream().anyMatch(a -> a.contains("leitura interrompida")));
+        avancarDias(1);
+        assertEquals(TipoDeBackup.COMPLETO, backup.executarAgora(adm, TipoDeBackup.INCREMENTAL).manifesto().tipo(),
+                "não se faz incremental sobre um completo que falhou na verificação");
+
+        assertTrue(backup.verificar(adm).stream().allMatch(ServicoDeBackup.Verificacao::integro));
+        assertTrue(backup.situacao(adm).alertas().stream().noneMatch(a -> a.contains("falhou na verificação")),
+                "a nova verificação, íntegra, substitui a anterior");
+        var ultimas = amb.uow.ler(r -> r.backups().ultimasVerificacoes());
+        assertEquals("admin", ultimas.get(c.id()).solicitadoPor());
+        assertTrue(ultimas.get(c.id()).integro());
+    }
 }

@@ -22,6 +22,7 @@ import gestormaterias.dominio.backup.ManifestoDeBackup.DocumentoNoBackup;
 import gestormaterias.dominio.backup.PoliticaDeBackup;
 import gestormaterias.dominio.backup.RegistroDeBackup;
 import gestormaterias.dominio.backup.TipoDeBackup;
+import gestormaterias.dominio.backup.VerificacaoDeBackup;
 import gestormaterias.dominio.identidade.AcessoNegado;
 import gestormaterias.dominio.identidade.Usuario;
 import java.nio.file.InvalidPathException;
@@ -69,6 +70,13 @@ public final class ServicoDeBackup {
     public static final String CHAVE_POLITICA = "politica_backup";
     /** Dias sem backup concluído a partir dos quais a situação mostra alerta. */
     static final int DIAS_PARA_ALERTA = 2;
+    /** Dias depois dos quais um backup da pasta é relido por inteiro (REFERÊNCIA). */
+    public static final int DIAS_ENTRE_VERIFICACOES = 30;
+    /**
+     * Volume máximo relido por execução da verificação periódica, para não atrasar a abertura
+     * (REFERÊNCIA); o que passar fica para a próxima. Um backup é sempre verificado, mesmo maior.
+     */
+    public static final long LIMITE_DA_VERIFICACAO = 2L * 1024 * 1024 * 1024;
     /** Tamanho mínimo da senha do backup, em caracteres. */
     public static final int MINIMO_DA_SENHA = 12;
     private static final DateTimeFormatter NOME =
@@ -134,6 +142,17 @@ public final class ServicoDeBackup {
     public record Verificacao(Path arquivo, Optional<ManifestoDeBackup> manifesto, String problema) {
         public boolean integro() {
             return problema == null;
+        }
+    }
+
+    /**
+     * Resultado da verificação periódica.
+     *
+     * @param pendentes backups devidos que ficaram para a próxima execução, pelo limite de volume
+     */
+    public record VerificacaoPeriodica(int verificados, List<Verificacao> comProblema, int pendentes) {
+        public VerificacaoPeriodica {
+            comProblema = List.copyOf(comProblema);
         }
     }
 
@@ -368,8 +387,13 @@ public final class ServicoDeBackup {
             boolean baseDaMesmaSenha = base.flatMap(m -> existentes.backups().stream()
                     .filter(b -> b.manifesto().id().equals(m.id())).findFirst())
                     .map(b -> b.chave().equals(chaveAtual)).orElse(false);
-            if (!baseDaMesmaSenha) {
-                tipo = TipoDeBackup.COMPLETO; // sem completo, ou o último é de outra senha ou sem criptografia
+            boolean baseComProblema = base.map(m -> {
+                VerificacaoDeBackup v = uow.ler(r -> r.backups().ultimasVerificacoes()).get(m.id());
+                return v != null && !v.integro();
+            }).orElse(false);
+            if (!baseDaMesmaSenha || baseComProblema) {
+                // sem completo, o último é de outra senha ou sem criptografia, ou falhou na verificação
+                tipo = TipoDeBackup.COMPLETO;
             }
             BackupEncontrado gravado = gravar(pasta, tipo, tipo == TipoDeBackup.INCREMENTAL ? base.get() : null, inicio);
             ManifestoDeBackup m = gravado.manifesto();
@@ -464,11 +488,12 @@ public final class ServicoDeBackup {
 
     public Situacao situacao(Sessao sessao) {
         record Lido(Optional<Path> pasta, PoliticaDeBackup politica, List<RegistroDeBackup> recentes,
-                Optional<RegistroDeBackup> ultimo) {
+                Optional<RegistroDeBackup> ultimo, Map<String, VerificacaoDeBackup> verificacoes) {
         }
         Lido lido = uow.ler(r -> {
             exigirGestor(r, sessao);
-            return new Lido(pasta(r), politica(r), r.backups().recentes(1), r.backups().ultimoConcluido());
+            return new Lido(pasta(r), politica(r), r.backups().recentes(1), r.backups().ultimoConcluido(),
+                    r.backups().ultimasVerificacoes());
         });
         List<String> alertas = new ArrayList<>();
         boolean mesma = false;
@@ -492,6 +517,13 @@ public final class ServicoDeBackup {
                 naPasta = l.manifestos().stream().map(ManifestoDeBackup::criadoEm).max(Instant::compareTo);
                 if (!l.ilegiveis().isEmpty()) {
                     alertas.add(l.ilegiveis().size() + " arquivo(s) ilegível(is) na pasta de backup (use a verificação)");
+                }
+                for (BackupEncontrado b : l.backups()) {
+                    VerificacaoDeBackup v = lido.verificacoes().get(b.manifesto().id());
+                    if (v != null && !v.integro()) {
+                        alertas.add("o backup " + b.arquivo().getFileName() + " falhou na verificação de "
+                                + EXIBICAO.format(calendario.local(v.verificadoEm())) + ": " + v.problema());
+                    }
                 }
                 if (!l.trancados().isEmpty()) {
                     alertas.add(l.trancados().size() + " backup(s) da pasta protegido(s) por outra senha: "
@@ -534,26 +566,99 @@ public final class ServicoDeBackup {
         return copias.listar(pasta);
     }
 
-    /** Confere todos os backups da pasta configurada, lendo cada arquivo por inteiro. */
+    /**
+     * Confere todos os backups da pasta configurada, lendo cada arquivo por inteiro. O resultado
+     * de cada um fica no histórico de verificações.
+     */
     public List<Verificacao> verificar(Sessao sessao) {
         Listagem l = listar(sessao, null);
+        Usuario ator = uow.ler(r -> exigirGestor(r, sessao));
         List<Verificacao> v = new ArrayList<>();
         for (BackupEncontrado b : l.backups()) {
-            String problema = null;
-            try {
-                copias.verificar(b);
-                if (b.manifesto().baseId() != null) {
-                    PoliticaDeBackup.cadeia(b.manifesto(), l.manifestos());
-                }
-            } catch (ErroDeDominio e) {
-                problema = e.getMessage();
-            }
-            v.add(new Verificacao(b.arquivo(), Optional.of(b.manifesto()), problema));
+            v.add(verificarUm(b, l, ator));
         }
         l.ilegiveis().forEach(i -> v.add(new Verificacao(i.arquivo(), Optional.empty(), i.problema())));
         l.trancados().forEach(t -> v.add(new Verificacao(t.arquivo(), Optional.empty(),
                 "protegido por outra senha: informe-a para verificar")));
         return v;
+    }
+
+    /**
+     * Verificação periódica, sem pedir usuário (ação do sistema): relê por inteiro os backups da
+     * pasta que não são conferidos há {@value #DIAS_ENTRE_VERIFICACOES} dias (a gravação conta como
+     * conferência), do mais antigo ao mais novo, até {@link #LIMITE_DA_VERIFICACAO} bytes por
+     * execução. Como o backup automático, é chamada ao abrir e de tempos em tempos; nunca lança
+     * exceção.
+     *
+     * @return vazio se não havia nada a verificar ou a pasta não está acessível
+     */
+    public Optional<VerificacaoPeriodica> verificarSeDevido() {
+        try {
+            Optional<Path> pasta = uow.ler(ServicoDeBackup::pasta);
+            if (pasta.isEmpty()) {
+                return Optional.empty();
+            }
+            Listagem l = copias.listar(pasta.get());
+            Map<String, VerificacaoDeBackup> ultimas = uow.ler(r -> r.backups().ultimasVerificacoes());
+            Instant limite = relogio.agora().minus(java.time.Duration.ofDays(DIAS_ENTRE_VERIFICACOES));
+            List<BackupEncontrado> devidos = l.backups().stream()
+                    .filter(b -> !conferidoEm(b, ultimas).isAfter(limite))
+                    .sorted(java.util.Comparator.comparing((BackupEncontrado b) -> conferidoEm(b, ultimas)))
+                    .toList();
+            if (devidos.isEmpty()) {
+                return Optional.empty();
+            }
+            long lido = 0;
+            int feitos = 0;
+            List<Verificacao> problemas = new ArrayList<>();
+            for (BackupEncontrado b : devidos) {
+                if (feitos > 0 && lido + b.tamanhoDoArquivo() > LIMITE_DA_VERIFICACAO) {
+                    break;
+                }
+                Verificacao v = verificarUm(b, l, null);
+                if (!v.integro()) {
+                    problemas.add(v);
+                }
+                lido += b.tamanhoDoArquivo();
+                feitos++;
+            }
+            return Optional.of(new VerificacaoPeriodica(feitos, problemas, devidos.size() - feitos));
+        } catch (RuntimeException e) {
+            return Optional.empty(); // pasta inacessível: a situação já avisa
+        }
+    }
+
+    /** Última conferência: a verificação mais recente ou, sem nenhuma, a gravação (que confere o arquivo). */
+    private static Instant conferidoEm(BackupEncontrado b, Map<String, VerificacaoDeBackup> ultimas) {
+        VerificacaoDeBackup v = ultimas.get(b.manifesto().id());
+        Instant criado = b.manifesto().criadoEm();
+        return v != null && v.verificadoEm().isAfter(criado) ? v.verificadoEm() : criado;
+    }
+
+    private Verificacao verificarUm(BackupEncontrado b, Listagem l, Usuario ator) {
+        String problema = null;
+        try {
+            copias.verificar(b);
+            if (b.manifesto().baseId() != null) {
+                PoliticaDeBackup.cadeia(b.manifesto(), l.manifestos());
+            }
+        } catch (ErroDeDominio e) {
+            problema = e.getMessage();
+        }
+        String p = problema;
+        uow.executar(r -> {
+            r.backups().registrarVerificacao(new VerificacaoDeBackup(b.manifesto().id(),
+                    b.arquivo().getFileName().toString(), relogio.agora(), p == null, p,
+                    ator == null ? null : ator.login()), ator == null ? null : ator.id());
+            if (p != null) {
+                auditor.registrar(r, ator, AcaoAuditada.BACKUP_COM_PROBLEMA, ObjetoAuditado.BACKUP, b.manifesto().id(),
+                        null, Auditor.campos("arquivo", b.arquivo().toString(), "problema", p,
+                                "modo", ator == null ? "verificação periódica" : "verificação manual"),
+                        null);
+            }
+            return null;
+        });
+        return new Verificacao(b.arquivo(), Optional.of(b.manifesto()), problema);
     }
 
     // ------------------------------------------------------------------ restauração

@@ -155,6 +155,13 @@ public final class ConsoleDeTestes {
                 + " feito: " + r.arquivo().getFileName() + " (" + ServicoDeBackup.tamanho(r.tamanho()) + ")"
                 + (r.removidos().isEmpty() ? "" : "; " + r.removidos().size() + " antigo(s) apagado(s)") + "."));
         automatico.falha().ifPresent(f -> terminal.linha("BACKUP AUTOMÁTICO NÃO FEITO: " + f));
+        sistema.servicos().backup().verificarSeDevido().ifPresent(v -> {
+            terminal.linha("Verificação periódica dos backups: " + v.verificados() + " relido(s) por inteiro"
+                    + (v.comProblema().isEmpty() ? ", todos íntegros" : "")
+                    + (v.pendentes() > 0 ? "; " + v.pendentes() + " ficam para a próxima abertura" : "") + ".");
+            v.comProblema().forEach(p -> terminal.linha("BACKUP COM PROBLEMA: " + p.arquivo().getFileName()
+                    + " - " + p.problema()));
+        });
         ConsoleDeTestes console = new ConsoleDeTestes(sistema.servicos(), terminal, pasta);
         console.iniciar();
         if (console.reiniciar) {
@@ -1101,7 +1108,8 @@ public final class ConsoleDeTestes {
             t.linha(" S  " + (st.senhaDefinidaEm().isPresent() ? "Trocar" : "Definir") + " a senha do backup (criptografia)");
             t.linha(" F  Fazer backup agora");
             t.linha(" L  Listar os backups da pasta");
-            t.linha(" V  Verificar os backups (lê cada arquivo por inteiro)");
+            t.linha(" V  Verificar todos os backups agora (lê cada arquivo por inteiro; também é feito sozinho a cada "
+                    + ServicoDeBackup.DIAS_ENTRE_VERIFICACOES + " dias)");
             t.linha(" H  Histórico de execuções");
             t.linha(" R  Restaurar um backup");
             t.linha(" D  Abrir backups protegidos por outra senha (de outro computador ou de antes de uma troca)");
