@@ -70,11 +70,11 @@ public final class ServicoDeBackup {
     public static final String CHAVE_POLITICA = "politica_backup";
     /** Dias sem backup concluído a partir dos quais a situação mostra alerta. */
     static final int DIAS_PARA_ALERTA = 2;
-    /** Dias depois dos quais um backup da pasta é relido por inteiro (REFERÊNCIA). */
+    /** Dias depois dos quais um backup da pasta é relido por inteiro (APROVADO, 2026-12-18). */
     public static final int DIAS_ENTRE_VERIFICACOES = 30;
     /**
      * Volume máximo relido por execução da verificação periódica, para não atrasar a abertura
-     * (REFERÊNCIA); o que passar fica para a próxima. Um backup é sempre verificado, mesmo maior.
+     * (APROVADO, 2026-12-18); o que passar fica para a próxima. Um backup é sempre verificado, mesmo maior.
      */
     public static final long LIMITE_DA_VERIFICACAO = 2L * 1024 * 1024 * 1024;
     /** Tamanho mínimo da senha do backup, em caracteres. */
