@@ -127,4 +127,36 @@ class PoliticaDeBackupTest {
         assertThrows(BackupInvalido.class, () -> ManifestoDeBackup.ler(
                 inc.texto().replace(" " + completo.id(), " " + outro)), "PDF num terceiro backup");
     }
+
+    @Test
+    void regraConfiguravelDentroDosLimites() {
+        assertThrows(gestormaterias.dominio.ErroDeDominio.class, () -> new PoliticaDeBackup(0, 30, 12));
+        assertThrows(gestormaterias.dominio.ErroDeDominio.class, () -> new PoliticaDeBackup(32, 30, 12));
+        assertThrows(gestormaterias.dominio.ErroDeDominio.class, () -> new PoliticaDeBackup(7, 6, 12),
+                "menos de uma semana de guarda");
+        assertThrows(gestormaterias.dominio.ErroDeDominio.class, () -> new PoliticaDeBackup(7, 3651, 12));
+        assertThrows(gestormaterias.dominio.ErroDeDominio.class, () -> new PoliticaDeBackup(7, 30, -1));
+        assertThrows(gestormaterias.dominio.ErroDeDominio.class, () -> new PoliticaDeBackup(7, 30, 121));
+        PoliticaDeBackup q = new PoliticaDeBackup(1, 7, 0);
+        assertEquals(q, PoliticaDeBackup.deConfiguracao(q.paraConfiguracao()));
+        assertEquals("7 30 12", PoliticaDeBackup.PADRAO.paraConfiguracao());
+        assertThrows(IllegalArgumentException.class, () -> PoliticaDeBackup.deConfiguracao("7 30"));
+        assertEquals("completo a cada 7 dias, incremental nos demais; guarda todos os backups de 30 dias "
+                + "e o último completo de cada mês por 12 meses", PoliticaDeBackup.PADRAO.descricao());
+        assertEquals("completo todos os dias; guarda todos os backups de 7 dias sem guarda mensal", q.descricao());
+    }
+
+    @Test
+    void completoDiarioESemGuardaMensal() {
+        PoliticaDeBackup q = new PoliticaDeBackup(1, 7, 0);
+        LocalDate seg = LocalDate.of(2026, 12, 14);
+        ManifestoDeBackup c = backup(seg, TipoDeBackup.COMPLETO, null);
+        assertEquals(Optional.of(TipoDeBackup.COMPLETO), q.devido(List.of(c), seg.plusDays(1), FUSO));
+        List<ManifestoDeBackup> todos = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            todos.add(backup(seg.minusDays(i), TipoDeBackup.COMPLETO, null));
+        }
+        Set<String> fora = q.descartaveis(todos, seg, FUSO);
+        assertEquals(60 - 8, fora.size(), "só os de hoje e dos 7 dias anteriores ficam, sem os mensais");
+    }
 }

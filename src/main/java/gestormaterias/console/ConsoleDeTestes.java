@@ -6,6 +6,7 @@ import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
 import gestormaterias.aplicacao.backup.ServicoDeBackup;
 import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
 import gestormaterias.dominio.backup.ManifestoDeBackup;
+import gestormaterias.dominio.backup.PoliticaDeBackup;
 import gestormaterias.dominio.backup.RegistroDeBackup;
 import gestormaterias.dominio.backup.TipoDeBackup;
 import gestormaterias.aplicacao.identidade.NovaConta;
@@ -1094,8 +1095,9 @@ public final class ConsoleDeTestes {
             if (agendada) {
                 t.linha("  ! há uma restauração agendada para a próxima abertura");
             }
-            t.linha("Regra: completo a cada 7 dias, incremental diário; guarda 30 dias e o último completo de cada mês por 12 meses.");
+            t.linha("Regra: " + st.politica().descricao() + ".");
             t.linha(" P  Escolher a pasta de backup (de preferência num pendrive, HD externo ou outro computador)");
+            t.linha(" G  Mudar a regra (intervalo entre completos e quanto tempo guardar)");
             t.linha(" S  " + (st.senhaDefinidaEm().isPresent() ? "Trocar" : "Definir") + " a senha do backup (criptografia)");
             t.linha(" F  Fazer backup agora");
             t.linha(" L  Listar os backups da pasta");
@@ -1122,6 +1124,7 @@ public final class ConsoleDeTestes {
                     }
                 });
                 case "s" -> tentar(this::definirSenhaDoBackup);
+                case "g" -> tentar(() -> mudarRegraDeBackup(st.politica()));
                 case "d" -> tentar(() -> {
                     String resposta = ler("Pasta dos backups [Enter = a pasta configurada]: ");
                     Path pasta = resposta.isBlank() ? null : caminhoDePasta(resposta);
@@ -1165,6 +1168,44 @@ public final class ConsoleDeTestes {
             if (reiniciar) {
                 return;
             }
+        }
+    }
+
+    private void mudarRegraDeBackup(PoliticaDeBackup atual) {
+        t.linha();
+        t.linha("Regra atual: " + atual.descricao() + ".");
+        t.linha("Padrão aprovado: " + PoliticaDeBackup.PADRAO.descricao() + ".");
+        int completos = lerInteiro("Dias entre backups completos (1 = completo todo dia) [" + atual.diasEntreCompletos() + "]: ",
+                atual.diasEntreCompletos());
+        int dias = lerInteiro("Guardar todos os backups dos últimos quantos dias [" + atual.diasDeRetencao() + "]: ",
+                atual.diasDeRetencao());
+        int meses = lerInteiro("Guardar o último completo de cada mês por quantos meses (0 = não guardar) ["
+                + atual.mesesDeRetencao() + "]: ", atual.mesesDeRetencao());
+        PoliticaDeBackup nova = new PoliticaDeBackup(completos, dias, meses);
+        t.linha("Nova regra: " + nova.descricao() + ".");
+        List<Path> apagaria = s.backup().previaDaRetencao(sessao, nova);
+        if (apagaria.isEmpty()) {
+            t.linha("Com ela, nenhum backup que já está na pasta seria apagado agora.");
+        } else {
+            t.linha("ATENÇÃO: com ela, " + apagaria.size() + " backup(s) da pasta serão apagados depois do próximo backup:");
+            apagaria.forEach(p -> t.linha("   " + p.getFileName()));
+        }
+        if (!confirmar()) {
+            throw new Desistencia();
+        }
+        s.backup().configurarPolitica(sessao, nova);
+        t.linha("Regra de backup alterada. Vale a partir do próximo backup.");
+    }
+
+    private int lerInteiro(String pergunta, int padrao) {
+        String r = ler(pergunta).trim();
+        if (r.isEmpty()) {
+            return padrao;
+        }
+        try {
+            return Integer.parseInt(r);
+        } catch (NumberFormatException e) {
+            throw new ErroDeDominio("informe um número inteiro: " + r);
         }
     }
 

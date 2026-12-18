@@ -38,7 +38,8 @@ public enum AcaoAuditada {
     RESTAURACAO_AGENDADA("restauração de backup agendada"),
     RESTAURACAO_CANCELADA("restauração de backup cancelada"),
     BACKUP_RESTAURADO("backup restaurado"),
-    SENHA_DO_BACKUP_DEFINIDA("senha do backup definida");
+    SENHA_DO_BACKUP_DEFINIDA("senha do backup definida"),
+    POLITICA_DE_BACKUP_CONFIGURADA("regra de backup configurada");
 
     private final String descricao;
 

@@ -327,4 +327,45 @@ class BackupSqliteTest {
         assertFalse(backup.restauracaoAgendada());
         assertThrows(ErroDeDominio.class, () -> backup.cancelarRestauracao(adm));
     }
+
+    @Test
+    void regraDeBackupConfiguravel() {
+        configurar();
+        assertEquals(PoliticaDeBackup.PADRAO, backup.politica(adm));
+        for (int dia = 0; dia < 10; dia++) {
+            assertTrue(backup.executarSeDevido().feito().isPresent());
+            avancarDias(1);
+        }
+        assertEquals(10, naPasta().size());
+        PoliticaDeBackup nova = new PoliticaDeBackup(1, 7, 0);
+        List<Path> previa = backup.previaDaRetencao(adm, nova);
+        assertEquals(2, previa.size(), "os dois mais antigos saem com 7 dias de guarda");
+        assertEquals(10, naPasta().size(), "a prévia não apaga nada");
+
+        Sessao op = amb.operador("operador1", Permissao.values());
+        assertThrows(AcessoNegado.class, () -> backup.configurarPolitica(op, nova));
+        backup.configurarPolitica(adm, nova);
+        assertThrows(ErroDeDominio.class, () -> backup.configurarPolitica(adm, nova), "já é a regra");
+        assertEquals(nova, backup.politica(adm));
+        assertEquals(nova, backup.situacao(adm).politica());
+        assertTrue(amb.s.auditoria().listar(adm, FiltroDeAuditoria.recentes(50)).stream()
+                .anyMatch(e -> e.acao() == AcaoAuditada.POLITICA_DE_BACKUP_CONFIGURADA));
+
+        ServicoDeBackup.Resultado r = backup.executarSeDevido().feito().orElseThrow();
+        assertEquals(TipoDeBackup.COMPLETO, r.manifesto().tipo(), "completo todo dia");
+        assertTrue(r.removidos().containsAll(previa), "a limpeza vem depois do backup bem-sucedido");
+        avancarDias(1);
+        assertEquals(TipoDeBackup.COMPLETO, backup.executarSeDevido().feito().orElseThrow().manifesto().tipo());
+    }
+
+    @Test
+    void regraGravadaIlegivelVoltaAoPadrao() {
+        configurar();
+        amb.uow.executar(r -> {
+            r.configuracoes().gravar(ServicoDeBackup.CHAVE_POLITICA, "lixo", agora.get());
+            return null;
+        });
+        assertEquals(PoliticaDeBackup.PADRAO, backup.politica(adm));
+        assertTrue(backup.executarSeDevido().feito().isPresent(), "nunca deixa de fazer backup");
+    }
 }

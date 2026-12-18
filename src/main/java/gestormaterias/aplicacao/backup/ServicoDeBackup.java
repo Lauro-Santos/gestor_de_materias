@@ -65,6 +65,8 @@ import java.util.stream.Stream;
 public final class ServicoDeBackup {
     /** Chave da configuração com o caminho completo da pasta de backup. */
     public static final String CHAVE_PASTA = "pasta_backup";
+    /** Chave da configuração com a regra de backup ({@link PoliticaDeBackup#paraConfiguracao()}). */
+    public static final String CHAVE_POLITICA = "politica_backup";
     /** Dias sem backup concluído a partir dos quais a situação mostra alerta. */
     static final int DIAS_PARA_ALERTA = 2;
     /** Tamanho mínimo da senha do backup, em caracteres. */
@@ -82,7 +84,8 @@ public final class ServicoDeBackup {
     private final Auditor auditor;
     private final ArmazemDeDocumentos armazem;
     private final CopiasDeSeguranca copias;
-    private final PoliticaDeBackup politica;
+    /** Regra usada enquanto nenhuma outra for configurada. */
+    private final PoliticaDeBackup padrao;
 
     public ServicoDeBackup(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             ControleDeAcesso acesso, ArmazemDeDocumentos armazem, CopiasDeSeguranca copias, PoliticaDeBackup politica) {
@@ -93,7 +96,7 @@ public final class ServicoDeBackup {
         this.auditor = acesso.auditor();
         this.armazem = Objects.requireNonNull(armazem);
         this.copias = Objects.requireNonNull(copias);
-        this.politica = Objects.requireNonNull(politica);
+        this.padrao = Objects.requireNonNull(politica);
     }
 
     /** Backup gravado e conferido. */
@@ -118,7 +121,8 @@ public final class ServicoDeBackup {
      * @param ultimoNaPasta data do backup mais recente encontrado na pasta (vale mesmo depois de
      *     uma restauração, quando o histórico do banco restaurado é anterior ao próprio backup)
      */
-    public record Situacao(Optional<Path> pasta, boolean mesmaUnidade, Optional<Instant> senhaDefinidaEm,
+    public record Situacao(Optional<Path> pasta, PoliticaDeBackup politica, boolean mesmaUnidade,
+            Optional<Instant> senhaDefinidaEm,
             Optional<RegistroDeBackup> ultimoConcluido, Optional<Instant> ultimoNaPasta, Optional<TipoDeBackup> devido,
             List<String> alertas) {
         public Situacao {
@@ -255,6 +259,58 @@ public final class ServicoDeBackup {
         return abertos;
     }
 
+    /** Regra de backup em uso. */
+    public PoliticaDeBackup politica(Sessao sessao) {
+        return uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return politica(r);
+        });
+    }
+
+    /**
+     * Backups da pasta configurada que a nova regra apagaria se a limpeza fosse feita agora (ela
+     * só é feita depois do próximo backup bem-sucedido). Para mostrar antes de confirmar a troca.
+     */
+    public List<Path> previaDaRetencao(Sessao sessao, PoliticaDeBackup nova) {
+        Objects.requireNonNull(nova, "nova");
+        Optional<Path> pasta = uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return pasta(r);
+        });
+        if (pasta.isEmpty()) {
+            return List.of();
+        }
+        Listagem l = copias.listar(pasta.get());
+        Set<String> descartar = nova.descartaveis(l.manifestos(), hoje(), calendario.fuso());
+        return l.backups().stream().filter(b -> descartar.contains(b.manifesto().id()))
+                .map(BackupEncontrado::arquivo).toList();
+    }
+
+    /**
+     * Troca a regra de backup: intervalo entre completos e retenção. Vale a partir do próximo
+     * backup; os antigos que ela não guardar são apagados depois do próximo backup bem-sucedido.
+     */
+    public void configurarPolitica(Sessao sessao, PoliticaDeBackup nova) {
+        Objects.requireNonNull(nova, "nova");
+        uow.executar(r -> {
+            Usuario ator = exigirGestor(r, sessao);
+            PoliticaDeBackup atual = politica(r);
+            if (atual.equals(nova)) {
+                throw new ErroDeDominio("esta já é a regra de backup em uso");
+            }
+            r.configuracoes().gravar(CHAVE_POLITICA, nova.paraConfiguracao(), relogio.agora());
+            auditor.registrar(r, ator, AcaoAuditada.POLITICA_DE_BACKUP_CONFIGURADA, ObjetoAuditado.SISTEMA,
+                    CHAVE_POLITICA, campos(atual), campos(nova), null);
+            return null;
+        });
+    }
+
+    private static Map<String, String> campos(PoliticaDeBackup p) {
+        return Auditor.campos("dias entre completos", String.valueOf(p.diasEntreCompletos()),
+                "dias de guarda", String.valueOf(p.diasDeRetencao()),
+                "meses de guarda", String.valueOf(p.mesesDeRetencao()));
+    }
+
     // ------------------------------------------------------------------ execução
 
     /**
@@ -291,6 +347,7 @@ public final class ServicoDeBackup {
     private synchronized Optional<Resultado> executar(Usuario ator, TipoDeBackup pedido) {
         Path pasta = uow.ler(ServicoDeBackup::pasta).orElseThrow(
                 () -> new ErroDeDominio("escolha antes a pasta de backup"));
+        PoliticaDeBackup politica = uow.ler(this::politica);
         if (copias.senhaDoBackup().isEmpty()) {
             throw new ErroDeDominio("defina antes a senha do backup: nenhum backup é gravado sem criptografia");
         }
@@ -334,7 +391,7 @@ public final class ServicoDeBackup {
             List<String> avisos = new ArrayList<>();
             List<Path> removidos = new ArrayList<>();
             try {
-                removidos.addAll(aplicarRetencao(pasta));
+                removidos.addAll(aplicarRetencao(pasta, politica));
             } catch (RuntimeException e) {
                 avisos.add("backup concluído, mas a limpeza dos antigos falhou: " + mensagem(e));
             }
@@ -368,7 +425,7 @@ public final class ServicoDeBackup {
         }
     }
 
-    private List<Path> aplicarRetencao(Path pasta) {
+    private List<Path> aplicarRetencao(Path pasta, PoliticaDeBackup politica) {
         Listagem l = copias.listar(pasta);
         Set<String> descartar = politica.descartaveis(l.manifestos(), hoje(), calendario.fuso());
         List<Path> removidos = new ArrayList<>();
@@ -406,11 +463,12 @@ public final class ServicoDeBackup {
     // ------------------------------------------------------------------ consulta e verificação
 
     public Situacao situacao(Sessao sessao) {
-        record Lido(Optional<Path> pasta, List<RegistroDeBackup> recentes, Optional<RegistroDeBackup> ultimo) {
+        record Lido(Optional<Path> pasta, PoliticaDeBackup politica, List<RegistroDeBackup> recentes,
+                Optional<RegistroDeBackup> ultimo) {
         }
         Lido lido = uow.ler(r -> {
             exigirGestor(r, sessao);
-            return new Lido(pasta(r), r.backups().recentes(1), r.backups().ultimoConcluido());
+            return new Lido(pasta(r), politica(r), r.backups().recentes(1), r.backups().ultimoConcluido());
         });
         List<String> alertas = new ArrayList<>();
         boolean mesma = false;
@@ -430,7 +488,7 @@ public final class ServicoDeBackup {
             }
             try {
                 Listagem l = copias.listar(pasta);
-                devido = politica.devido(l.manifestos(), hoje(), calendario.fuso());
+                devido = lido.politica().devido(l.manifestos(), hoje(), calendario.fuso());
                 naPasta = l.manifestos().stream().map(ManifestoDeBackup::criadoEm).max(Instant::compareTo);
                 if (!l.ilegiveis().isEmpty()) {
                     alertas.add(l.ilegiveis().size() + " arquivo(s) ilegível(is) na pasta de backup (use a verificação)");
@@ -457,7 +515,7 @@ public final class ServicoDeBackup {
                 }
             }
         }
-        return new Situacao(lido.pasta(), mesma, senha, lido.ultimo(), naPasta, devido, alertas);
+        return new Situacao(lido.pasta(), lido.politica(), mesma, senha, lido.ultimo(), naPasta, devido, alertas);
     }
 
     public List<RegistroDeBackup> historico(Sessao sessao, int limite) {
@@ -657,6 +715,17 @@ public final class ServicoDeBackup {
             throw new AcessoNegado("somente administrador ou suporte pode cuidar do backup");
         }
         return u;
+    }
+
+    /** Regra configurada; a padrão se não houver ou se a gravada estiver ilegível (nunca deixa de fazer backup). */
+    private PoliticaDeBackup politica(Repositorios r) {
+        return r.configuracoes().ler(CHAVE_POLITICA).flatMap(t -> {
+            try {
+                return Optional.of(PoliticaDeBackup.deConfiguracao(t));
+            } catch (RuntimeException e) {
+                return Optional.empty();
+            }
+        }).orElse(padrao);
     }
 
     private static Optional<Path> pasta(Repositorios r) {

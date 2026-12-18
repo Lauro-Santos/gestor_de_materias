@@ -1,5 +1,6 @@
 package gestormaterias.dominio.backup;
 
+import gestormaterias.dominio.ErroDeDominio;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -14,24 +15,63 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Quando fazer backup e quais guardar (§10, APROVADO): completo semanal, incremental diário,
- * retenção diária de 30 dias e mensal de 12 meses.
+ * Quando fazer backup e quais guardar (§10, APROVADO): por padrão, completo semanal, incremental
+ * diário, retenção diária de 30 dias e mensal de 12 meses. Os três números são configuráveis
+ * (RF "frequência/retenção"), dentro dos limites abaixo (REFERÊNCIA).
  *
  * <p>Os dias são contados no fuso institucional. Um backup "diário" é o primeiro do dia; outros
  * feitos à mão no mesmo dia também ficam, e saem pela mesma regra de retenção.
  *
  * @param diasEntreCompletos intervalo, em dias, entre dois completos
  * @param diasDeRetencao todos os backups dos últimos N dias são guardados
- * @param mesesDeRetencao além disso, o último completo de cada um dos últimos N meses
+ * @param mesesDeRetencao além disso, o último completo de cada um dos últimos N meses (zero: nenhum)
  */
 public record PoliticaDeBackup(int diasEntreCompletos, int diasDeRetencao, int mesesDeRetencao) {
 
     public static final PoliticaDeBackup PADRAO = new PoliticaDeBackup(7, 30, 12);
 
+    /** Limites (REFERÊNCIA): no máximo um mês entre completos. */
+    public static final int MAXIMO_ENTRE_COMPLETOS = 31;
+    /** Limites (REFERÊNCIA): ao menos uma semana de backups diários, para um engano não apagar quase tudo. */
+    public static final int MINIMO_DE_DIAS = 7;
+    public static final int MAXIMO_DE_DIAS = 3650;
+    public static final int MAXIMO_DE_MESES = 120;
+
     public PoliticaDeBackup {
-        if (diasEntreCompletos < 1 || diasDeRetencao < 1 || mesesDeRetencao < 1) {
-            throw new IllegalArgumentException("parâmetros de backup inválidos");
+        if (diasEntreCompletos < 1 || diasEntreCompletos > MAXIMO_ENTRE_COMPLETOS) {
+            throw new ErroDeDominio("o intervalo entre backups completos deve ficar entre 1 e "
+                    + MAXIMO_ENTRE_COMPLETOS + " dias");
         }
+        if (diasDeRetencao < MINIMO_DE_DIAS || diasDeRetencao > MAXIMO_DE_DIAS) {
+            throw new ErroDeDominio("a guarda de todos os backups deve ficar entre " + MINIMO_DE_DIAS + " e "
+                    + MAXIMO_DE_DIAS + " dias");
+        }
+        if (mesesDeRetencao < 0 || mesesDeRetencao > MAXIMO_DE_MESES) {
+            throw new ErroDeDominio("a guarda mensal deve ficar entre 0 e " + MAXIMO_DE_MESES + " meses");
+        }
+    }
+
+    /** Forma gravada nas configurações: {@code "7 30 12"}. */
+    public String paraConfiguracao() {
+        return diasEntreCompletos + " " + diasDeRetencao + " " + mesesDeRetencao;
+    }
+
+    /** @throws IllegalArgumentException se o texto não estiver na forma de {@link #paraConfiguracao()} */
+    public static PoliticaDeBackup deConfiguracao(String texto) {
+        String[] p = texto.trim().split(" ");
+        if (p.length != 3) {
+            throw new IllegalArgumentException("regra de backup malformada: " + texto);
+        }
+        return new PoliticaDeBackup(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+    }
+
+    /** A regra em linguagem corrente. */
+    public String descricao() {
+        String freq = diasEntreCompletos == 1 ? "completo todos os dias"
+                : "completo a cada " + diasEntreCompletos + " dias, incremental nos demais";
+        String mensal = mesesDeRetencao == 0 ? "sem guarda mensal"
+                : "e o último completo de cada mês por " + mesesDeRetencao + (mesesDeRetencao == 1 ? " mês" : " meses");
+        return freq + "; guarda todos os backups de " + diasDeRetencao + " dias " + mensal;
     }
 
     /**
@@ -74,7 +114,7 @@ public record PoliticaDeBackup(int diasEntreCompletos, int diasDeRetencao, int m
                 .collect(Collectors.toMap(m -> YearMonth.from(dia(m, fuso)), m -> m,
                         (a, b) -> a.criadoEm().isAfter(b.criadoEm()) ? a : b));
         ultimoDoMes.forEach((mes, m) -> {
-            if (!mes.isBefore(mesAtual.minusMonths(mesesDeRetencao - 1L))) {
+            if (mesesDeRetencao > 0 && !mes.isBefore(mesAtual.minusMonths(mesesDeRetencao - 1L))) {
                 guardar.add(m.id());
             }
         });

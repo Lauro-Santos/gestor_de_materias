@@ -513,6 +513,7 @@ public final class ServicoDeRelatorios {
                 case "dados_institucionais" -> "dados da Câmara";
                 case "pasta_externa" -> "pasta externa";
                 case "pasta_backup" -> "pasta de backup";
+                case "politica_backup" -> "regra de backup";
                 default -> "sistema";
             });
             default -> Optional.empty();
