@@ -387,7 +387,7 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 
 **2026-12-18 — Regra de backup configurável (§10, RF frequência/retenção) — REFERÊNCIA, salvo indicação:**
 - *O que se configura:* os três números da regra APROVADA no §10, que continua sendo o padrão: dias entre backups completos (7), dias em que todos os backups são guardados (30) e meses em que se guarda o último completo de cada mês (12). Nos dias sem completo, o backup é incremental; com intervalo 1, todo backup é completo. Meses zero desliga a guarda mensal.
-- *Limites:* 1 a 31 dias entre completos; 7 a 3.650 dias de guarda, para que um engano de digitação não apague quase todos os backups; 0 a 120 meses.
+- *Limites:* 1 a 31 dias entre completos; 7 a 3.650 dias de guarda, para que um engano de digitação não apague quase todos os backups; 0 a 120 meses. **APROVADO (2026-12-18).**
 - *Segurança:* antes de confirmar, o administrador vê quais backups da pasta a nova regra apagaria. Nada é apagado na troca: a limpeza continua sendo feita só depois do próximo backup bem-sucedido, e nunca apaga o backup mais recente nem o completo de que dependa um incremental guardado. Se a regra gravada estiver ilegível, vale a padrão, para nunca deixar de fazer backup.
 - *Onde fica:* nas configurações do banco (`politica_backup`). Por isso vai junto no backup e volta com a restauração. A troca fica na auditoria, com a regra anterior e a nova, e aparece como "regra de backup" no relatório de auditoria.
 - *Quem faz:* administrador e suporte, como o restante do backup.

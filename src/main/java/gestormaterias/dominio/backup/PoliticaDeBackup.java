@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 /**
  * Quando fazer backup e quais guardar (§10, APROVADO): por padrão, completo semanal, incremental
  * diário, retenção diária de 30 dias e mensal de 12 meses. Os três números são configuráveis
- * (RF "frequência/retenção"), dentro dos limites abaixo (REFERÊNCIA).
+ * (RF "frequência/retenção"), dentro dos limites abaixo (APROVADO, 2026-12-18).
  *
  * <p>Os dias são contados no fuso institucional. Um backup "diário" é o primeiro do dia; outros
  * feitos à mão no mesmo dia também ficam, e saem pela mesma regra de retenção.
@@ -30,9 +30,9 @@ public record PoliticaDeBackup(int diasEntreCompletos, int diasDeRetencao, int m
 
     public static final PoliticaDeBackup PADRAO = new PoliticaDeBackup(7, 30, 12);
 
-    /** Limites (REFERÊNCIA): no máximo um mês entre completos. */
+    /** Limites (APROVADO): no máximo um mês entre completos. */
     public static final int MAXIMO_ENTRE_COMPLETOS = 31;
-    /** Limites (REFERÊNCIA): ao menos uma semana de backups diários, para um engano não apagar quase tudo. */
+    /** Limites (APROVADO): ao menos uma semana de backups diários, para um engano não apagar quase tudo. */
     public static final int MINIMO_DE_DIAS = 7;
     public static final int MAXIMO_DE_DIAS = 3650;
     public static final int MAXIMO_DE_MESES = 120;
