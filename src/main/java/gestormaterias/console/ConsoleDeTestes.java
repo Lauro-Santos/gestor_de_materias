@@ -155,6 +155,11 @@ public final class ConsoleDeTestes {
                 + " feito: " + r.arquivo().getFileName() + " (" + ServicoDeBackup.tamanho(r.tamanho()) + ")"
                 + (r.removidos().isEmpty() ? "" : "; " + r.removidos().size() + " antigo(s) apagado(s)") + "."));
         automatico.falha().ifPresent(f -> terminal.linha("BACKUP AUTOMÁTICO NÃO FEITO: " + f));
+        var apagadas = sistema.servicos().backup().limparCopiasPreventivas();
+        if (!apagadas.isEmpty()) {
+            terminal.linha("Limpeza: " + apagadas.size() + " cópia(s) preventiva(s) do banco com mais de "
+                    + ServicoDeBackup.DIAS_DAS_COPIAS_PREVENTIVAS + " dias apagada(s).");
+        }
         sistema.servicos().backup().verificarSeDevido().ifPresent(v -> {
             terminal.linha("Verificação periódica dos backups: " + v.verificados() + " relido(s) por inteiro"
                     + (v.comProblema().isEmpty() ? ", todos íntegros" : "")
@@ -1111,6 +1116,7 @@ public final class ConsoleDeTestes {
             t.linha(" V  Verificar todos os backups agora (lê cada arquivo por inteiro; também é feito sozinho a cada "
                     + ServicoDeBackup.DIAS_ENTRE_VERIFICACOES + " dias)");
             t.linha(" H  Histórico de execuções");
+            t.linha(" C  Cópias preventivas do banco (antes de atualizar e de restaurar)");
             t.linha(" R  Restaurar um backup");
             t.linha(" D  Abrir backups protegidos por outra senha (de outro computador ou de antes de uma troca)");
             if (agendada) {
@@ -1165,6 +1171,18 @@ public final class ConsoleDeTestes {
                                         + r.documentos() + " PDFs)" : r.mensagem(),
                                 " - " + r.solicitante().orElse("automático")));
                     }
+                });
+                case "c" -> tentar(() -> {
+                    var lista = s.backup().copiasPreventivas(sessao);
+                    if (lista.isEmpty()) {
+                        t.linha("Nenhuma cópia preventiva guardada.");
+                    }
+                    for (var c : lista) {
+                        t.linha(String.format("  %s  %-21s %9s  %s", dataHora(c.feitaEm()), c.descricao(),
+                                ServicoDeBackup.tamanho(c.tamanho()), c.caminho()));
+                    }
+                    t.linha("Ficam " + ServicoDeBackup.DIAS_DAS_COPIAS_PREVENTIVAS + " dias; a mais recente de cada tipo"
+                            + " e as que ainda não têm backup feito depois delas nunca são apagadas.");
                 });
                 case "r" -> tentar(this::restaurar);
                 case "x" -> tentar(() -> {

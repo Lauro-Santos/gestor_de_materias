@@ -77,6 +77,8 @@ public final class ServicoDeBackup {
      * (APROVADO, 2026-12-18); o que passar fica para a próxima. Um backup é sempre verificado, mesmo maior.
      */
     public static final long LIMITE_DA_VERIFICACAO = 2L * 1024 * 1024 * 1024;
+    /** Dias de guarda das cópias preventivas do banco na pasta de dados (APROVADO, 2026-12-18). */
+    public static final int DIAS_DAS_COPIAS_PREVENTIVAS = 90;
     /** Tamanho mínimo da senha do backup, em caracteres. */
     public static final int MINIMO_DA_SENHA = 12;
     private static final DateTimeFormatter NOME =
@@ -659,6 +661,62 @@ public final class ServicoDeBackup {
             return null;
         });
         return new Verificacao(b.arquivo(), Optional.of(b.manifesto()), problema);
+    }
+
+    // ------------------------------------------------------------------ cópias preventivas
+
+    /** Cópias do banco feitas antes de atualizar o aplicativo e antes de restaurar, da mais antiga à mais recente. */
+    public List<CopiasDeSeguranca.CopiaPreventiva> copiasPreventivas(Sessao sessao) {
+        uow.ler(r -> exigirGestor(r, sessao));
+        return copias.copiasPreventivas();
+    }
+
+    /**
+     * Limpeza automática das cópias preventivas (ação do sistema), chamada ao abrir: apaga as que
+     * têm mais de {@value #DIAS_DAS_COPIAS_PREVENTIVAS} dias, mas nunca a mais recente de cada tipo
+     * e nunca uma que não tenha um backup concluído depois dela (o que ela guarda ainda não está em
+     * nenhum backup). Nada é feito com uma restauração agendada. Nunca lança exceção.
+     *
+     * @return as cópias apagadas
+     */
+    public List<CopiasDeSeguranca.CopiaPreventiva> limparCopiasPreventivas() {
+        try {
+            if (copias.restauracaoAgendada()) {
+                return List.of();
+            }
+            Optional<Instant> ultimoBackup = uow.ler(r -> r.backups().ultimoConcluido())
+                    .map(RegistroDeBackup::concluidoEm);
+            if (ultimoBackup.isEmpty()) {
+                return List.of();
+            }
+            Instant limite = relogio.agora().minus(java.time.Duration.ofDays(DIAS_DAS_COPIAS_PREVENTIVAS));
+            List<CopiasDeSeguranca.CopiaPreventiva> todas = copias.copiasPreventivas();
+            List<CopiasDeSeguranca.CopiaPreventiva> apagadas = new ArrayList<>();
+            for (boolean restauracao : new boolean[] {false, true}) {
+                List<CopiasDeSeguranca.CopiaPreventiva> doTipo = todas.stream()
+                        .filter(c -> c.antesDaRestauracao() == restauracao).toList();
+                for (int i = 0; i < doTipo.size() - 1; i++) { // a última (mais recente) fica sempre
+                    CopiasDeSeguranca.CopiaPreventiva c = doTipo.get(i);
+                    if (c.feitaEm().isBefore(limite) && ultimoBackup.get().isAfter(c.feitaEm())) {
+                        copias.apagarCopiaPreventiva(c);
+                        apagadas.add(c);
+                    }
+                }
+            }
+            if (!apagadas.isEmpty()) {
+                uow.executar(r -> {
+                    auditor.registrar(r, null, AcaoAuditada.COPIAS_PREVENTIVAS_REMOVIDAS, ObjetoAuditado.BACKUP, null,
+                            null, Map.of("cópias", apagadas.stream()
+                                    .map(c -> c.descricao() + ": " + c.caminho().getFileName())
+                                    .collect(Collectors.joining("; "))),
+                            "mais de " + DIAS_DAS_COPIAS_PREVENTIVAS + " dias, com backup concluído depois");
+                    return null;
+                });
+            }
+            return apagadas;
+        } catch (RuntimeException e) {
+            return List.of(); // tenta de novo na próxima abertura
+        }
     }
 
     // ------------------------------------------------------------------ restauração

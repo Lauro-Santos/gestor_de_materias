@@ -69,6 +69,21 @@ public interface CopiasDeSeguranca {
     record SenhaDoBackup(String chave, Instant definidaEm) {
     }
 
+    /**
+     * Cópia do banco guardada na pasta de dados antes de uma atualização do aplicativo ou de uma
+     * restauração de backup.
+     */
+    record CopiaPreventiva(Path caminho, boolean antesDaRestauracao, Instant feitaEm, long tamanho) {
+        public CopiaPreventiva {
+            Objects.requireNonNull(caminho, "caminho");
+            Objects.requireNonNull(feitaEm, "feitaEm");
+        }
+
+        public String descricao() {
+            return antesDaRestauracao ? "antes da restauração" : "antes da atualização";
+        }
+    }
+
     record Listagem(List<BackupEncontrado> backups, List<ArquivoIlegivel> ilegiveis, List<ArquivoTrancado> trancados) {
         public Listagem {
             backups = List.copyOf(backups);
@@ -170,4 +185,10 @@ public interface CopiasDeSeguranca {
 
     /** Indica se há uma restauração agendada para a próxima abertura. */
     boolean restauracaoAgendada();
+
+    /** Cópias preventivas do banco na pasta de dados, da mais antiga à mais recente. */
+    List<CopiaPreventiva> copiasPreventivas();
+
+    /** Apaga a cópia preventiva (arquivo ou pasta). */
+    void apagarCopiaPreventiva(CopiaPreventiva copia);
 }

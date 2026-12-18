@@ -582,6 +582,89 @@ public final class BackupEmZip implements CopiasDeSeguranca {
         return RestauracaoAgendada.existe(pastaDeDados);
     }
 
+    // ------------------------------------------------------------------ cópias preventivas
+
+    private static final java.util.regex.Pattern DATA_NO_NOME =
+            java.util.regex.Pattern.compile("(\\d{4}-\\d{2}-\\d{2} \\d{6}) UTC");
+    private static final java.time.format.DateTimeFormatter FORMATO_DO_NOME =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HHmmss").withZone(java.time.ZoneOffset.UTC);
+
+    @Override
+    public List<CopiaPreventiva> copiasPreventivas() {
+        List<CopiaPreventiva> lista = new ArrayList<>();
+        coletar(pastaDeDados.resolve(BancoSqlite.PASTA_ANTES_DA_ATUALIZACAO), false, lista);
+        coletar(pastaDeDados.resolve(RestauracaoAgendada.PASTA_PREVENTIVA), true, lista);
+        lista.sort(Comparator.comparing(CopiaPreventiva::feitaEm));
+        return lista;
+    }
+
+    private static void coletar(Path pasta, boolean restauracao, List<CopiaPreventiva> lista) {
+        if (!Files.isDirectory(pasta)) {
+            return;
+        }
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(pasta)) {
+            for (Path p : ds) {
+                if (restauracao ? !Files.isDirectory(p) : !p.getFileName().toString().endsWith(".db")) {
+                    continue; // só o que este aplicativo grava
+                }
+                lista.add(new CopiaPreventiva(p, restauracao, feitaEm(p), tamanhoTotal(p)));
+            }
+        } catch (IOException e) {
+            throw new ErroDeDominio("não foi possível ler as cópias preventivas em " + pasta + " (" + e.getMessage() + ")");
+        }
+    }
+
+    /** Data do nome (gravada em UTC); na falta, a da última modificação. */
+    private static Instant feitaEm(Path p) throws IOException {
+        java.util.regex.Matcher m = DATA_NO_NOME.matcher(p.getFileName().toString());
+        if (m.find()) {
+            try {
+                return Instant.from(FORMATO_DO_NOME.parse(m.group(1)));
+            } catch (java.time.DateTimeException e) {
+                // usa a data do arquivo
+            }
+        }
+        return Files.getLastModifiedTime(p).toInstant();
+    }
+
+    private static long tamanhoTotal(Path p) throws IOException {
+        if (!Files.isDirectory(p)) {
+            return Files.size(p);
+        }
+        try (var arquivos = Files.walk(p)) {
+            long total = 0;
+            for (Path f : (Iterable<Path>) arquivos::iterator) {
+                if (Files.isRegularFile(f)) {
+                    total += Files.size(f);
+                }
+            }
+            return total;
+        }
+    }
+
+    @Override
+    public void apagarCopiaPreventiva(CopiaPreventiva copia) {
+        Path p = copia.caminho().toAbsolutePath().normalize();
+        Path dono = pastaDeDados.resolve(copia.antesDaRestauracao() ? RestauracaoAgendada.PASTA_PREVENTIVA
+                : BancoSqlite.PASTA_ANTES_DA_ATUALIZACAO);
+        if (!dono.equals(p.getParent())) {
+            throw new IllegalArgumentException("não é uma cópia preventiva: " + p);
+        }
+        try {
+            if (Files.isDirectory(p)) {
+                try (var arquivos = Files.walk(p)) {
+                    for (Path f : arquivos.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.delete(f);
+                    }
+                }
+            } else {
+                Files.deleteIfExists(p);
+            }
+        } catch (IOException e) {
+            throw new ErroDeDominio("não foi possível apagar a cópia preventiva " + p + " (" + e.getMessage() + ")");
+        }
+    }
+
     // ------------------------------------------------------------------ utilidades
 
     private void limparTrabalho() {

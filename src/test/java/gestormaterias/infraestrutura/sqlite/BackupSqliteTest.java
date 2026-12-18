@@ -422,4 +422,58 @@ class BackupSqliteTest {
         assertEquals("admin", ultimas.get(c.id()).solicitadoPor());
         assertTrue(ultimas.get(c.id()).integro());
     }
+
+    Path copia(String pasta, String nome) throws IOException {
+        Path p = Files.createDirectories(dados.resolve(pasta)).resolve(nome);
+        if (pasta.equals("antes-da-restauracao")) {
+            Files.createDirectories(p);
+            Files.write(p.resolve("protocolo.db"), new byte[100]);
+        } else {
+            Files.write(p, new byte[100]);
+        }
+        return p;
+    }
+
+    @Test
+    void copiasPreventivasAntigasSaoApagadasComSeguranca() throws IOException {
+        Path v10 = copia("antes-da-atualizacao", "gestor-materias v10 2026-06-01 120000 UTC.db");
+        Path v11 = copia("antes-da-atualizacao", "gestor-materias v11 2026-08-01 120000 UTC.db");
+        Path v12 = copia("antes-da-atualizacao", "gestor-materias v12 2026-08-02 120000 UTC.db");
+        Path r1 = copia("antes-da-restauracao", "2026-07-01 120000 UTC");
+        Path r2 = copia("antes-da-restauracao", "2026-11-30 120000 UTC");
+        Path estranho = copia("antes-da-atualizacao", "anotacoes.txt");
+        assertEquals(5, backup.copiasPreventivas(adm).size(), "só o que o aplicativo grava");
+        assertEquals(400, backup.copiasPreventivas(adm).stream().filter(c -> !c.antesDaRestauracao())
+                .mapToLong(CopiasDeSeguranca.CopiaPreventiva::tamanho).sum() + 100);
+        Sessao op = amb.operador("operador1", Permissao.values());
+        assertThrows(AcessoNegado.class, () -> backup.copiasPreventivas(op));
+
+        assertTrue(backup.limparCopiasPreventivas().isEmpty(), "sem backup concluído, nada sai");
+
+        configurar();
+        backup.executarAgora(adm, TipoDeBackup.COMPLETO);
+        String id = naPasta().getFirst().manifesto().id();
+        backup.prepararRestauracao(adm, Ambiente.SENHA, null, id);
+        assertTrue(backup.limparCopiasPreventivas().isEmpty(), "com restauração agendada, nada sai");
+        backup.cancelarRestauracao(adm);
+
+        var apagadas = backup.limparCopiasPreventivas();
+        assertEquals(List.of(v10, v11, r1), apagadas.stream().map(CopiasDeSeguranca.CopiaPreventiva::caminho).toList());
+        assertFalse(Files.exists(v10) || Files.exists(v11) || Files.exists(r1));
+        assertTrue(Files.exists(v12), "a mais recente de cada tipo fica, mesmo com mais de 90 dias");
+        assertTrue(Files.exists(r2), "menos de 90 dias");
+        assertTrue(Files.exists(estranho), "arquivo que não é cópia do aplicativo não é tocado");
+        assertTrue(amb.s.auditoria().listar(adm, FiltroDeAuditoria.recentes(50)).stream()
+                .anyMatch(e -> e.acao() == AcaoAuditada.COPIAS_PREVENTIVAS_REMOVIDAS));
+        assertTrue(backup.limparCopiasPreventivas().isEmpty());
+
+        // Cópia feita depois do último backup não sai, mesmo velha: o que ela guarda não está em backup nenhum.
+        avancarDias(200);
+        Path r3 = copia("antes-da-restauracao", "2026-12-20 120000 UTC");
+        Path r4 = copia("antes-da-restauracao", "2027-06-30 120000 UTC");
+        assertEquals(List.of(r2), backup.limparCopiasPreventivas().stream()
+                .map(CopiasDeSeguranca.CopiaPreventiva::caminho).toList(),
+                "r2 é anterior ao backup; r3 tem mais de 90 dias e não é a mais recente, mas é posterior ao backup");
+        assertTrue(Files.exists(r3) && Files.exists(r4));
+    }
 }
