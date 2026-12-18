@@ -9,7 +9,7 @@ import java.util.Objects;
  * data e hora oficial; e, acima deles, o cabeçalho com os campos opcionais escolhidos nos dados
  * da Câmara.
  *
- * <p>REFERÊNCIA: o cabeçalho só aparece no modelo Institucional, que cresce 3 mm por linha. O
+ * <p>APROVADO (2026-12-18): o cabeçalho só aparece no modelo Institucional, que cresce 3 mm por linha. O
  * Minimalista (duas linhas) e o Compacto em linha (uma linha) ficam como aprovados, só com os
  * campos essenciais: não há espaço legível para mais texto em 75 mm.
  */
