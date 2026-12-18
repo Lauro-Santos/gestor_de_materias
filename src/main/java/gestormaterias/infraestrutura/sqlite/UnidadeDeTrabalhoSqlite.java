@@ -10,6 +10,7 @@ import gestormaterias.aplicacao.portas.RepositorioDeInstituicao;
 import gestormaterias.aplicacao.portas.RepositorioDeMaterias;
 import gestormaterias.aplicacao.portas.RepositorioDePesquisa;
 import gestormaterias.aplicacao.portas.RepositorioDeRascunhos;
+import gestormaterias.aplicacao.portas.RepositorioDeRelatorios;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.RepositorioDeUsuarios;
@@ -76,6 +77,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeInstituicao instituicao;
         private RepositorioDePesquisa pesquisa;
         private RepositorioDeBackups backups;
+        private RepositorioDeRelatorios relatorios;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -183,6 +185,14 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 backups = new RepositorioDeBackupsSqlite(c);
             }
             return backups;
+        }
+
+        @Override
+        public RepositorioDeRelatorios relatorios() {
+            if (relatorios == null) {
+                relatorios = new RepositorioDeRelatoriosSqlite(c);
+            }
+            return relatorios;
         }
     }
 

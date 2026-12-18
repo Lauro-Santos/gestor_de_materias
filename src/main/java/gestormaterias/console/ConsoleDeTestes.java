@@ -14,7 +14,10 @@ import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.aplicacao.pesquisa.ServicoDePesquisa;
+import gestormaterias.aplicacao.relatorios.FiltroDoRelatorioDeAuditoria;
 import gestormaterias.aplicacao.relatorios.FormatoDeRelatorio;
+import gestormaterias.aplicacao.relatorios.Periodo;
+import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.aplicacao.relatorios.TipoDeRelatorio;
 import gestormaterias.dominio.pesquisa.FiltroDeMaterias;
 import gestormaterias.dominio.pesquisa.OrdemDaPesquisa;
@@ -1233,7 +1236,7 @@ public final class ConsoleDeTestes {
             t.linha("--- PESQUISA E RELATÓRIOS --- (todos os exercícios; rascunhos não entram)");
             t.linha(" R  Pesquisa rápida: número do protocolo geral (45 ou 45/2026), sigla e número (PL 12/2026) ou palavras");
             t.linha(" A  Pesquisa avançada (filtros combinados)");
-            t.linha(" E  Exportar relatório (livro geral, canceladas, por tipo, por autor, produção mensal, resultado)");
+            t.linha(" E  Exportar relatório (livro geral, canceladas, por tipo, por autor, produção mensal, resultado, correções, números escolhidos, auditoria)");
             t.linha(" 0  Voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             switch (op) {
@@ -1356,6 +1359,20 @@ public final class ConsoleDeTestes {
             case "" -> { }
             default -> t.linha("  Resposta não reconhecida; mantido: " + a.situacao().descricao() + ".");
         }
+        if (sessao.papel().gestor()) {
+            List<Usuario> usuarios = s.identidade().listar(sessao);
+            for (int i = 0; i < usuarios.size(); i++) {
+                t.linha("   " + (i + 1) + ") " + usuarios.get(i).login() + " - " + usuarios.get(i).nome()
+                        + (a.protocoladoPor().contains(usuarios.get(i).id()) ? "  [marcado]" : ""));
+            }
+            String rp = ler("Protocoladas por (números) [" + (a.protocoladoPor().isEmpty() ? "qualquer usuário" : "marcados")
+                    + "]: ");
+            if (rp.equals(".")) {
+                f.protocoladoPor(Set.of());
+            } else if (!rp.isEmpty()) {
+                f.protocoladoPor(escolherVarios(usuarios, rp).stream().map(Usuario::id).collect(Collectors.toSet()));
+            }
+        }
         f.comCorrecao(lerSimNao("Só corrigidas (S), só nunca corrigidas (N)", a.comCorrecao()));
         f.comAssinatura(lerSimNao("Só com PDF assinado (S), só sem (N)", a.comAssinatura()));
         OrdemDaPesquisa[] ordens = OrdemDaPesquisa.values();
@@ -1433,11 +1450,19 @@ public final class ConsoleDeTestes {
 
     private void exportarRelatorio() {
         exigir(Permissao.EXPORTAR);
-        TipoDeRelatorio[] tipos = TipoDeRelatorio.values();
-        for (int i = 0; i < tipos.length; i++) {
-            t.linha("   " + (i + 1) + ") " + tipos[i].titulo());
+        List<TipoDeRelatorio> tipos = new ArrayList<>(List.of(TipoDeRelatorio.values()));
+        if (!sessao.papel().gestor()) {
+            tipos.remove(TipoDeRelatorio.AUDITORIA);
         }
-        TipoDeRelatorio tipo = item(List.of(tipos), ler("Relatório: "));
+        for (int i = 0; i < tipos.size(); i++) {
+            t.linha("   " + (i + 1) + ") " + tipos.get(i).titulo()
+                    + (tipos.get(i) == TipoDeRelatorio.AUDITORIA ? " (administrador e suporte)" : ""));
+        }
+        TipoDeRelatorio tipo = item(tipos, ler("Relatório: "));
+        if (tipo == TipoDeRelatorio.AUDITORIA) {
+            exportarAuditoria();
+            return;
+        }
         FiltroDeMaterias filtro;
         if (tipo == TipoDeRelatorio.RESULTADO_DA_PESQUISA) {
             if (ultimoFiltro == null) {
@@ -1445,18 +1470,48 @@ public final class ConsoleDeTestes {
                 return;
             }
             filtro = ultimoFiltro;
-        } else if (ultimoFiltro != null && t.perguntar("Usar os filtros da última pesquisa? (S/N): ").equalsIgnoreCase("s")) {
+        } else if (tipo != TipoDeRelatorio.REUTILIZACOES && ultimoFiltro != null
+                && t.perguntar("Usar os filtros da última pesquisa? (S/N): ").equalsIgnoreCase("s")) {
             filtro = ultimoFiltro;
         } else {
             String ex = ler("Exercício [" + s.materias().exercicioAtual() + "] (\"todos\" para todos): ");
             filtro = ex.equalsIgnoreCase("todos") ? FiltroDeMaterias.todas()
                     : FiltroDeMaterias.doExercicio(ex.isEmpty() ? s.materias().exercicioAtual() : inteiro(ex));
+            if (tipo == TipoDeRelatorio.CORRECOES) {
+                filtro = filtro.comSituacao(SituacaoNaPesquisa.TODAS);
+            }
         }
-        exportar(tipo, filtro);
+        Periodo periodo = Periodo.todo();
+        if (tipo == TipoDeRelatorio.CORRECOES || tipo == TipoDeRelatorio.REUTILIZACOES) {
+            String qual = tipo == TipoDeRelatorio.CORRECOES ? "Correções" : "Números escolhidos";
+            periodo = new Periodo(lerData(qual + " a partir de (dd/mm/aaaa)", null), lerData(qual + " até (dd/mm/aaaa)", null));
+        }
+        exportar(tipo, filtro, periodo);
     }
 
-    private void exportar(TipoDeRelatorio tipo, FiltroDeMaterias filtro) {
-        exigir(Permissao.EXPORTAR);
+    private void exportarAuditoria() {
+        LocalDate de = lerData("Registros a partir de (dd/mm/aaaa)", null);
+        LocalDate ate = lerData("Registros até (dd/mm/aaaa)", null);
+        List<Usuario> usuarios = s.identidade().listar(sessao);
+        for (int i = 0; i < usuarios.size(); i++) {
+            t.linha("   " + (i + 1) + ") " + usuarios.get(i).login() + " - " + usuarios.get(i).nome());
+        }
+        String ru = ler("Usuário (número) [todos]: ");
+        String usuarioId = ru.isEmpty() ? null : item(usuarios, ru).id();
+        AcaoAuditada[] acoes = AcaoAuditada.values();
+        for (int i = 0; i < acoes.length; i++) {
+            t.linha(String.format("   %2d) %s", i + 1, acoes[i].descricao()));
+        }
+        String ra = ler("Ações (números separados por vírgula) [todas]: ");
+        Set<AcaoAuditada> escolhidas = ra.isEmpty() ? Set.of() : Set.copyOf(escolherVarios(List.of(acoes), ra));
+        FiltroDoRelatorioDeAuditoria f = new FiltroDoRelatorioDeAuditoria(new Periodo(de, ate), usuarioId, escolhidas);
+        Destino d = lerDestino();
+        t.linha("Relatório gravado: " + s.relatorios().exportarAuditoria(sessao, f, d.formato(), d.pasta(), d.separador()));
+    }
+
+    private record Destino(FormatoDeRelatorio formato, char separador, Path pasta) {}
+
+    private Destino lerDestino() {
         String rf = ler("Formato: P = PDF, C = CSV, X = XLSX (Excel) [P]: ").toLowerCase();
         FormatoDeRelatorio formato = switch (rf) {
             case "", "p" -> FormatoDeRelatorio.PDF;
@@ -1471,8 +1526,17 @@ public final class ConsoleDeTestes {
         }
         Path padrao = pastaDeDados.resolve("relatorios");
         String rp = ler("Pasta de destino [" + padrao + "]: ");
-        Path pasta = rp.isEmpty() ? padrao : caminhoDePasta(rp);
-        Path arquivo = s.relatorios().exportar(sessao, tipo, filtro, formato, pasta, sep);
+        return new Destino(formato, sep, rp.isEmpty() ? padrao : caminhoDePasta(rp));
+    }
+
+    private void exportar(TipoDeRelatorio tipo, FiltroDeMaterias filtro) {
+        exportar(tipo, filtro, Periodo.todo());
+    }
+
+    private void exportar(TipoDeRelatorio tipo, FiltroDeMaterias filtro, Periodo periodo) {
+        exigir(Permissao.EXPORTAR);
+        Destino d = lerDestino();
+        Path arquivo = s.relatorios().exportar(sessao, tipo, filtro, periodo, d.formato(), d.pasta(), d.separador());
         t.linha("Relatório gravado: " + arquivo);
     }
 

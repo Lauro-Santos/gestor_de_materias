@@ -60,7 +60,20 @@ final class RepositorioDeAuditoriaSqlite implements RepositorioDeAuditoria {
             sql.append(" AND usuario_id = ?");
             parametros.add(f.usuarioId());
         }
-        sql.append(" ORDER BY seq DESC LIMIT ").append(f.limite());
+        if (!f.acoes().isEmpty()) {
+            sql.append(" AND acao IN (").append(String.join(", ", java.util.Collections.nCopies(f.acoes().size(), "?")))
+                    .append(")");
+            f.acoes().stream().map(Enum::name).sorted().forEach(parametros::add);
+        }
+        if (f.de() != null) {
+            sql.append(" AND ocorrido_em >= ?");
+            parametros.add(Jdbc.formatar(f.de()));
+        }
+        if (f.ate() != null) {
+            sql.append(" AND ocorrido_em < ?");
+            parametros.add(Jdbc.formatar(f.ate()));
+        }
+        sql.append(f.maisAntigosPrimeiro() ? " ORDER BY seq" : " ORDER BY seq DESC").append(" LIMIT ").append(f.limite());
         try (PreparedStatement ps = c.prepareStatement(sql.toString())) {
             for (int i = 0; i < parametros.size(); i++) {
                 ps.setString(i + 1, parametros.get(i));

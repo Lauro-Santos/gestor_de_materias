@@ -44,5 +44,7 @@ public interface UnidadeDeTrabalho {
         RepositorioDePesquisa pesquisa();
 
         RepositorioDeBackups backups();
+
+        RepositorioDeRelatorios relatorios();
     }
 }

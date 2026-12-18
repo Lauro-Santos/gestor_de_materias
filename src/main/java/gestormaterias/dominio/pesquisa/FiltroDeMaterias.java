@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
  *     aparecer, sem diferenciar acentos e maiúsculas; o começo de uma palavra basta
  * @param comCorrecao só corrigidas (true), só nunca corrigidas (false)
  * @param comAssinatura só com PDF original assinado (true), só sem (false)
+ * @param protocoladoPor usuários que protocolaram (segundo a auditoria do protocolo)
  */
 public record FiltroDeMaterias(
         Integer exercicio,
@@ -40,7 +41,8 @@ public record FiltroDeMaterias(
         SituacaoNaPesquisa situacao,
         Boolean comCorrecao,
         Boolean comAssinatura,
-        OrdemDaPesquisa ordem) {
+        OrdemDaPesquisa ordem,
+        Set<String> protocoladoPor) {
 
     public static final int MAX_PALAVRAS = 200;
     private static final Pattern PALAVRA = Pattern.compile("[\\p{L}\\p{N}]+");
@@ -48,6 +50,7 @@ public record FiltroDeMaterias(
     public FiltroDeMaterias {
         tipoIds = tipoIds == null ? Set.of() : Set.copyOf(tipoIds);
         autorIds = autorIds == null ? Set.of() : Set.copyOf(autorIds);
+        protocoladoPor = protocoladoPor == null ? Set.of() : Set.copyOf(protocoladoPor);
         situacao = Objects.requireNonNullElse(situacao, SituacaoNaPesquisa.VIGENTES);
         palavras = Textos.opcional(palavras, "as palavras da pesquisa", MAX_PALAVRAS);
         if (palavras != null && !PALAVRA.matcher(palavras).find()) {
@@ -117,7 +120,7 @@ public record FiltroDeMaterias(
     /** Monta filtros campo a campo. */
     public static final class Construtor {
         private Integer exercicio, geralDe, geralAte, materiaDe, materiaAte;
-        private Set<String> tipoIds = Set.of(), autorIds = Set.of();
+        private Set<String> tipoIds = Set.of(), autorIds = Set.of(), protocoladoPor = Set.of();
         private LocalDate dataDe, dataAte;
         private String palavras;
         private SituacaoNaPesquisa situacao;
@@ -141,6 +144,7 @@ public record FiltroDeMaterias(
             comCorrecao = f.comCorrecao;
             comAssinatura = f.comAssinatura;
             ordem = f.ordem;
+            protocoladoPor = f.protocoladoPor;
         }
 
         public Construtor exercicio(Integer v) { exercicio = v; return this; }
@@ -154,10 +158,11 @@ public record FiltroDeMaterias(
         public Construtor comCorrecao(Boolean v) { comCorrecao = v; return this; }
         public Construtor comAssinatura(Boolean v) { comAssinatura = v; return this; }
         public Construtor ordem(OrdemDaPesquisa v) { ordem = v; return this; }
+        public Construtor protocoladoPor(Set<String> usuarioIds) { protocoladoPor = usuarioIds; return this; }
 
         public FiltroDeMaterias montar() {
             return new FiltroDeMaterias(exercicio, geralDe, geralAte, materiaDe, materiaAte, tipoIds, autorIds,
-                    dataDe, dataAte, palavras, situacao, comCorrecao, comAssinatura, ordem);
+                    dataDe, dataAte, palavras, situacao, comCorrecao, comAssinatura, ordem, protocoladoPor);
         }
     }
 }

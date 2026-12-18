@@ -72,6 +72,13 @@ final class RepositorioDePesquisaSqlite implements RepositorioDePesquisa {
                     + " AND a.autor_id IN (" + marcadores(f.autorIds().size()) + "))");
             p.addAll(f.autorIds());
         }
+        if (!f.protocoladoPor().isEmpty()) {
+            // Quem protocolou está na auditoria, gravada na mesma transação do protocolo.
+            onde.add("EXISTS (SELECT 1 FROM auditoria au WHERE au.objeto = 'MATERIA' AND au.objeto_id = m.id"
+                    + " AND au.acao = 'MATERIA_PROTOCOLADA' AND au.usuario_id IN ("
+                    + marcadores(f.protocoladoPor().size()) + "))");
+            p.addAll(f.protocoladoPor());
+        }
         if (f.dataDe() != null) {
             onde.add("v.data_oficial >= ?");
             p.add(Jdbc.formatar(inicio(f.dataDe(), cal)));
