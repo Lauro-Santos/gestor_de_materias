@@ -52,7 +52,7 @@ import java.util.stream.Stream;
  *
  * <p>Cada backup traz um retrato completo do banco, que é pequeno; o incremental economiza nos
  * PDFs, que são o grosso: traz só os guardados depois do último completo. Assim, restaurar
- * qualquer backup exige no máximo dois arquivos (ele e o seu completo).
+ * qualquer backup exige no máximo dois arquivos (ele e o seu completo). APROVADO (2026-12-18).
  *
  * <p>Configurar, fazer backup à mão, verificar e restaurar são reservados ao administrador e
  * ao suporte; restaurar exige também a senha.
