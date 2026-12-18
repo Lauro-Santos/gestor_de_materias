@@ -58,7 +58,7 @@ final class Ambiente {
         UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
         ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
         Servicos s = servicos(uow, relogio, armazem,
-                new BackupEmZip(banco, arquivo.toAbsolutePath().getParent()));
+                new BackupEmZip(banco, arquivo.toAbsolutePath().getParent(), new Argon2idSenhas.Parametros(64, 1, 1)));
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));

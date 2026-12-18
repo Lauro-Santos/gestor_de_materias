@@ -5,8 +5,12 @@ import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.backup.BackupInvalido;
 import gestormaterias.dominio.backup.ManifestoDeBackup;
 import gestormaterias.dominio.backup.ManifestoDeBackup.DocumentoNoBackup;
+import gestormaterias.infraestrutura.backup.CifraDeBackup.Cabecalho;
+import gestormaterias.infraestrutura.backup.CifraDeBackup.Chave;
+import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
 import gestormaterias.infraestrutura.sqlite.BancoSqlite;
 import gestormaterias.infraestrutura.sqlite.ErroDePersistencia;
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,27 +29,34 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
-import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Backups em arquivos ZIP (compressão padrão do Java, sem biblioteca adicional), legíveis por
- * qualquer descompactador: {@code manifesto.txt}, {@code banco.db} e
- * {@code documentos/ab/<sha256>.pdf}.
+ * Backups em arquivos ZIP (compressão padrão do Java, sem biblioteca adicional) com
+ * {@code manifesto.txt} (sempre a primeira entrada), {@code banco.db} e
+ * {@code documentos/ab/<sha256>.pdf}, cifrados por inteiro ({@link CifraDeBackup}) em arquivos
+ * {@value #EXTENSAO}. Os backups antigos, {@code .zip} sem criptografia, continuam legíveis. Toda
+ * leitura é sequencial, do começo ao fim, como exige o arquivo cifrado.
  *
  * <p>O retrato do banco é feito com {@code VACUUM INTO} numa transação de leitura: consistente
  * mesmo com gravações em curso, sem copiar o arquivo do banco em uso nem o diário WAL. Os PDFs
@@ -55,22 +66,120 @@ import java.util.zip.ZipOutputStream;
 public final class BackupEmZip implements CopiasDeSeguranca {
     static final String MANIFESTO = "manifesto.txt";
     static final String BANCO = "banco.db";
-    private static final String EXTENSAO = ".zip";
-    private static final String PARCIAL = ".zip.parcial";
+    /** Backup cifrado. */
+    static final String EXTENSAO = ".gmbk";
+    /** Backup antigo, sem criptografia: só lido, nunca mais gravado. */
+    static final String EXTENSAO_ANTIGA = ".zip";
+    private static final String PARCIAL = ".parcial";
     private static final int BUFFER = 64 * 1024;
-    private static final long LIMITE_DO_MANIFESTO = 64L * 1024 * 1024;
+    private static final int LIMITE_DO_MANIFESTO = 64 * 1024 * 1024;
 
     private final BancoSqlite banco;
     private final Path pastaDeDados;
     private final Path trabalho;
     private final Path preparo;
+    private final Argon2idSenhas.Parametros kdf;
+    private final ChavesDeBackup chaves;
+    private final SecureRandom aleatorio = new SecureRandom();
 
     public BackupEmZip(BancoSqlite banco, Path pastaDeDados) {
+        this(banco, pastaDeDados, Argon2idSenhas.PADRAO);
+    }
+
+    /** @param kdf parâmetros do Argon2id para derivar a chave das novas senhas do backup */
+    public BackupEmZip(BancoSqlite banco, Path pastaDeDados, Argon2idSenhas.Parametros kdf) {
         this.banco = Objects.requireNonNull(banco, "banco");
         this.pastaDeDados = pastaDeDados.toAbsolutePath().normalize();
         this.trabalho = this.pastaDeDados.resolve("backup-tmp");
         this.preparo = this.pastaDeDados.resolve(RestauracaoAgendada.PASTA_DE_PREPARO);
+        this.kdf = Objects.requireNonNull(kdf, "kdf");
+        this.chaves = new ChavesDeBackup(this.pastaDeDados);
         limparTrabalho();
+    }
+
+    // ------------------------------------------------------------------ senha
+
+    @Override
+    public Optional<SenhaDoBackup> senhaDoBackup() {
+        return chaves.atual().map(r -> new SenhaDoBackup(r.chave().id(), r.definidaEm()));
+    }
+
+    @Override
+    public void definirSenhaDoBackup(String senha, Instant quando) {
+        Objects.requireNonNull(senha, "senha");
+        chaves.definir(Chave.nova(senha, kdf, aleatorio), quando);
+    }
+
+    @Override
+    public int desbloquear(Path destino, String senha) {
+        Objects.requireNonNull(senha, "senha");
+        Map<String, Optional<Chave>> tentadas = new HashMap<>();
+        int abertos = 0;
+        for (ArquivoTrancado t : listar(destino).trancados()) {
+            Optional<Chave> c = tentadas.computeIfAbsent(t.chave(), id -> {
+                try (InputStream in = Files.newInputStream(t.arquivo())) {
+                    return CifraDeBackup.lerCabecalho(in).abrir(senha);
+                } catch (IOException | BackupInvalido e) {
+                    return Optional.empty();
+                }
+            });
+            if (c.isPresent()) {
+                chaves.guardar(c.get(), Instant.now());
+                abertos++;
+            }
+        }
+        return abertos;
+    }
+
+    private Optional<Chave> chave(String id) {
+        return chaves.porId(id);
+    }
+
+    /** Backup cifrado com chave desconhecida neste computador. */
+    private static final class Trancado extends Exception {
+        private static final long serialVersionUID = 1L;
+        final String chave;
+
+        Trancado(String chave) {
+            super(null, null, false, false);
+            this.chave = chave;
+        }
+    }
+
+    /** Conteúdo ZIP de um arquivo de backup, já decifrado, com o identificador da chave. */
+    private record Conteudo(InputStream zip, Optional<String> chave) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            zip.close();
+        }
+    }
+
+    private Conteudo abrir(Path arquivo) throws IOException, Trancado {
+        InputStream bruto = new BufferedInputStream(Files.newInputStream(arquivo), BUFFER);
+        try {
+            bruto.mark(CifraDeBackup.MAGICO.length);
+            byte[] inicio = bruto.readNBytes(CifraDeBackup.MAGICO.length);
+            bruto.reset();
+            if (!CifraDeBackup.cifrado(inicio)) {
+                return new Conteudo(bruto, Optional.empty());
+            }
+            Cabecalho c = CifraDeBackup.lerCabecalho(bruto);
+            Chave k = chave(c.idDaChave()).orElseThrow(() -> new Trancado(c.idDaChave()));
+            return new Conteudo(new BufferedInputStream(CifraDeBackup.decifrar(bruto, c, k), BUFFER),
+                    Optional.of(k.id()));
+        } catch (IOException | RuntimeException | Trancado e) {
+            bruto.close();
+            throw e;
+        }
+    }
+
+    private Conteudo abrir(BackupEncontrado b) throws IOException {
+        try {
+            return abrir(b.arquivo());
+        } catch (Trancado e) {
+            throw new BackupInvalido("o backup " + b.arquivo().getFileName()
+                    + " foi cifrado com outra senha; informe a senha do backup");
+        }
     }
 
     // ------------------------------------------------------------------ destino
@@ -114,11 +223,12 @@ public final class BackupEmZip implements CopiasDeSeguranca {
         }
         List<BackupEncontrado> backups = new ArrayList<>();
         List<ArquivoIlegivel> ilegiveis = new ArrayList<>();
+        List<ArquivoTrancado> trancados = new ArrayList<>();
         if (!Files.isDirectory(sub)) {
-            return new Listagem(backups, ilegiveis);
+            return new Listagem(backups, ilegiveis, trancados);
         }
         List<Path> arquivos = new ArrayList<>();
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(sub, "*" + EXTENSAO)) {
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(sub, "*{" + EXTENSAO + "," + EXTENSAO_ANTIGA + "}")) {
             ds.forEach(arquivos::add);
         } catch (IOException e) {
             throw new ErroDeDominio("não foi possível ler a pasta de backup " + sub + " (" + e.getMessage() + ")");
@@ -126,13 +236,15 @@ public final class BackupEmZip implements CopiasDeSeguranca {
         arquivos.sort(Comparator.naturalOrder());
         Set<String> ids = new HashSet<>();
         for (Path p : arquivos) {
-            try {
-                ManifestoDeBackup m = lerManifesto(p);
+            try (Conteudo c = abrir(p)) {
+                ManifestoDeBackup m = lerManifesto(c.zip());
                 if (!ids.add(m.id())) {
                     ilegiveis.add(new ArquivoIlegivel(p, "cópia repetida de outro backup da pasta"));
                     continue;
                 }
-                backups.add(new BackupEncontrado(p, Files.size(p), m));
+                backups.add(new BackupEncontrado(p, Files.size(p), m, c.chave()));
+            } catch (Trancado e) {
+                trancados.add(new ArquivoTrancado(p, e.chave));
             } catch (BackupInvalido e) {
                 ilegiveis.add(new ArquivoIlegivel(p, e.getMessage()));
             } catch (IOException e) {
@@ -140,24 +252,29 @@ public final class BackupEmZip implements CopiasDeSeguranca {
             }
         }
         backups.sort(Comparator.comparing(b -> b.manifesto().criadoEm()));
-        return new Listagem(backups, ilegiveis);
+        return new Listagem(backups, ilegiveis, trancados);
     }
 
-    private static ManifestoDeBackup lerManifesto(Path arquivo) throws IOException {
-        try (ZipFile zf = new ZipFile(arquivo.toFile())) {
-            ZipEntry e = zf.getEntry(MANIFESTO);
-            if (e == null) {
+    /** Lê o manifesto, que é sempre a primeira entrada (não fecha o fluxo). */
+    private static ManifestoDeBackup lerManifesto(InputStream conteudo) throws IOException {
+        try {
+            ZipInputStream zip = new ZipInputStream(conteudo);
+            ZipEntry e = zip.getNextEntry();
+            if (e == null || !e.getName().equals(MANIFESTO)) {
                 throw new BackupInvalido("o arquivo não tem manifesto de backup");
             }
-            if (e.getSize() > LIMITE_DO_MANIFESTO) {
-                throw new BackupInvalido("manifesto grande demais");
-            }
-            try (InputStream in = zf.getInputStream(e)) {
-                return ManifestoDeBackup.ler(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-            }
+            return ManifestoDeBackup.ler(lerTexto(zip));
         } catch (ZipException e) {
-            throw new BackupInvalido("o arquivo não é um ZIP válido (" + e.getMessage() + ")");
+            throw new BackupInvalido("o arquivo não é um backup válido (" + e.getMessage() + ")");
         }
+    }
+
+    private static String lerTexto(InputStream in) throws IOException {
+        byte[] b = in.readNBytes(LIMITE_DO_MANIFESTO + 1);
+        if (b.length > LIMITE_DO_MANIFESTO) {
+            throw new BackupInvalido("manifesto grande demais");
+        }
+        return new String(b, StandardCharsets.UTF_8);
     }
 
     // ------------------------------------------------------------------ criação
@@ -191,6 +308,8 @@ public final class BackupEmZip implements CopiasDeSeguranca {
         if (!retrato.sha256().equals(manifesto.bancoSha256()) || retrato.tamanho() != manifesto.bancoTamanho()) {
             throw new IllegalArgumentException("o manifesto não corresponde ao retrato do banco");
         }
+        Chave chave = chaves.atual().orElseThrow(() -> new ErroDeDominio(
+                "a senha do backup não foi definida: nenhum backup é gravado sem criptografia")).chave();
         Path sub = destino.resolve(SUBPASTA);
         Path parcial = null;
         Path definitivo = null;
@@ -198,11 +317,12 @@ public final class BackupEmZip implements CopiasDeSeguranca {
             Files.createDirectories(sub);
             limparParciaisAntigos(sub);
             definitivo = livre(sub, nome);
-            parcial = sub.resolve(definitivo.getFileName().toString().replace(EXTENSAO, PARCIAL));
-            escrever(parcial, manifesto, retrato, documento);
+            parcial = sub.resolve(definitivo.getFileName() + PARCIAL);
+            escrever(parcial, manifesto, retrato, documento, chave);
             mover(parcial, definitivo);
             parcial = null;
-            BackupEncontrado b = new BackupEncontrado(definitivo, Files.size(definitivo), manifesto);
+            BackupEncontrado b = new BackupEncontrado(definitivo, Files.size(definitivo), manifesto,
+                    Optional.of(chave.id()));
             verificar(b);
             return b;
         } catch (IOException e) {
@@ -217,27 +337,33 @@ public final class BackupEmZip implements CopiasDeSeguranca {
         }
     }
 
-    private static void escrever(Path parcial, ManifestoDeBackup m, RetratoDoBanco retrato,
-            Function<String, Path> documento) throws IOException {
-        try (FileChannel canal = FileChannel.open(parcial, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(Channels.newOutputStream(canal), BUFFER))) {
-            zip.setComment("Backup do Gestor de Matérias " + m.id());
-            zip.putNextEntry(entrada(MANIFESTO, m.criadoEm()));
-            zip.write(m.texto().getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-            copiar(retrato.arquivo(), zip, entrada(BANCO, m.criadoEm()), m.bancoSha256(), m.bancoTamanho(),
-                    "o retrato do banco mudou durante o backup");
-            for (DocumentoNoBackup d : m.contidosAqui()) {
-                Path origem = documento.apply(d.hash());
-                copiar(origem, zip, entrada(caminhoDoDocumento(d.hash()), m.criadoEm()), d.hash(), d.tamanho(),
-                        "o PDF guardado " + origem + " foi alterado fora do sistema");
+    private void escrever(Path parcial, ManifestoDeBackup m, RetratoDoBanco retrato,
+            Function<String, Path> documento, Chave chave) throws IOException {
+        try (FileChannel canal = FileChannel.open(parcial, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            OutputStream arquivo = new BufferedOutputStream(Channels.newOutputStream(canal), BUFFER);
+            try (ZipOutputStream zip = new ZipOutputStream(CifraDeBackup.cifrar(arquivo, chave, aleatorio))) {
+                escreverZip(zip, m, retrato, documento);
             }
-            zip.finish();
-            zip.flush();
             canal.force(true);
         } catch (NoSuchFileException e) {
             throw new BackupInvalido("um PDF registrado no banco não foi encontrado na guarda interna: " + e.getFile());
         }
+    }
+
+    private static void escreverZip(ZipOutputStream zip, ManifestoDeBackup m, RetratoDoBanco retrato,
+            Function<String, Path> documento) throws IOException {
+        zip.setComment("Backup do Gestor de Matérias " + m.id());
+        zip.putNextEntry(entrada(MANIFESTO, m.criadoEm()));
+        zip.write(m.texto().getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+        copiar(retrato.arquivo(), zip, entrada(BANCO, m.criadoEm()), m.bancoSha256(), m.bancoTamanho(),
+                "o retrato do banco mudou durante o backup");
+        for (DocumentoNoBackup d : m.contidosAqui()) {
+            Path origem = documento.apply(d.hash());
+            copiar(origem, zip, entrada(caminhoDoDocumento(d.hash()), m.criadoEm()), d.hash(), d.tamanho(),
+                    "o PDF guardado " + origem + " foi alterado fora do sistema");
+        }
+        zip.finish();
     }
 
     private static ZipEntry entrada(String nome, Instant quando) {
@@ -274,7 +400,8 @@ public final class BackupEmZip implements CopiasDeSeguranca {
     private static Path livre(Path pasta, String nome) {
         for (int i = 1;; i++) {
             String n = i == 1 ? nome : nome + " (" + i + ")";
-            if (!Files.exists(pasta.resolve(n + EXTENSAO)) && !Files.exists(pasta.resolve(n + PARCIAL))) {
+            if (!Files.exists(pasta.resolve(n + EXTENSAO)) && !Files.exists(pasta.resolve(n + EXTENSAO + PARCIAL))
+                    && !Files.exists(pasta.resolve(n + EXTENSAO_ANTIGA))) {
                 return pasta.resolve(n + EXTENSAO);
             }
         }
@@ -297,28 +424,36 @@ public final class BackupEmZip implements CopiasDeSeguranca {
     @Override
     public void verificar(BackupEncontrado b) {
         ManifestoDeBackup m = b.manifesto();
-        try (ZipFile zf = new ZipFile(b.arquivo().toFile())) {
-            Set<String> esperadas = new HashSet<>();
-            esperadas.add(MANIFESTO);
-            esperadas.add(BANCO);
-            m.contidosAqui().forEach(d -> esperadas.add(caminhoDoDocumento(d.hash())));
-            Set<String> encontradas = new HashSet<>();
-            zf.stream().forEach(e -> encontradas.add(e.getName()));
-            if (!encontradas.equals(esperadas)) {
-                Set<String> faltam = new HashSet<>(esperadas);
-                faltam.removeAll(encontradas);
-                throw new BackupInvalido(faltam.isEmpty() ? "o backup tem arquivos que não constam do manifesto"
-                        : "faltam " + faltam.size() + " arquivo(s) no backup");
+        Map<String, Parte> esperadas = new HashMap<>();
+        esperadas.put(BANCO, new Parte(m.bancoSha256(), m.bancoTamanho()));
+        m.contidosAqui().forEach(d -> esperadas.put(caminhoDoDocumento(d.hash()), new Parte(d.hash(), d.tamanho())));
+        try (Conteudo c = abrir(b)) {
+            if (!c.chave().equals(b.chave())) {
+                throw new BackupInvalido("o arquivo de backup foi trocado depois de listado");
             }
-            try (InputStream in = zf.getInputStream(zf.getEntry(MANIFESTO))) {
-                if (!ManifestoDeBackup.ler(new String(in.readAllBytes(), StandardCharsets.UTF_8)).equals(m)) {
-                    throw new BackupInvalido("o manifesto do arquivo mudou");
+            ZipInputStream zip = new ZipInputStream(c.zip());
+            ZipEntry e = zip.getNextEntry();
+            if (e == null || !e.getName().equals(MANIFESTO)) {
+                throw new BackupInvalido("o arquivo não tem manifesto de backup");
+            }
+            if (!ManifestoDeBackup.ler(lerTexto(zip)).equals(m)) {
+                throw new BackupInvalido("o manifesto do arquivo mudou");
+            }
+            Set<String> vistas = new HashSet<>();
+            while ((e = zip.getNextEntry()) != null) {
+                Parte p = esperadas.get(e.getName());
+                if (p == null || !vistas.add(e.getName())) {
+                    throw new BackupInvalido("o backup tem arquivos que não constam do manifesto");
+                }
+                Digest d = digest(zip);
+                if (d.tamanho() != p.tamanho() || !d.sha256().equals(p.sha256())) {
+                    throw new BackupInvalido("o conteúdo de " + e.getName() + " não confere com o manifesto");
                 }
             }
-            conferir(zf, BANCO, m.bancoSha256(), m.bancoTamanho());
-            for (DocumentoNoBackup d : m.contidosAqui()) {
-                conferir(zf, caminhoDoDocumento(d.hash()), d.hash(), d.tamanho());
+            if (vistas.size() != esperadas.size()) {
+                throw new BackupInvalido("faltam " + (esperadas.size() - vistas.size()) + " arquivo(s) no backup");
             }
+            CifraDeBackup.esgotar(c.zip()); // confere o último segmento cifrado
         } catch (ZipException e) {
             throw new BackupInvalido("arquivo de backup danificado: " + b.arquivo().getFileName() + " (" + e.getMessage() + ")");
         } catch (IOException e) {
@@ -326,20 +461,7 @@ public final class BackupEmZip implements CopiasDeSeguranca {
         }
     }
 
-    private static void conferir(ZipFile zf, String nome, String sha256, long tamanho) throws IOException {
-        MessageDigest sha = sha256();
-        long total = 0;
-        try (InputStream in = zf.getInputStream(zf.getEntry(nome))) {
-            byte[] buf = new byte[BUFFER];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                sha.update(buf, 0, n);
-                total += n;
-            }
-        }
-        if (total != tamanho || !HexFormat.of().formatHex(sha.digest()).equals(sha256)) {
-            throw new BackupInvalido("o conteúdo de " + nome + " não confere com o manifesto");
-        }
+    private record Parte(String sha256, long tamanho) {
     }
 
     @Override
@@ -392,28 +514,53 @@ public final class BackupEmZip implements CopiasDeSeguranca {
     }
 
     @Override
-    public void extrairDocumento(BackupEncontrado b, String hash, Path destino) {
-        try {
-            extrair(b, caminhoDoDocumento(hash), destino);
+    public void extrairDocumentos(BackupEncontrado b, Set<String> hashes, Supplier<Path> temporario,
+            BiConsumer<String, Path> recebido) {
+        Set<String> faltam = new HashSet<>(hashes);
+        Map<String, String> porNome = new HashMap<>();
+        hashes.forEach(h -> porNome.put(caminhoDoDocumento(h), h));
+        try (Conteudo c = abrir(b)) {
+            ZipInputStream zip = new ZipInputStream(c.zip());
+            ZipEntry e;
+            while (!faltam.isEmpty() && (e = zip.getNextEntry()) != null) {
+                String hash = porNome.get(e.getName());
+                if (hash == null || !faltam.remove(hash)) {
+                    continue;
+                }
+                Path destino = temporario.get();
+                gravarArquivo(zip, destino);
+                recebido.accept(hash, destino);
+            }
         } catch (IOException e) {
-            throw new BackupInvalido("não foi possível extrair um PDF do backup " + b.arquivo().getFileName()
+            throw new BackupInvalido("não foi possível extrair os PDFs do backup " + b.arquivo().getFileName()
                     + " (" + e.getMessage() + ")");
+        }
+        if (!faltam.isEmpty()) {
+            throw new BackupInvalido("o backup " + b.arquivo().getFileName() + " não contém " + faltam.size()
+                    + " PDF(s) do manifesto");
         }
     }
 
-    private static void extrair(BackupEncontrado b, String nome, Path destino) throws IOException {
-        try (ZipFile zf = new ZipFile(b.arquivo().toFile())) {
-            ZipEntry e = zf.getEntry(nome);
-            if (e == null) {
-                throw new BackupInvalido("o backup " + b.arquivo().getFileName() + " não contém " + nome);
+    private void extrair(BackupEncontrado b, String nome, Path destino) throws IOException {
+        try (Conteudo c = abrir(b)) {
+            ZipInputStream zip = new ZipInputStream(c.zip());
+            ZipEntry e;
+            while ((e = zip.getNextEntry()) != null) {
+                if (e.getName().equals(nome)) {
+                    gravarArquivo(zip, destino);
+                    return;
+                }
             }
-            try (InputStream in = zf.getInputStream(e);
-                    FileChannel canal = FileChannel.open(destino, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-                    OutputStream out = Channels.newOutputStream(canal)) {
-                in.transferTo(out);
-                out.flush();
-                canal.force(true);
-            }
+        }
+        throw new BackupInvalido("o backup " + b.arquivo().getFileName() + " não contém " + nome);
+    }
+
+    private static void gravarArquivo(InputStream in, Path destino) throws IOException {
+        try (FileChannel canal = FileChannel.open(destino, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                OutputStream out = Channels.newOutputStream(canal)) {
+            in.transferTo(out);
+            out.flush();
+            canal.force(true);
         }
     }
 
@@ -480,15 +627,20 @@ public final class BackupEmZip implements CopiasDeSeguranca {
     }
 
     private static Digest digest(Path arquivo) throws IOException {
+        try (InputStream in = Files.newInputStream(arquivo)) {
+            return digest(in);
+        }
+    }
+
+    /** Lê o fluxo até o fim (não o fecha). */
+    private static Digest digest(InputStream in) throws IOException {
         MessageDigest sha = sha256();
         long total = 0;
-        try (InputStream in = Files.newInputStream(arquivo)) {
-            byte[] buf = new byte[BUFFER];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                sha.update(buf, 0, n);
-                total += n;
-            }
+        byte[] buf = new byte[BUFFER];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            sha.update(buf, 0, n);
+            total += n;
         }
         return new Digest(HexFormat.of().formatHex(sha.digest()), total);
     }

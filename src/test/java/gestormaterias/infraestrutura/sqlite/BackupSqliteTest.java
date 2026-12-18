@@ -21,8 +21,6 @@ import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.SenhaIncorreta;
 import gestormaterias.infraestrutura.pdf.Pdfs;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -31,7 +29,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,6 +58,14 @@ class BackupSqliteTest {
         importar("Segundo.pdf", "segundo ficticio");
     }
 
+    static final String SENHA_DO_BACKUP = "frase longa do backup fictício";
+
+    /** Pasta e senha do backup configuradas. */
+    void configurar() {
+        backup.configurarPasta(adm, destino);
+        backup.definirSenhaDoBackup(adm, Ambiente.SENHA, SENHA_DO_BACKUP, SENHA_DO_BACKUP);
+    }
+
     void importar(String nome, String texto) {
         amb.s.rascunhos().importar(adm, Pdfs.criar(pasta.resolve(nome), 1, texto));
     }
@@ -75,10 +80,111 @@ class BackupSqliteTest {
 
     @Test
     void semPastaNadaAconteceEASituacaoAvisa() {
+        backup.definirSenhaDoBackup(adm, Ambiente.SENHA, SENHA_DO_BACKUP, SENHA_DO_BACKUP);
         assertTrue(backup.executarSeDevido().feito().isEmpty());
         assertEquals(List.of("nenhuma pasta de backup configurada: os dados não estão protegidos"),
                 backup.situacao(adm).alertas());
         assertThrows(ErroDeDominio.class, () -> backup.executarAgora(adm, TipoDeBackup.COMPLETO));
+    }
+
+    @Test
+    void semSenhaDoBackupNenhumBackupEFeito() throws IOException {
+        backup.configurarPasta(adm, destino);
+        ServicoDeBackup.Automatico a = backup.executarSeDevido();
+        assertTrue(a.feito().isEmpty());
+        assertTrue(a.falha().orElseThrow().contains("senha do backup não foi definida"));
+        assertThrows(ErroDeDominio.class, () -> backup.executarAgora(adm, TipoDeBackup.COMPLETO));
+        assertTrue(backup.historico(adm, 5).isEmpty(), "a falta de senha não enche o histórico de falhas");
+        assertTrue(backup.situacao(adm).alertas().getFirst().startsWith("a senha do backup não foi definida"));
+        assertTrue(backup.situacao(adm).senhaDefinidaEm().isEmpty());
+        assertFalse(Files.exists(destino.resolve(CopiasDeSeguranca.SUBPASTA)), "nada gravado sem criptografia");
+    }
+
+    @Test
+    void senhaDoBackupTemRegras() {
+        String curta = "curta-11chr";
+        assertThrows(ErroDeDominio.class, () -> backup.definirSenhaDoBackup(adm, Ambiente.SENHA, curta, curta));
+        assertThrows(ErroDeDominio.class,
+                () -> backup.definirSenhaDoBackup(adm, Ambiente.SENHA, SENHA_DO_BACKUP, SENHA_DO_BACKUP + "x"));
+        assertThrows(SenhaIncorreta.class,
+                () -> backup.definirSenhaDoBackup(adm, "errada", SENHA_DO_BACKUP, SENHA_DO_BACKUP));
+        assertThrows(ErroDeDominio.class,
+                () -> backup.definirSenhaDoBackup(adm, Ambiente.SENHA, Ambiente.SENHA, Ambiente.SENHA),
+                "não pode ser a senha de entrada");
+        Sessao op = amb.operador("operador1", Permissao.values());
+        assertThrows(AcessoNegado.class,
+                () -> backup.definirSenhaDoBackup(op, Ambiente.SENHA, SENHA_DO_BACKUP, SENHA_DO_BACKUP));
+        backup.definirSenhaDoBackup(adm, Ambiente.SENHA, "doze-caract.", "doze-caract.");
+        assertEquals(agora.get(), backup.senhaDefinidaEm(adm).orElseThrow());
+        var auditoria = amb.s.auditoria().listar(adm, FiltroDeAuditoria.recentes(20)).stream()
+                .filter(e -> e.acao() == AcaoAuditada.SENHA_DO_BACKUP_DEFINIDA).toList();
+        assertEquals(1, auditoria.size());
+        assertFalse(auditoria.toString().contains("doze-caract."), "a senha nunca vai para a auditoria");
+    }
+
+    @Test
+    void trocaDeSenhaForcaCompletoEMantemOsAntigosLegiveis() throws IOException {
+        configurar();
+        ManifestoDeBackup c = backup.executarSeDevido().feito().orElseThrow().manifesto();
+        avancarDias(1);
+        String nova = "outra frase longa do backup";
+        backup.definirSenhaDoBackup(adm, Ambiente.SENHA, nova, nova);
+        ManifestoDeBackup depois = backup.executarSeDevido().feito().orElseThrow().manifesto();
+        assertEquals(TipoDeBackup.COMPLETO, depois.tipo(), "nenhum incremental depende de backup de outra senha");
+        assertEquals(2, naPasta().size(), "o backup da senha anterior continua legível neste computador");
+        assertTrue(backup.verificar(adm).stream().allMatch(ServicoDeBackup.Verificacao::integro));
+        backup.prepararRestauracao(adm, Ambiente.SENHA, null, c.id());
+        backup.cancelarRestauracao(adm);
+
+        // Outro computador: sem as chaves, só com as senhas.
+        Ambiente outro = Ambiente.abrir(pasta.resolve("outro").resolve("protocolo.db"), agora::get);
+        ServicoDeBackup b2 = outro.s.backup();
+        CopiasDeSeguranca.Listagem l = b2.listar(outro.adm, destino);
+        assertTrue(l.backups().isEmpty());
+        assertEquals(2, l.trancados().size());
+        assertThrows(ErroDeDominio.class, () -> b2.desbloquear(outro.adm, destino, "nenhuma das duas senhas"));
+        assertEquals(1, b2.desbloquear(outro.adm, destino, nova));
+        assertEquals(List.of(depois.id()), b2.listar(outro.adm, destino).manifestos().stream()
+                .map(ManifestoDeBackup::id).toList());
+        assertEquals(1, b2.desbloquear(outro.adm, destino, SENHA_DO_BACKUP));
+        assertEquals(2, b2.listar(outro.adm, destino).backups().size());
+    }
+
+    @Test
+    void backupAntigoSemCriptografiaContinuaRestauravel() throws Exception {
+        configurar();
+        // Monta um backup no formato anterior (.zip sem criptografia) a partir do banco atual.
+        Path retrato = pasta.resolve("retrato.db");
+        amb.banco.retratarPara(retrato);
+        BancoSqlite.Inspecao i = BancoSqlite.inspecionar(retrato);
+        byte[] db = Files.readAllBytes(retrato);
+        String id = java.util.UUID.randomUUID().toString();
+        List<ManifestoDeBackup.DocumentoNoBackup> docs = i.documentos().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                .map(e -> new ManifestoDeBackup.DocumentoNoBackup(e.getKey(), e.getValue(), id)).toList();
+        ManifestoDeBackup m = new ManifestoDeBackup(id, TipoDeBackup.COMPLETO, agora.get().minus(Duration.ofDays(3)), null,
+                i.versao(), java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(db))
+, db.length, docs);
+        Path antigo = Files.createDirectories(destino.resolve(CopiasDeSeguranca.SUBPASTA)).resolve("2026-12-11 090000 completo.zip");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(antigo))) {
+            zip.putNextEntry(new ZipEntry("manifesto.txt"));
+            zip.write(m.texto().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("banco.db"));
+            zip.write(db);
+            for (var d : docs) {
+                zip.putNextEntry(new ZipEntry("documentos/" + d.hash().substring(0, 2) + "/" + d.hash() + ".pdf"));
+                zip.write(Files.readAllBytes(amb.armazem.caminho(d.hash())));
+            }
+        }
+        CopiasDeSeguranca.BackupEncontrado b = naPasta().getFirst();
+        assertFalse(b.cifrado());
+        assertTrue(backup.verificar(adm).getFirst().integro());
+        // O próximo incremental não usa o completo sem criptografia como base.
+        assertEquals(TipoDeBackup.COMPLETO, backup.executarAgora(adm, TipoDeBackup.INCREMENTAL).manifesto().tipo());
+        // Um PDF some da guarda e volta pela restauração do backup antigo.
+        Path perdido = amb.armazem.caminho(docs.getFirst().hash());
+        Files.delete(perdido);
+        assertEquals(1, backup.prepararRestauracao(adm, Ambiente.SENHA, null, id).pdfsRecuperados());
+        assertTrue(Files.exists(perdido));
     }
 
     @Test
@@ -104,13 +210,13 @@ class BackupSqliteTest {
 
     @Test
     void completoDepoisIncrementalSoComOsPdfsNovos() throws IOException {
-        backup.configurarPasta(adm, destino);
+        configurar();
         ServicoDeBackup.Resultado completo = backup.executarSeDevido().feito().orElseThrow();
         ManifestoDeBackup c = completo.manifesto();
         assertEquals(TipoDeBackup.COMPLETO, c.tipo());
         assertEquals(2, c.contidosAqui().size());
         assertTrue(completo.arquivo().startsWith(destino.resolve(CopiasDeSeguranca.SUBPASTA)));
-        assertEquals("2026-12-14 090000 completo.zip", completo.arquivo().getFileName().toString(),
+        assertEquals("2026-12-14 090000 completo.gmbk", completo.arquivo().getFileName().toString(),
                 "nome no horário de Brasília (fuso institucional)");
         assertTrue(backup.executarSeDevido().feito().isEmpty(), "um por dia");
 
@@ -122,10 +228,12 @@ class BackupSqliteTest {
         assertEquals(3, inc.documentos().size());
         assertEquals(1, inc.contidosAqui().size(), "só o PDF novo");
 
-        try (ZipFile zf = new ZipFile(completo.arquivo().toFile())) {
-            assertTrue(zf.getEntry("manifesto.txt") != null && zf.getEntry("banco.db") != null);
-            assertEquals(4, zf.size());
-        }
+        byte[] bruto = Files.readAllBytes(completo.arquivo());
+        assertEquals("GMBACKUP", new String(bruto, 0, 8, java.nio.charset.StandardCharsets.US_ASCII));
+        String latin = new String(bruto, java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertFalse(latin.contains("manifesto.txt") || latin.contains("banco.db") || latin.contains("SQLite format"),
+                "nada do conteúdo aparece em claro");
+        assertTrue(naPasta().stream().allMatch(CopiasDeSeguranca.BackupEncontrado::cifrado));
         assertTrue(backup.verificar(adm).stream().allMatch(ServicoDeBackup.Verificacao::integro));
 
         List<RegistroDeBackup> h = backup.historico(adm, 10);
@@ -139,55 +247,38 @@ class BackupSqliteTest {
 
         ServicoDeBackup.Resultado manual = backup.executarAgora(adm, TipoDeBackup.COMPLETO);
         assertEquals("admin", backup.historico(adm, 1).getFirst().solicitadoPor());
-        assertTrue(manual.arquivo().getFileName().toString().endsWith("completo.zip"));
+        assertTrue(manual.arquivo().getFileName().toString().endsWith("completo.gmbk"));
     }
 
     @Test
     void incrementalSemCompletoViraCompleto() {
-        backup.configurarPasta(adm, destino);
+        configurar();
         assertEquals(TipoDeBackup.COMPLETO, backup.executarAgora(adm, TipoDeBackup.INCREMENTAL).manifesto().tipo());
     }
 
     @Test
     void verificacaoDetectaArquivoAlteradoEIncompleto() throws IOException {
-        backup.configurarPasta(adm, destino);
+        configurar();
         Path arquivo = backup.executarAgora(adm, TipoDeBackup.COMPLETO).arquivo();
         avancarDias(1);
         Path segundo = backup.executarAgora(adm, TipoDeBackup.COMPLETO).arquivo();
 
-        // Troca o conteúdo de um PDF dentro do ZIP, mantendo o manifesto.
-        Path alterado = pasta.resolve("alterado.zip");
-        try (ZipFile zf = new ZipFile(arquivo.toFile()); OutputStream out = Files.newOutputStream(alterado);
-                ZipOutputStream zip = new ZipOutputStream(out)) {
-            var entradas = zf.entries();
-            boolean trocou = false;
-            while (entradas.hasMoreElements()) {
-                ZipEntry e = entradas.nextElement();
-                zip.putNextEntry(new ZipEntry(e.getName()));
-                try (InputStream in = zf.getInputStream(e)) {
-                    byte[] b = in.readAllBytes();
-                    if (!trocou && e.getName().startsWith("documentos/")) {
-                        b[b.length / 2] ^= 1;
-                        trocou = true;
-                    }
-                    zip.write(b);
-                }
-                zip.closeEntry();
-            }
-        }
-        Files.move(alterado, arquivo, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // Um bit trocado no meio do arquivo cifrado.
+        byte[] b = Files.readAllBytes(arquivo);
+        b[b.length / 2] ^= 1;
+        Files.write(arquivo, b);
         Files.write(segundo, new byte[] {1, 2, 3}); // arquivo danificado
 
         List<ServicoDeBackup.Verificacao> v = backup.verificar(adm);
         assertEquals(2, v.size());
         assertTrue(v.stream().noneMatch(ServicoDeBackup.Verificacao::integro));
-        assertTrue(v.stream().anyMatch(x -> x.problema().contains("não confere com o manifesto")), v.toString());
+        assertTrue(v.stream().anyMatch(x -> x.problema().contains("danificado")), v.toString());
         assertTrue(backup.situacao(adm).alertas().stream().anyMatch(a -> a.contains("ilegível")));
     }
 
     @Test
     void falhaFicaNoHistoricoEAparecenaSituacao() throws IOException {
-        backup.configurarPasta(adm, destino);
+        configurar();
         Files.delete(destino); // o pendrive foi retirado
         ServicoDeBackup.Automatico a = backup.executarSeDevido();
         assertTrue(a.falha().isPresent());
@@ -202,7 +293,7 @@ class BackupSqliteTest {
 
     @Test
     void retencaoApagaOsAntigosDepoisDeUmBackupBemSucedido() {
-        backup.configurarPasta(adm, destino);
+        configurar();
         for (int dia = 0; dia < 45; dia++) {
             assertTrue(backup.executarSeDevido().feito().isPresent(), "dia " + dia);
             avancarDias(1);
@@ -224,7 +315,7 @@ class BackupSqliteTest {
 
     @Test
     void restauracaoExigeSenhaEPodeSerCancelada() {
-        backup.configurarPasta(adm, destino);
+        configurar();
         String id = backup.executarAgora(adm, TipoDeBackup.COMPLETO).manifesto().id();
         assertThrows(SenhaIncorreta.class, () -> backup.prepararRestauracao(adm, "errada", null, id));
         assertFalse(backup.restauracaoAgendada());

@@ -2,12 +2,14 @@ package gestormaterias;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
 import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.backup.ManifestoDeBackup;
 import gestormaterias.dominio.backup.TipoDeBackup;
@@ -33,6 +35,7 @@ import org.sqlite.SQLiteDataSource;
  */
 class SistemaBackupTest {
     static final String SENHA = "senha-do-teste-9";
+    static final String SENHA_DO_BACKUP = "frase longa do backup fictício";
 
     @TempDir
     Path pasta;
@@ -65,6 +68,7 @@ class SistemaBackupTest {
             antes = protocolar(s, adm, pl, autor, "Antes.pdf", "Projeto anterior ao backup");
             hashPerdido = antes.vigente().documentoProtocolado();
             s.backup().configurarPasta(adm, destino);
+            s.backup().definirSenhaDoBackup(adm, SENHA, SENHA_DO_BACKUP, SENHA_DO_BACKUP);
             m = s.backup().executarAgora(adm, TipoDeBackup.COMPLETO).manifesto();
 
             Materia depois = protocolar(s, adm, pl, autor, "Depois.pdf", "Projeto posterior ao backup");
@@ -117,14 +121,21 @@ class SistemaBackupTest {
             Sessao adm = primeiroAcesso(s);
             s.tipos().cadastrar(adm, "Requerimento", "REQ", null);
             s.backup().configurarPasta(adm, destino);
+            s.backup().definirSenhaDoBackup(adm, SENHA, SENHA_DO_BACKUP, SENHA_DO_BACKUP);
             id = s.backup().executarAgora(adm, TipoDeBackup.COMPLETO).manifesto().id();
         }
         Path novo = pasta.resolve("computador-novo");
         try (Sistema sis = Sistema.abrir(novo)) {
             Servicos s = sis.servicos();
             assertTrue(s.identidade().precisaConfiguracaoInicial());
+            var trancada = s.backup().listarParaInstalacaoNova(destino);
+            assertTrue(trancada.backups().isEmpty(), "sem a senha, o computador novo não lê o backup");
+            assertEquals(1, trancada.trancados().size());
+            assertThrows(ErroDeDominio.class, () -> s.backup().desbloquearEmInstalacaoNova(destino, "senha errada qualquer"));
+            assertEquals(1, s.backup().desbloquearEmInstalacaoNova(destino, SENHA_DO_BACKUP));
             var lista = s.backup().listarParaInstalacaoNova(destino);
             assertEquals(List.of(id), lista.manifestos().stream().map(ManifestoDeBackup::id).toList());
+            assertTrue(lista.backups().getFirst().cifrado());
             s.backup().prepararRestauracaoEmInstalacaoNova(destino, id);
         }
         try (Sistema sis = Sistema.abrir(novo)) {
@@ -133,6 +144,12 @@ class SistemaBackupTest {
             Sessao adm = s.identidade().entrar("admin", SENHA);
             assertEquals(java.util.Optional.of("REQ"), s.tipos().listar(adm, false).getFirst().sigla());
             assertTrue(sis.restauracaoNaAbertura().isPresent());
+            assertTrue(s.backup().situacao(adm).alertas().stream().anyMatch(a -> a.startsWith("a senha do backup não foi definida")),
+                    "a chave fica no computador antigo: o novo pede a senha de novo");
+            assertTrue(s.backup().situacao(adm).alertas().stream().noneMatch(a -> a.contains("outra senha")),
+                    "a chave aberta com a senha ficou guardada: o backup continua legível depois de reabrir");
+            assertEquals(1, s.backup().listar(adm, destino).backups().size());
+            assertTrue(s.backup().executarSeDevido().falha().isPresent());
         }
     }
 

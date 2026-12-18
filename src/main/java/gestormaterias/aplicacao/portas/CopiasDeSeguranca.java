@@ -3,17 +3,27 @@ package gestormaterias.aplicacao.portas;
 import gestormaterias.dominio.backup.BackupInvalido;
 import gestormaterias.dominio.backup.ManifestoDeBackup;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Arquivos de backup e retrato do banco (§10).
  *
- * <p>Cada backup é um arquivo compactado na subpasta {@link #SUBPASTA} do destino, com o
- * manifesto, o banco e os PDFs. É gravado com nome provisório, forçado para o disco, renomeado e
+ * <p>Cada backup é um arquivo compactado e cifrado na subpasta {@link #SUBPASTA} do destino, com
+ * o manifesto, o banco e os PDFs. É gravado com nome provisório, forçado para o disco, renomeado e
  * conferido por inteiro (SHA-256 de cada parte) antes de ser dado como concluído.
+ *
+ * <p>A criptografia é obrigatória: sem senha do backup definida, nenhum backup é gravado. A
+ * chave derivada da senha fica guardada neste computador, para os backups automáticos; outro
+ * computador precisa da senha para abrir os backups ({@link #desbloquear}) uma vez. Os backups antigos,
+ * sem criptografia, continuam legíveis.
  *
  * <p>A restauração é feita em duas fases: com o aplicativo aberto, o banco é extraído e
  * conferido numa área de preparo e a troca é agendada; na abertura seguinte, antes de abrir o
@@ -30,11 +40,20 @@ public interface CopiasDeSeguranca {
         }
     }
 
-    /** Arquivo de backup encontrado na pasta, com o manifesto lido. */
-    record BackupEncontrado(Path arquivo, long tamanhoDoArquivo, ManifestoDeBackup manifesto) {
+    /**
+     * Arquivo de backup encontrado na pasta, com o manifesto lido.
+     *
+     * @param chave identificador da chave com que foi cifrado; vazio nos backups antigos, sem criptografia
+     */
+    record BackupEncontrado(Path arquivo, long tamanhoDoArquivo, ManifestoDeBackup manifesto, Optional<String> chave) {
         public BackupEncontrado {
             Objects.requireNonNull(arquivo, "arquivo");
             Objects.requireNonNull(manifesto, "manifesto");
+            Objects.requireNonNull(chave, "chave");
+        }
+
+        public boolean cifrado() {
+            return chave.isPresent();
         }
     }
 
@@ -42,10 +61,19 @@ public interface CopiasDeSeguranca {
     record ArquivoIlegivel(Path arquivo, String problema) {
     }
 
-    record Listagem(List<BackupEncontrado> backups, List<ArquivoIlegivel> ilegiveis) {
+    /** Backup cifrado com uma senha cuja chave este computador não tem: abre com {@link #desbloquear}. */
+    record ArquivoTrancado(Path arquivo, String chave) {
+    }
+
+    /** Senha do backup em uso: identificador da chave e quando foi definida. */
+    record SenhaDoBackup(String chave, Instant definidaEm) {
+    }
+
+    record Listagem(List<BackupEncontrado> backups, List<ArquivoIlegivel> ilegiveis, List<ArquivoTrancado> trancados) {
         public Listagem {
             backups = List.copyOf(backups);
             ilegiveis = List.copyOf(ilegiveis);
+            trancados = List.copyOf(trancados);
         }
 
         public List<ManifestoDeBackup> manifestos() {
@@ -55,6 +83,23 @@ public interface CopiasDeSeguranca {
 
     /** @throws gestormaterias.dominio.ErroDeDominio se a pasta não existir ou não aceitar gravação */
     void exigirPastaUtilizavel(Path destino);
+
+    /** Senha do backup definida neste computador, se houver. */
+    Optional<SenhaDoBackup> senhaDoBackup();
+
+    /**
+     * Define (ou troca) a senha do backup: os próximos backups são cifrados com a chave derivada
+     * dela. As chaves anteriores continuam guardadas, para abrir os backups já feitos.
+     */
+    void definirSenhaDoBackup(String senha, Instant quando);
+
+    /**
+     * Tenta a senha nos backups trancados do destino; as chaves que conferirem ficam guardadas
+     * neste computador junto com as anteriores (a senha atual não muda).
+     *
+     * @return quantos arquivos passaram a ser legíveis (zero se a senha não abrir nenhum)
+     */
+    int desbloquear(Path destino, String senha);
 
     /** Indica se o destino fica na mesma unidade de disco que a pasta de dados. */
     boolean mesmaUnidadeDosDados(Path destino);
@@ -72,7 +117,10 @@ public interface CopiasDeSeguranca {
     RetratoDoBanco retratar();
 
     /**
-     * Grava o backup na subpasta do destino e confere o arquivo gravado.
+     * Grava o backup, cifrado com a chave da senha atual, na subpasta do destino e confere o
+     * arquivo gravado.
+     *
+     * @throws gestormaterias.dominio.ErroDeDominio se a senha do backup não estiver definida
      *
      * @param nome nome do arquivo, sem extensão
      * @param documento caminho, na guarda interna, do PDF com aquele hash
@@ -100,8 +148,15 @@ public interface CopiasDeSeguranca {
      */
     RetratoDoBanco extrairBanco(BackupEncontrado backup);
 
-    /** Extrai um PDF do backup para o arquivo indicado (a conferência fica com quem chama). */
-    void extrairDocumento(BackupEncontrado backup, String hash, Path destino);
+    /**
+     * Extrai, numa só leitura do arquivo, os PDFs pedidos: cada um vai para um arquivo novo
+     * obtido de {@code temporario} e é entregue a {@code recebido} (a conferência do conteúdo
+     * fica com quem recebe).
+     *
+     * @throws BackupInvalido se algum dos PDFs pedidos não estiver no backup
+     */
+    void extrairDocumentos(BackupEncontrado backup, Set<String> hashes, Supplier<Path> temporario,
+            BiConsumer<String, Path> recebido);
 
     /**
      * Agenda a troca do banco pelo extraído, feita na próxima abertura do aplicativo.

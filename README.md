@@ -19,9 +19,9 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Cópia externa (`dominio/externa`, `aplicacao/externa`) | Implementada e testada: pasta escolhida pelo administrador, só a versão vigente (`2026/Projeto de Lei/PL 001-2026.pdf`, comprovante ao lado), atualizada em correção e retirada no cancelamento, repetição de cópias pendentes, conflito sem sobrescrever arquivo alheio, verificação e restauração |
 | Dados da Câmara (`dominio/instituicao`) | Implementados e testados: nome, departamento, município/UF, CNPJ (inclusive alfanumérico) e texto livre, com histórico; o administrador escolhe o que aparece no selo Institucional; o comprovante traz o cabeçalho da Câmara; matérias já protocoladas mantêm os dados da época, mesmo corrigidas |
 | Pesquisa e relatórios (`dominio/pesquisa`, `aplicacao/relatorios`) | Implementados e testados: pesquisa rápida e avançada em todos os exercícios, com palavras sem acento (índice FTS5); livro geral, canceladas, por tipo, por autor, produção mensal, resultado da pesquisa, correções, números escolhidos manualmente e auditoria por período, em PDF, CSV e XLSX; filtro por quem protocolou |
-| Backup e restauração (`dominio/backup`, `aplicacao/backup`, `infraestrutura/backup`) | Implementados e testados: completo semanal e incremental diário em ZIP conferido por SHA-256, retenção de 30 dias e 12 meses, avisos de atraso e falha, restauração com cópia preventiva (também num computador novo) e cópia antes de atualizar o banco |
+| Backup e restauração (`dominio/backup`, `aplicacao/backup`, `infraestrutura/backup`) | Implementados e testados: completo semanal e incremental diário, cifrados com a senha do backup (AES-256-GCM, obrigatória) e conferidos por SHA-256, retenção de 30 dias e 12 meses, avisos de atraso e falha, restauração com cópia preventiva (também num computador novo) e cópia antes de atualizar o banco |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Logo SVG no selo, confiança na cadeia de certificados (ICP-Brasil), interface definitiva, backup, relatórios de correções e de auditoria | Não iniciados |
+| Logo SVG no selo, confiança na cadeia de certificados (ICP-Brasil), interface definitiva | Não iniciados |
 
 ## Stack
 
@@ -58,7 +58,7 @@ Para o nome da Câmara no selo e no comprovante, use a opção 12 (administrador
 
 Para pesquisar e exportar relatórios, use a opção 13: R (rápida: número, "PL 12/2026" ou palavras), A (avançada, com filtros) e E (exportar, incluindo correções e números escolhidos manualmente com período, e, para administrador e suporte, o registro de auditoria). Os arquivos vão para a pasta `relatorios`, dentro da pasta de dados, ou para a que você indicar.
 
-Para o backup, use a opção 14 (administrador e suporte): P escolhe a pasta (de preferência num pendrive, HD externo ou outro computador), F faz um backup na hora, V confere todos os arquivos e R restaura um backup; a restauração é aplicada quando o console reabre, o que ele faz sozinho. O backup devido no dia é feito automaticamente ao abrir o console. Num computador novo, a configuração inicial oferece restaurar um backup antes de criar as contas.
+Para o backup, use a opção 14 (administrador e suporte): P escolhe a pasta (de preferência num pendrive, HD externo ou outro computador) e S define a senha do backup (ao menos 12 caracteres; sem ela nenhum backup é feito; guarde-a por escrito, porque sem ela os backups não abrem em outro computador), F faz um backup na hora, V confere todos os arquivos e R restaura um backup; a restauração é aplicada quando o console reabre, o que ele faz sozinho. O backup devido no dia é feito automaticamente ao abrir o console. Num computador novo, a configuração inicial oferece restaurar um backup antes de criar as contas, pedindo a senha do backup; D abre os backups de outra senha.
 
 Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 

@@ -88,7 +88,11 @@ public final class Argon2idSenhas implements CodificadorDeSenhas {
         }
     }
 
-    private static byte[] calcular(String senha, byte[] sal, Parametros p, int tamanho) {
+    /**
+     * Argon2id da senha normalizada em NFC: usado também para derivar a chave da criptografia
+     * dos backups a partir da senha do backup.
+     */
+    public static byte[] calcular(String senha, byte[] sal, Parametros p, int tamanho) {
         Argon2Parameters config = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
                 .withVersion(Argon2Parameters.ARGON2_VERSION_13)
                 .withMemoryAsKB(p.memoriaKiB())

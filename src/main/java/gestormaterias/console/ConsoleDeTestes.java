@@ -153,7 +153,7 @@ public final class ConsoleDeTestes {
         automatico.feito().ifPresent(r -> terminal.linha("Backup automático " + r.manifesto().tipo().descricao()
                 + " feito: " + r.arquivo().getFileName() + " (" + ServicoDeBackup.tamanho(r.tamanho()) + ")"
                 + (r.removidos().isEmpty() ? "" : "; " + r.removidos().size() + " antigo(s) apagado(s)") + "."));
-        automatico.falha().ifPresent(f -> terminal.linha("BACKUP AUTOMÁTICO FALHOU: " + f));
+        automatico.falha().ifPresent(f -> terminal.linha("BACKUP AUTOMÁTICO NÃO FEITO: " + f));
         ConsoleDeTestes console = new ConsoleDeTestes(sistema.servicos(), terminal, pasta);
         console.iniciar();
         if (console.reiniciar) {
@@ -1081,6 +1081,8 @@ public final class ConsoleDeTestes {
             t.linha("--- BACKUP E RESTAURAÇÃO ---");
             ServicoDeBackup.Situacao st = s.backup().situacao(sessao);
             t.linha("Pasta de backup: " + st.pasta().map(Path::toString).orElse("(não configurada)"));
+            t.linha("Senha do backup: " + st.senhaDefinidaEm().map(i -> "definida em " + dataHora(i))
+                    .orElse("NÃO DEFINIDA (nenhum backup é feito sem ela)"));
             t.linha("Último backup concluído neste banco: " + st.ultimoConcluido().map(r -> dataHora(r.concluidoEm()) + " ("
                     + r.tipo().descricao() + ", " + ServicoDeBackup.tamanho(r.tamanho()) + ")").orElse("nenhum"));
             st.ultimoNaPasta().ifPresent(i -> t.linha("Backup mais recente na pasta: " + dataHora(i)));
@@ -1094,11 +1096,13 @@ public final class ConsoleDeTestes {
             }
             t.linha("Regra: completo a cada 7 dias, incremental diário; guarda 30 dias e o último completo de cada mês por 12 meses.");
             t.linha(" P  Escolher a pasta de backup (de preferência num pendrive, HD externo ou outro computador)");
+            t.linha(" S  " + (st.senhaDefinidaEm().isPresent() ? "Trocar" : "Definir") + " a senha do backup (criptografia)");
             t.linha(" F  Fazer backup agora");
             t.linha(" L  Listar os backups da pasta");
             t.linha(" V  Verificar os backups (lê cada arquivo por inteiro)");
             t.linha(" H  Histórico de execuções");
             t.linha(" R  Restaurar um backup");
+            t.linha(" D  Abrir backups protegidos por outra senha (de outro computador ou de antes de uma troca)");
             if (agendada) {
                 t.linha(" X  Cancelar a restauração agendada");
             }
@@ -1116,6 +1120,13 @@ public final class ConsoleDeTestes {
                         t.linha("ATENÇÃO: a pasta fica no mesmo disco dos dados. Se o disco falhar, perdem-se os dados"
                                 + " e os backups juntos. Prefira um disco externo ou outro computador.");
                     }
+                });
+                case "s" -> tentar(this::definirSenhaDoBackup);
+                case "d" -> tentar(() -> {
+                    String resposta = ler("Pasta dos backups [Enter = a pasta configurada]: ");
+                    Path pasta = resposta.isBlank() ? null : caminhoDePasta(resposta);
+                    int n = s.backup().desbloquear(sessao, pasta, t.perguntarSenha("Senha do backup: "));
+                    t.linha(n + " backup(s) aberto(s); a chave fica guardada neste computador.");
                 });
                 case "f" -> tentar(() -> {
                     String tipo = ler("Tipo: C = completo, I = incremental [I]: ").toLowerCase();
@@ -1157,6 +1168,41 @@ public final class ConsoleDeTestes {
         }
     }
 
+    private void definirSenhaDoBackup() {
+        t.linha();
+        t.linha("A senha do backup protege as cópias que saem deste computador (pendrive, HD externo, rede).");
+        t.linha("Use pelo menos " + ServicoDeBackup.MINIMO_DA_SENHA + " caracteres; uma frase longa é mais fácil de lembrar.");
+        t.linha("ESCREVA A SENHA EM PAPEL E GUARDE EM LUGAR SEGURO, longe do computador.");
+        t.linha("Se o computador for perdido e ninguém souber a senha, os backups NÃO abrem: não há recuperação.");
+        t.linha("Neste computador, os backups já feitos continuam abrindo mesmo depois de uma troca de senha.");
+        String nova = t.perguntarSenha("Nova senha do backup: ");
+        String confirmacao = t.perguntarSenha("Repita a senha do backup: ");
+        String minha = t.perguntarSenha("Confirme com a SUA senha de entrada: ");
+        s.backup().definirSenhaDoBackup(sessao, minha, nova, confirmacao);
+        t.linha("Senha do backup definida. Os próximos backups serão cifrados com ela"
+                + " (depois de uma troca, o próximo é completo).");
+    }
+
+    /** Oferece a senha do backup para abrir os backups trancados da listagem; devolve a listagem atualizada. */
+    private CopiasDeSeguranca.Listagem oferecerSenha(CopiasDeSeguranca.Listagem l,
+            java.util.function.Function<String, Integer> desbloquear,
+            java.util.function.Supplier<CopiasDeSeguranca.Listagem> listar) {
+        while (!l.trancados().isEmpty()) {
+            t.linha(l.trancados().size() + " backup(s) protegido(s) por uma senha que este computador não conhece.");
+            String senha = t.perguntarSenha("Senha do backup para abri-los [Enter = seguir sem eles]: ");
+            if (senha.isEmpty()) {
+                break;
+            }
+            try {
+                t.linha(desbloquear.apply(senha) + " backup(s) aberto(s).");
+                l = listar.get();
+            } catch (ErroDeDominio e) {
+                t.linha("Não abriu: " + e.getMessage());
+            }
+        }
+        return l;
+    }
+
     private void mostrarBackup(ServicoDeBackup.Resultado r) {
         ManifestoDeBackup m = r.manifesto();
         t.linha("Backup " + m.tipo().descricao() + " gravado e conferido: " + r.arquivo());
@@ -1176,18 +1222,21 @@ public final class ConsoleDeTestes {
         }
         for (int i = 0; i < lista.size(); i++) {
             ManifestoDeBackup m = lista.get(i).manifesto();
-            t.linha(String.format("  %2d) %s  %-11s %9s  %d PDFs  %s", i + 1, dataHora(m.criadoEm()), m.tipo().descricao(),
+            t.linha(String.format("  %2d) %s  %-11s %9s  %d PDFs  %s%s", i + 1, dataHora(m.criadoEm()), m.tipo().descricao(),
                     ServicoDeBackup.tamanho(lista.get(i).tamanhoDoArquivo()), m.documentos().size(),
-                    lista.get(i).arquivo().getFileName()));
+                    lista.get(i).arquivo().getFileName(), lista.get(i).cifrado() ? "" : "  (antigo, sem criptografia)"));
         }
         l.ilegiveis().forEach(x -> t.linha("   ilegível: " + x.arquivo().getFileName() + " - " + x.problema()));
+        l.trancados().forEach(x -> t.linha("   protegido por outra senha: " + x.arquivo().getFileName()));
         return lista;
     }
 
     private void restaurar() {
         String resposta = ler("Pasta dos backups [Enter = a pasta configurada]: ");
         Path pasta = resposta.isBlank() ? null : caminhoDePasta(resposta);
-        var lista = listarBackups(s.backup().listar(sessao, pasta));
+        var l = s.backup().listar(sessao, pasta);
+        l = oferecerSenha(l, senha -> s.backup().desbloquear(sessao, pasta, senha), () -> s.backup().listar(sessao, pasta));
+        var lista = listarBackups(l);
         var escolhido = escolher(lista, "Número do backup a restaurar: ");
         if (!avisarRestauracao(escolhido.manifesto())) {
             throw new Desistencia();
@@ -1217,7 +1266,10 @@ public final class ConsoleDeTestes {
     /** Restauração antes de criar as contas, para recuperar os dados num computador novo. */
     private void restaurarEmInstalacaoNova() {
         Path pasta = caminhoDePasta(ler("Caminho completo da pasta onde estão os backups: "));
-        var lista = listarBackups(s.backup().listarParaInstalacaoNova(pasta));
+        var l = oferecerSenha(s.backup().listarParaInstalacaoNova(pasta),
+                senha -> s.backup().desbloquearEmInstalacaoNova(pasta, senha),
+                () -> s.backup().listarParaInstalacaoNova(pasta));
+        var lista = listarBackups(l);
         var escolhido = escolher(lista, "Número do backup a restaurar: ");
         t.linha("Os dados (com usuários e senhas) serão os do backup de " + dataHora(escolhido.manifesto().criadoEm()) + ".");
         if (!confirmar()) {
@@ -1225,6 +1277,7 @@ public final class ConsoleDeTestes {
         }
         t.linha("Conferindo o backup e preparando a restauração...");
         concluirPreparacao(s.backup().prepararRestauracaoEmInstalacaoNova(pasta, escolhido.manifesto().id()));
+        t.linha("Depois de entrar, defina a senha do backup neste computador (opção 14, S): sem ela, nenhum backup é feito.");
     }
 
     // ------------------------------------------------------------------ pesquisa e relatórios

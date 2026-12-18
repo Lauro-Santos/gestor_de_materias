@@ -56,14 +56,23 @@ import java.util.stream.Stream;
  *
  * <p>Configurar, fazer backup à mão, verificar e restaurar são reservados ao administrador e
  * ao suporte; restaurar exige também a senha.
+ *
+ * <p>Criptografia obrigatória, com a senha do backup escolhida pelo administrador (mínimo de
+ * {@value #MINIMO_DA_SENHA} caracteres): enquanto ela não for definida, nenhum backup é feito e a
+ * {@link #situacao} avisa. Esquecida a senha, os backups não abrem em outro computador: não há
+ * recuperação. APROVADO (2026-12-18).
  */
 public final class ServicoDeBackup {
     /** Chave da configuração com o caminho completo da pasta de backup. */
     public static final String CHAVE_PASTA = "pasta_backup";
     /** Dias sem backup concluído a partir dos quais a situação mostra alerta. */
     static final int DIAS_PARA_ALERTA = 2;
+    /** Tamanho mínimo da senha do backup, em caracteres. */
+    public static final int MINIMO_DA_SENHA = 12;
     private static final DateTimeFormatter NOME =
             DateTimeFormatter.ofPattern("uuuu-MM-dd HHmmss");
+    private static final String SEM_SENHA =
+            "a senha do backup não foi definida: nenhum backup está sendo feito";
     private static final DateTimeFormatter EXIBICAO = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
 
     private final UnidadeDeTrabalho uow;
@@ -109,8 +118,9 @@ public final class ServicoDeBackup {
      * @param ultimoNaPasta data do backup mais recente encontrado na pasta (vale mesmo depois de
      *     uma restauração, quando o histórico do banco restaurado é anterior ao próprio backup)
      */
-    public record Situacao(Optional<Path> pasta, boolean mesmaUnidade, Optional<RegistroDeBackup> ultimoConcluido,
-            Optional<Instant> ultimoNaPasta, Optional<TipoDeBackup> devido, List<String> alertas) {
+    public record Situacao(Optional<Path> pasta, boolean mesmaUnidade, Optional<Instant> senhaDefinidaEm,
+            Optional<RegistroDeBackup> ultimoConcluido, Optional<Instant> ultimoNaPasta, Optional<TipoDeBackup> devido,
+            List<String> alertas) {
         public Situacao {
             alertas = List.copyOf(alertas);
         }
@@ -172,6 +182,79 @@ public final class ServicoDeBackup {
         return mesma;
     }
 
+    /** Quando a senha do backup em uso foi definida, se houver. */
+    public Optional<Instant> senhaDefinidaEm(Sessao sessao) {
+        uow.ler(r -> exigirGestor(r, sessao));
+        return copias.senhaDoBackup().map(CopiasDeSeguranca.SenhaDoBackup::definidaEm);
+    }
+
+    /**
+     * Define ou troca a senha do backup. Exige a senha de quem está entrando. Depois de uma troca,
+     * o próximo backup é completo, para que nenhum incremental dependa de um backup de outra senha;
+     * os backups já feitos continuam restauráveis neste computador.
+     */
+    public void definirSenhaDoBackup(Sessao sessao, String senhaDoUsuario, String nova, String confirmacao) {
+        Usuario ator = uow.ler(r -> exigirGestor(r, sessao));
+        acesso.confirmarSenha(sessao, senhaDoUsuario);
+        if (nova == null || nova.isBlank()) {
+            throw new ErroDeDominio("informe a senha do backup");
+        }
+        if (nova.codePointCount(0, nova.length()) < MINIMO_DA_SENHA) {
+            throw new ErroDeDominio("a senha do backup precisa ter pelo menos " + MINIMO_DA_SENHA + " caracteres");
+        }
+        if (!nova.equals(confirmacao)) {
+            throw new ErroDeDominio("a confirmação não é igual à senha do backup");
+        }
+        if (nova.equals(senhaDoUsuario)) {
+            throw new ErroDeDominio("a senha do backup não pode ser a mesma senha de entrada no sistema");
+        }
+        boolean troca = copias.senhaDoBackup().isPresent();
+        Instant agora = relogio.agora();
+        copias.definirSenhaDoBackup(nova, agora);
+        uow.executar(r -> {
+            auditor.registrar(r, ator, AcaoAuditada.SENHA_DO_BACKUP_DEFINIDA, ObjetoAuditado.BACKUP, null, null,
+                    Map.of("senha do backup", troca ? "trocada" : "definida"),
+                    troca ? "o próximo backup será completo" : null);
+            return null;
+        });
+    }
+
+    /**
+     * Abre os backups da pasta cifrados com outra senha (feitos em outro computador ou antes de
+     * uma troca de senha): a chave fica guardada neste computador e eles passam a ser listados,
+     * verificados, restaurados e apagados pela retenção como os demais.
+     *
+     * @return quantos backups passaram a ser legíveis
+     * @throws ErroDeDominio se a senha não abrir nenhum
+     */
+    public int desbloquear(Sessao sessao, Path outraPasta, String senhaDoBackup) {
+        Path pasta = uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return outraPasta != null ? Optional.of(outraPasta) : pasta(r);
+        }).orElseThrow(() -> new ErroDeDominio("escolha antes a pasta de backup"));
+        return desbloquear(pasta, senhaDoBackup);
+    }
+
+    /** {@link #desbloquear(Sessao, Path, String)} numa instalação nova, sem usuários. */
+    public int desbloquearEmInstalacaoNova(Path pasta, String senhaDoBackup) {
+        exigirInstalacaoNova();
+        return desbloquear(pasta, senhaDoBackup);
+    }
+
+    private int desbloquear(Path pasta, String senha) {
+        if (senha == null || senha.isEmpty()) {
+            throw new ErroDeDominio("informe a senha do backup");
+        }
+        if (copias.listar(pasta).trancados().isEmpty()) {
+            throw new ErroDeDominio("não há backups protegidos por outra senha nesta pasta");
+        }
+        int abertos = copias.desbloquear(pasta, senha);
+        if (abertos == 0) {
+            throw new ErroDeDominio("a senha não abre nenhum dos backups desta pasta");
+        }
+        return abertos;
+    }
+
     // ------------------------------------------------------------------ execução
 
     /**
@@ -194,6 +277,9 @@ public final class ServicoDeBackup {
         if (uow.ler(ServicoDeBackup::pasta).isEmpty()) {
             return Automatico.nada();
         }
+        if (copias.senhaDoBackup().isEmpty()) {
+            return new Automatico(Optional.empty(), Optional.of(SEM_SENHA));
+        }
         try {
             return new Automatico(executar(null, null), Optional.empty());
         } catch (RuntimeException e) {
@@ -205,6 +291,9 @@ public final class ServicoDeBackup {
     private synchronized Optional<Resultado> executar(Usuario ator, TipoDeBackup pedido) {
         Path pasta = uow.ler(ServicoDeBackup::pasta).orElseThrow(
                 () -> new ErroDeDominio("escolha antes a pasta de backup"));
+        if (copias.senhaDoBackup().isEmpty()) {
+            throw new ErroDeDominio("defina antes a senha do backup: nenhum backup é gravado sem criptografia");
+        }
         Instant inicio = relogio.agora();
         TipoDeBackup tipo = pedido == null ? TipoDeBackup.COMPLETO : pedido;
         try {
@@ -218,8 +307,12 @@ public final class ServicoDeBackup {
                 tipo = devido.get();
             }
             Optional<ManifestoDeBackup> base = PoliticaDeBackup.ultimoCompleto(existentes.manifestos());
-            if (base.isEmpty()) {
-                tipo = TipoDeBackup.COMPLETO;
+            Optional<String> chaveAtual = copias.senhaDoBackup().map(CopiasDeSeguranca.SenhaDoBackup::chave);
+            boolean baseDaMesmaSenha = base.flatMap(m -> existentes.backups().stream()
+                    .filter(b -> b.manifesto().id().equals(m.id())).findFirst())
+                    .map(b -> b.chave().equals(chaveAtual)).orElse(false);
+            if (!baseDaMesmaSenha) {
+                tipo = TipoDeBackup.COMPLETO; // sem completo, ou o último é de outra senha ou sem criptografia
             }
             BackupEncontrado gravado = gravar(pasta, tipo, tipo == TipoDeBackup.INCREMENTAL ? base.get() : null, inicio);
             ManifestoDeBackup m = gravado.manifesto();
@@ -323,6 +416,10 @@ public final class ServicoDeBackup {
         boolean mesma = false;
         Optional<TipoDeBackup> devido = Optional.empty();
         Optional<Instant> naPasta = Optional.empty();
+        Optional<Instant> senha = copias.senhaDoBackup().map(CopiasDeSeguranca.SenhaDoBackup::definidaEm);
+        if (senha.isEmpty()) {
+            alertas.add(SEM_SENHA + " (defina-a no menu de backup)");
+        }
         if (lido.pasta().isEmpty()) {
             alertas.add("nenhuma pasta de backup configurada: os dados não estão protegidos");
         } else {
@@ -337,6 +434,10 @@ public final class ServicoDeBackup {
                 naPasta = l.manifestos().stream().map(ManifestoDeBackup::criadoEm).max(Instant::compareTo);
                 if (!l.ilegiveis().isEmpty()) {
                     alertas.add(l.ilegiveis().size() + " arquivo(s) ilegível(is) na pasta de backup (use a verificação)");
+                }
+                if (!l.trancados().isEmpty()) {
+                    alertas.add(l.trancados().size() + " backup(s) da pasta protegido(s) por outra senha: "
+                            + "só abrem com aquela senha");
                 }
             } catch (ErroDeDominio e) {
                 alertas.add("pasta de backup inacessível: " + e.getMessage());
@@ -356,7 +457,7 @@ public final class ServicoDeBackup {
                 }
             }
         }
-        return new Situacao(lido.pasta(), mesma, lido.ultimo(), naPasta, devido, alertas);
+        return new Situacao(lido.pasta(), mesma, senha, lido.ultimo(), naPasta, devido, alertas);
     }
 
     public List<RegistroDeBackup> historico(Sessao sessao, int limite) {
@@ -392,6 +493,8 @@ public final class ServicoDeBackup {
             v.add(new Verificacao(b.arquivo(), Optional.of(b.manifesto()), problema));
         }
         l.ilegiveis().forEach(i -> v.add(new Verificacao(i.arquivo(), Optional.empty(), i.problema())));
+        l.trancados().forEach(t -> v.add(new Verificacao(t.arquivo(), Optional.empty(),
+                "protegido por outra senha: informe-a para verificar")));
         return v;
     }
 
@@ -462,27 +565,17 @@ public final class ServicoDeBackup {
             if (!banco.documentos().keySet().equals(doManifesto)) {
                 throw new BackupInvalido("o banco do backup e o manifesto não registram os mesmos PDFs");
             }
-            int recuperados = 0;
+            Map<String, Set<String>> faltantes = new LinkedHashMap<>();
             for (DocumentoNoBackup d : m.documentos()) {
-                if (presente(d.hash())) {
-                    continue;
-                }
-                Path tmp = armazem.novoTemporario();
-                try {
-                    copias.extrairDocumento(porId.get(d.origemId()), d.hash(), tmp);
-                    ArmazemDeDocumentos.Recebido recebido = armazem.adotar(tmp);
-                    if (!recebido.hash().equals(d.hash())) {
-                        throw new BackupInvalido("um PDF do backup não confere com o manifesto: " + d.hash());
-                    }
-                    armazem.promover(recebido);
-                } finally {
-                    armazem.descartar(new ArmazemDeDocumentos.Recebido(d.hash(), 0, tmp)); // sobra, se houver
-                }
                 if (!presente(d.hash())) {
-                    throw new ErroDeDominio("o PDF " + d.hash() + " da guarda interna foi alterado fora do sistema e "
-                            + "não pode ser substituído; procure o suporte");
+                    faltantes.computeIfAbsent(d.origemId(), k -> new java.util.HashSet<>()).add(d.hash());
                 }
-                recuperados++;
+            }
+            int recuperados = 0;
+            for (Map.Entry<String, Set<String>> f : faltantes.entrySet()) {
+                copias.extrairDocumentos(porId.get(f.getKey()), f.getValue(), armazem::novoTemporario,
+                        this::recolocar);
+                recuperados += f.getValue().size();
             }
             int pdfsRecolocados = recuperados;
             Map<String, String> info = new LinkedHashMap<>();
@@ -522,6 +615,23 @@ public final class ServicoDeBackup {
             r.copiasExternas().marcarTodasPendentes("conferência depois da restauração de backup", relogio.agora());
             return null;
         });
+    }
+
+    /** Recoloca na guarda interna um PDF extraído do backup, conferindo o conteúdo. */
+    private void recolocar(String hash, Path tmp) {
+        try {
+            ArmazemDeDocumentos.Recebido recebido = armazem.adotar(tmp);
+            if (!recebido.hash().equals(hash)) {
+                throw new BackupInvalido("um PDF do backup não confere com o manifesto: " + hash);
+            }
+            armazem.promover(recebido);
+        } finally {
+            armazem.descartar(new ArmazemDeDocumentos.Recebido(hash, 0, tmp)); // sobra, se houver
+        }
+        if (!presente(hash)) {
+            throw new ErroDeDominio("o PDF " + hash + " da guarda interna foi alterado fora do sistema e "
+                    + "não pode ser substituído; procure o suporte");
+        }
     }
 
     private boolean presente(String hash) {
