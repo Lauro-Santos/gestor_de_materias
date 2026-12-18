@@ -161,13 +161,15 @@ public record VersaoDaMateria(
         if (!Objects.equals(atual.documentoOriginal(), documentoOriginal)) {
             d.add(CampoCorrigivel.PDF_ORIGINAL);
         }
-        // Selo só se compara quando as duas versões têm selo; passar a ter ou deixar de ter selo
-        // é consequência da troca do PDF original (assinado recebe comprovante).
-        if (atual.documentoProtocolado() == null && atual.documentoOriginal() != null && selo != null
-                && atual.documentoOriginal().equals(documentoOriginal)) {
-            // Versão anterior ao módulo do selo: definir o selo é corrigir modelo e posição.
+        // Com o mesmo PDF original, passar a ter selo (versão anterior ao módulo do selo, ou PDF
+        // assinado que tinha comprovante) corrige modelo e posição; deixar de ter selo muda a
+        // aparência. Com outro PDF, essas mudanças são consequência da troca do PDF.
+        boolean mesmoPdf = atual.documentoOriginal() != null && atual.documentoOriginal().equals(documentoOriginal);
+        if (mesmoPdf && atual.selo() == null && selo != null) {
             d.add(CampoCorrigivel.APARENCIA_SELO);
             d.add(CampoCorrigivel.POSICAO_SELO);
+        } else if (mesmoPdf && atual.selo() != null && selo == null) {
+            d.add(CampoCorrigivel.APARENCIA_SELO);
         } else if (atual.selo() != null && selo != null) {
             if (atual.selo().modelo() != selo.modelo()) {
                 d.add(CampoCorrigivel.APARENCIA_SELO);

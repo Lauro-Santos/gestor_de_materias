@@ -55,8 +55,10 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
     public void selar(Path original, Path destino, ConfiguracaoDoSelo cfg, ConteudoDoSelo conteudo) {
         int paginas;
         try (PDDocument doc = Loader.loadPDF(original.toFile())) {
-            if (doc.isEncrypted() || !doc.getSignatureDictionaries().isEmpty()) {
-                throw new IllegalStateException("PDF assinado ou protegido recebe comprovante, não selo");
+            // PDF assinado pode receber o selo (revisão incremental, que não toca nos bytes
+            // assinados); quem decide se ele é entregue é a validação das assinaturas (§4).
+            if (doc.isEncrypted()) {
+                throw new IllegalStateException("PDF protegido recebe comprovante, não selo");
             }
             paginas = doc.getNumberOfPages();
             cfg.exigirPaginas(paginas);
@@ -306,9 +308,13 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
             campo(l, normal, negrito, "Páginas", String.valueOf(d.paginas()));
             campo(l, normal, negrito, "Assinaturas digitais encontradas", String.valueOf(d.assinaturas()));
             campo(l, normal, negrito, "SHA-256 do arquivo", d.hashOriginal());
+            if (d.motivo() != null) {
+                campo(l, normal, negrito, "Selo não aplicado", d.motivo());
+            }
             l.add(new Object[] {normal, 9f, "O documento foi recebido e arquivado sem nenhuma alteração, para preservar "
-                    + "as assinaturas digitais. Por isso este comprovante é emitido em separado, sem selo no "
-                    + "documento. A impressão digital SHA-256 acima identifica o arquivo exato que foi protocolado.", 14f});
+                    + "o arquivo e as suas assinaturas digitais. Por isso este comprovante é emitido em separado, sem "
+                    + "selo no documento. A impressão digital SHA-256 acima identifica o arquivo exato que foi "
+                    + "protocolado.", 14f});
             try (PDPageContentStream cs = new PDPageContentStream(doc, p)) {
                 float y = PDRectangle.A4.getHeight() - 25 * MM;
                 for (Object[] item : l) {

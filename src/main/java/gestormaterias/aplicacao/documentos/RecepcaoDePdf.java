@@ -6,6 +6,9 @@ import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.selo.AvaliacaoDoSelo;
 import gestormaterias.dominio.documentos.AnaliseDePdf;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.documentos.DocumentoDuplicado;
@@ -20,6 +23,8 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Entrada de PDFs no sistema, comum à importação (rascunho) e à correção do PDF original.
@@ -35,9 +40,11 @@ public final class RecepcaoDePdf {
     private final Relogio relogio;
     private final GeradorDeSelo gerador;
     private final CalendarioInstitucional calendario;
+    private final ValidadorDeAssinaturas validador;
 
     public RecepcaoDePdf(ArmazemDeDocumentos armazem, AnalisadorDePdf analisador, GeradorDeSelo gerador,
-            Relogio relogio, CalendarioInstitucional calendario) {
+            ValidadorDeAssinaturas validador, Relogio relogio, CalendarioInstitucional calendario) {
+        this.validador = Objects.requireNonNull(validador);
         this.armazem = Objects.requireNonNull(armazem);
         this.analisador = Objects.requireNonNull(analisador);
         this.gerador = Objects.requireNonNull(gerador);
@@ -48,12 +55,35 @@ public final class RecepcaoDePdf {
     // ------------------------------------------------------------------ emissão
 
     /**
-     * Forma de entrega para o PDF original (§4). PDF assinado ou protegido pelo autor recebe
-     * comprovante separado: sem o validador de assinaturas (DSS), não há como confirmar que o
-     * selo seria aceito, e o documento não pode ser comprometido.
+     * Por que o PDF nunca recebe o selo, se for o caso (§4): protegido (criptografado), ou
+     * assinatura certificadora que não permite anotações (DocMDP P1 ou P2). Esses PDFs recebem
+     * comprovante separado sem nem tentar o selo.
      */
-    public static FormaDeEntrega formaPara(Documento original) {
-        return original.assinado() || original.protegido() ? FormaDeEntrega.COMPROVANTE : FormaDeEntrega.SELO;
+    public static Optional<String> impedimento(Documento d) {
+        if (d.protegido()) {
+            return Optional.of("o PDF é protegido (criptografado) e não pode ser alterado");
+        }
+        if (d.docMdp() != null && d.docMdp() == 1) {
+            return Optional.of("a assinatura certifica o documento sem permitir alterações (DocMDP P1)");
+        }
+        if (d.docMdp() != null && d.docMdp() == 2) {
+            return Optional.of("a assinatura certifica o documento sem permitir anotações (DocMDP P2)");
+        }
+        return Optional.empty();
+    }
+
+    /** Forma de entrega esperada antes da emissão. */
+    public static FormaDeEntrega formaPrevista(Documento d) {
+        return impedimento(d).isPresent() ? FormaDeEntrega.COMPROVANTE : FormaDeEntrega.SELO;
+    }
+
+    /**
+     * PDF assinado sem impedimento: o selo é gravado e as assinaturas são validadas; se a
+     * validação não confirmar que elas continuam íntegras e que o selo é alteração permitida, a
+     * entrega passa a ser o comprovante (§4).
+     */
+    public static boolean dependeDaValidacao(Documento d) {
+        return d.assinado() && impedimento(d).isEmpty();
     }
 
     /** O que o selo e o comprovante mostram. */
@@ -61,47 +91,84 @@ public final class RecepcaoDePdf {
             String ementa, List<String> autores, String nomeArquivo) {}
 
     /**
-     * Gera, confere e guarda o PDF protocolado: o original com selo ou o comprovante. Sempre a
-     * partir do original guardado, nunca sobre um selo anterior (§6). Devolve o documento ainda
-     * não registrado no banco.
+     * PDF protocolado emitido.
+     *
+     * @param selo configuração aplicada; nula quando a entrega é o comprovante
+     * @param motivo por que o selo não foi aplicado (nulo se foi, ou se o comprovante foi pedido)
      */
-    public Documento emitir(Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados) {
+    public record Emissao(Documento documento, FormaDeEntrega forma, ConfiguracaoDoSelo selo, String motivo) {}
+
+    /** Prévia gerada e a forma de entrega que ela mostra. */
+    public record Previa(Path arquivo, FormaDeEntrega forma, String motivo) {}
+
+    private record Gerado(FormaDeEntrega forma, String motivo) {}
+
+    /**
+     * Gera, confere e guarda o PDF protocolado. Sempre a partir do original guardado, nunca sobre
+     * um selo anterior (§6). Devolve o documento ainda não registrado no banco.
+     *
+     * @param selo configuração pedida; nula para emitir o comprovante
+     * @throws ErroDeDominio se o selo ficaria sobre a marca de uma assinatura ou outra anotação
+     */
+    public Emissao emitir(Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados) {
         armazem.conferir(original.hash());
         Path temporario = armazem.novoTemporario();
-        Recebido gerado = null;
+        Recebido recebido = null;
         try {
-            gerarEm(temporario, original, selo, dados, false);
-            gerado = armazem.adotar(temporario);
-            return guardar(gerado);
+            Gerado g = gerarEm(temporario, original, selo, dados, false);
+            recebido = armazem.adotar(temporario);
+            Documento doc = guardar(recebido);
+            return new Emissao(doc, g.forma(), g.forma() == FormaDeEntrega.SELO ? selo : null, g.motivo());
         } finally {
-            if (gerado != null) {
-                armazem.descartar(gerado);
+            if (recebido != null) {
+                armazem.descartar(recebido);
             } else {
-                try {
-                    java.nio.file.Files.deleteIfExists(temporario);
-                } catch (java.io.IOException e) {
-                    // sobra na área temporária; é apagado na próxima abertura
-                }
+                apagar(temporario); // sobra na área temporária se falhar; é apagado na próxima abertura
             }
         }
     }
 
     /** Prévia (não oficial) do que será emitido, num arquivo que pode ser aberto e sobrescrito. */
-    public Path previa(String nome, Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados) {
+    public Previa previa(String nome, Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados) {
         Path destino = armazem.previa(nome);
-        gerarEm(destino, original, selo, dados, true);
-        return destino;
+        Gerado g = gerarEm(destino, original, selo, dados, true);
+        return new Previa(destino, g.forma(), g.motivo());
     }
 
-    private void gerarEm(Path destino, Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao d, boolean previa) {
+    private Gerado gerarEm(Path destino, Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao d,
+            boolean previa) {
         String dataHora = calendario.local(d.dataOficial()).format(DATA_HORA);
-        if (formaPara(original) == FormaDeEntrega.SELO) {
-            gerador.selar(armazem.caminho(original.hash()), destino, selo,
-                    new ConteudoDoSelo(d.protocoloGeral(), d.identificacao(), dataHora));
-        } else {
-            gerador.comprovante(destino, new DadosDoComprovante(d.protocoloGeral(), d.identificacao(), d.tipoNome(),
-                    dataHora, d.ementa(), d.autores(), d.nomeArquivo(), original.hash(), original.paginas(),
-                    original.assinaturas()), previa);
+        Path origem = armazem.caminho(original.hash());
+        String motivo = impedimento(original).orElse(null);
+        if (selo != null && motivo == null) {
+            gerador.selar(origem, destino, selo, new ConteudoDoSelo(d.protocoloGeral(), d.identificacao(), dataHora));
+            if (!original.assinado()) {
+                return new Gerado(FormaDeEntrega.SELO, null);
+            }
+            AvaliacaoDoSelo a = validador.avaliar(origem, destino);
+            if (a.aceita()) {
+                return new Gerado(FormaDeEntrega.SELO, null);
+            }
+            apagar(destino);
+            if (!a.paginasSobrepostas().isEmpty()) {
+                throw new ErroDeDominio("o selo ficaria sobre a marca visível de uma assinatura ou outra anotação ("
+                        + (a.paginasSobrepostas().size() == 1 ? "página " : "páginas ")
+                        + a.paginasSobrepostas().stream().map(String::valueOf).collect(Collectors.joining(", "))
+                        + "); escolha outra posição para o selo");
+            }
+            motivo = a.motivo();
+        }
+        gerador.comprovante(destino, new DadosDoComprovante(d.protocoloGeral(), d.identificacao(), d.tipoNome(),
+                dataHora, d.ementa(), d.autores(), d.nomeArquivo(), original.hash(), original.paginas(),
+                original.assinaturas(), motivo), previa);
+        return new Gerado(FormaDeEntrega.COMPROVANTE, motivo);
+    }
+
+    private static void apagar(Path p) {
+        try {
+            java.nio.file.Files.deleteIfExists(p);
+        } catch (java.io.IOException e) {
+            // arquivo temporário ou de prévia; é sobrescrito ou apagado depois
         }
     }
 

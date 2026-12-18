@@ -507,8 +507,11 @@ public final class ConsoleDeTestes {
             t.linha("  Ementa: " + r.ementa().orElse("(não informada)"));
             t.linha("  Autores: " + (r.autorIds().isEmpty() ? "(não informados)"
                     : r.autorIds().stream().map(this::nomeDoAutor).collect(Collectors.joining("; "))));
-            boolean comSelo = RecepcaoDePdf.formaPara(doc) == FormaDeEntrega.SELO;
-            t.linha("  Entrega: " + RecepcaoDePdf.formaPara(doc).descricao());
+            boolean comSelo = RecepcaoDePdf.formaPrevista(doc) == FormaDeEntrega.SELO;
+            t.linha("  Entrega: " + RecepcaoDePdf.impedimento(doc).map(m -> FormaDeEntrega.COMPROVANTE.descricao() + " (" + m + ")")
+                    .orElse(RecepcaoDePdf.dependeDaValidacao(doc)
+                            ? "PDF com selo, se a validação das assinaturas permitir; senão, comprovante separado"
+                            : FormaDeEntrega.SELO.descricao()));
             if (comSelo) {
                 t.linha("  Selo: " + r.selo().descricao());
             }
@@ -533,12 +536,26 @@ public final class ConsoleDeTestes {
                     }
                 }
                 case "v" -> {
-                    Path previa = s.rascunhos().previa(sessao, r.id());
+                    RecepcaoDePdf.Previa previa;
+                    try {
+                        previa = s.rascunhos().previa(sessao, r.id());
+                    } catch (ErroDeDominio e) {
+                        t.linha(">> Não foi possível: " + e.getMessage()); // continua no rascunho
+                        continue;
+                    }
                     t.linha("Prévia gerada (abra no leitor de PDF; é sobrescrita a cada nova prévia):");
-                    t.linha("  " + previa);
+                    t.linha("  " + previa.arquivo());
+                    t.linha("  Entrega: " + previa.forma().descricao()
+                            + (previa.motivo() == null ? "" : ". Selo não aplicado: " + previa.motivo()));
                 }
                 case "p" -> {
-                    Materia m = s.materias().protocolar(sessao, r.id());
+                    Materia m;
+                    try {
+                        m = s.materias().protocolar(sessao, r.id());
+                    } catch (ErroDeDominio e) {
+                        t.linha(">> Não foi possível: " + e.getMessage() + " (nenhum número foi consumido)");
+                        continue;
+                    }
                     VersaoDaMateria v = m.vigente();
                     t.linha();
                     t.linha("PROTOCOLADA: " + v.identificacao() + "   protocolo geral " + v.protocoloGeral()
@@ -642,8 +659,9 @@ public final class ConsoleDeTestes {
 
     private void avisarAssinatura(Documento doc) {
         if (doc.assinado()) {
-            t.linha("  ATENÇÃO: PDF assinado digitalmente. O original fica guardado intacto; a aplicação do selo");
-            t.linha("  em PDF assinado será tratada no módulo do selo (§4).");
+            t.linha("  PDF assinado digitalmente. O original fica guardado intacto. O selo só é entregue se a");
+            t.linha("  validação confirmar que as assinaturas continuam íntegras e o permitem (a confiança no");
+            t.linha("  certificado não é verificada aqui).");
         }
     }
 
@@ -822,9 +840,12 @@ public final class ConsoleDeTestes {
         String respPdf = ler("Substituir o PDF original: caminho do novo arquivo [manter " + atualPdf + "]: ");
         if (!respPdf.isBlank()) {
             c.pdfOriginal(caminho(respPdf));
-        } else if (v.selo() != null || (v.pdfOriginal().isPresent() && v.documentoProtocolado() == null)) {
+        } else if (v.pdfOriginal().isPresent() && RecepcaoDePdf.impedimento(
+                s.rascunhos().documento(sessao, v.documentoOriginal()).orElseThrow()).isEmpty()) {
             ConfiguracaoDoSelo atual = v.selo() != null ? v.selo() : ConfiguracaoDoSelo.PADRAO;
-            t.linha("Selo atual: " + (v.selo() != null ? atual.descricao() : "nenhum (protocolada antes do selo)"));
+            t.linha("Selo atual: " + (v.selo() != null ? atual.descricao()
+                    : v.documentoProtocolado() == null ? "nenhum (protocolada antes do selo)"
+                    : "nenhum (entregue com comprovante; o selo será validado contra as assinaturas)"));
             if (t.perguntar("Corrigir o selo (modelo ou posição)? (S/N): ").equalsIgnoreCase("s")) {
                 int paginas = s.rascunhos().documento(sessao, v.documentoOriginal()).orElseThrow().paginas();
                 c.selo(lerSelo(atual, paginas));

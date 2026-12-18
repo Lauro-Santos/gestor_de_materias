@@ -116,8 +116,17 @@ class GeradorDeSeloPdfBoxTest {
     }
 
     @Test
-    void naoSelaPdfAssinado() {
-        Path o = Pdfs.assinado(pasta.resolve("a.pdf"), "assinado", null);
+    void selaPdfAssinadoSemTocarNosBytesAssinados() throws Exception {
+        Path o = Pdfs.assinadoDeVerdade(pasta.resolve("a.pdf"), "assinado", null, null);
+        Path s = pasta.resolve("s.pdf");
+        gerador.selar(o, s, ConfiguracaoDoSelo.PADRAO, CONTEUDO);
+        byte[] original = java.nio.file.Files.readAllBytes(o);
+        assertArrayEquals(original, java.util.Arrays.copyOf(java.nio.file.Files.readAllBytes(s), original.length));
+    }
+
+    @Test
+    void naoSelaPdfProtegido() {
+        Path o = Pdfs.protegido(pasta.resolve("p.pdf"), "protegido", "");
         assertThrows(IllegalStateException.class,
                 () -> gerador.selar(o, pasta.resolve("s.pdf"), ConfiguracaoDoSelo.PADRAO, CONTEUDO));
     }
@@ -128,7 +137,7 @@ class GeradorDeSeloPdfBoxTest {
         String hash = "ab".repeat(32);
         gerador.comprovante(saida, new DadosDoComprovante("045/2026", "PL 012/2026", "Projeto de Lei",
                 "15/12/2026 10:15", "Dispõe sobre a denominação da praça central e dá outras providências.",
-                List.of("Vereadora Ana Lima", "Vereador Bruno Costa"), "projeto assinado.pdf", hash, 3, 2), false);
+                List.of("Vereadora Ana Lima", "Vereador Bruno Costa"), "projeto assinado.pdf", hash, 3, 2, "a assinatura certifica o documento sem permitir anotações (DocMDP P2)"), false);
         try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
             assertEquals(1, doc.getNumberOfPages());
             String texto = new PDFTextStripper().getText(doc).replaceAll("\\s+", "");

@@ -18,6 +18,17 @@ dependencies {
     implementation 'org.flywaydb:flyway-core:13.14.0'
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
     implementation 'org.apache.pdfbox:pdfbox:3.0.8'
+    // Validação de assinaturas e classificação das alterações no PDF (DSS, Comissão Europeia),
+    // a mesma usada na prova de conceito (poc/RELATORIO.md). Bouncy Castle alinhado à versão acima.
+    def dss = '6.5.1'
+    implementation "eu.europa.ec.joinup.sd-dss:dss-pades-pdfbox:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-validation:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-utils-apache-commons:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-crl-parser-x509crl:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-policy-jaxb:${dss}"
+    implementation "eu.europa.ec.joinup.sd-dss:dss-cms-object:${dss}"
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcutil-jdk18on:1.87'
     runtimeOnly 'org.slf4j:slf4j-nop:2.0.17'
 
     testImplementation platform('org.junit:junit-bom:5.13.4')

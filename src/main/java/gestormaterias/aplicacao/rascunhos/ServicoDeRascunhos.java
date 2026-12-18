@@ -134,9 +134,10 @@ public final class ServicoDeRascunhos {
 
     /**
      * Prévia provisória (RF111): o PDF com o selo, ou o comprovante, com números fictícios
-     * "000" e a data e hora atuais. Não consome número e não é arquivo oficial.
+     * "000" e a data e hora atuais. Não consome número e não é arquivo oficial. Em PDF assinado,
+     * as assinaturas são validadas como no protocolo, e a prévia mostra a entrega que resultará.
      */
-    public Path previa(Sessao sessao, String rascunhoId) {
+    public RecepcaoDePdf.Previa previa(Sessao sessao, String rascunhoId) {
         record Dados(Rascunho rascunho, Documento documento, TipoDeMateria tipo, List<String> autores) {}
         Dados d = uow.ler(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);

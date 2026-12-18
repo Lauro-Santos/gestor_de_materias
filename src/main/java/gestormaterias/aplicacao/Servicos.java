@@ -17,6 +17,7 @@ import gestormaterias.aplicacao.portas.CodificadorDeSenhas;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.dominio.CalendarioInstitucional;
 
@@ -34,9 +35,9 @@ public record Servicos(
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
-            GeradorDeSelo gerador, ArquivosExternos externos) {
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
-        RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, relogio, calendario);
+        RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
         return new Servicos(
                 calendario,

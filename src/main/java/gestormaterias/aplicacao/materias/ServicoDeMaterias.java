@@ -140,22 +140,21 @@ public final class ServicoDeMaterias {
         boolean confirmada = false;
         try {
             // Etapa 2, fora de transação: gerar, conferir e guardar o PDF protocolado.
-            Documento protocolado = null;
-            FormaDeEntrega forma = null;
-            ConfiguracaoDoSelo selo = null;
+            // PDF assinado: o selo só é entregue se a validação das assinaturas o aceitar (§4).
+            RecepcaoDePdf.Emissao emissao = null;
             if (e1.original() != null) {
-                forma = RecepcaoDePdf.formaPara(e1.original());
-                selo = forma == FormaDeEntrega.SELO ? rascunho.selo() : null;
+                ConfiguracaoDoSelo pedido = RecepcaoDePdf.impedimento(e1.original()).isPresent() ? null : rascunho.selo();
                 int ex = reserva.escopoGeral().exercicio();
-                protocolado = recepcao.emitir(e1.original(), selo, new RecepcaoDePdf.DadosDaEmissao(
+                emissao = recepcao.emitir(e1.original(), pedido, new RecepcaoDePdf.DadosDaEmissao(
                         FormatoNumero.formatar(reserva.numeroGeral(), ex, null),
                         FormatoNumero.formatar(reserva.numeroMateria(), ex, e1.tipo().sigla().orElse(null)),
                         e1.tipo().nome(), reserva.reservadaEm(), Textos.limpar(ementa),
                         e1.autores().stream().map(AutorDaVersao::nome).toList(), rascunho.nomeArquivo()));
             }
-            Documento emitido = protocolado;
-            FormaDeEntrega formaFinal = forma;
-            ConfiguracaoDoSelo seloFinal = selo;
+            RecepcaoDePdf.Emissao em = emissao;
+            Documento emitido = em == null ? null : em.documento();
+            FormaDeEntrega formaFinal = em == null ? null : em.forma();
+            ConfiguracaoDoSelo seloFinal = em == null ? null : em.selo();
             Materia protocolada = uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
                 numeracao.confirmar(r, reserva);
@@ -188,6 +187,9 @@ public final class ServicoDeMaterias {
                     r.rascunhos().salvar(ra);
                 }
                 Map<String, String> depois = descrever(v1);
+                if (em != null && em.motivo() != null) {
+                    depois.put(MOTIVO_COMPROVANTE, em.motivo());
+                }
                 if (ra != null) {
                     depois.put("rascunho", ra.id());
                 }
@@ -300,28 +302,30 @@ public final class ServicoDeMaterias {
                 nomePdf = nomeDoNovoPdf;
             }
 
-            // Selo: forma de entrega decorre do PDF original; a configuração pode ser corrigida.
-            FormaDeEntrega forma = null;
-            ConfiguracaoDoSelo selo = null;
+            // Selo pedido. A forma de entrega da versão atual é mantida, salvo troca do PDF original
+            // ou pedido expresso de selo: uma correção de ementa não muda comprovante para selo.
+            ConfiguracaoDoSelo pedido = null;
             Documento original = pdf == null ? null : r.documentos().buscar(pdf).orElseThrow();
             if (original == null) {
                 if (c.selo() != null) {
                     throw new ErroDeDominio("a matéria não tem PDF; não há selo a corrigir");
                 }
-            } else {
-                forma = RecepcaoDePdf.formaPara(original);
-                if (forma == FormaDeEntrega.COMPROVANTE) {
-                    if (c.selo() != null) {
-                        throw new ErroDeDominio("o PDF é assinado ou protegido e recebe comprovante separado; o selo não se aplica");
-                    }
-                } else {
-                    selo = c.selo() != null ? c.selo() : atual.selo() != null ? atual.selo() : ConfiguracaoDoSelo.PADRAO;
-                    selo.exigirPaginas(original.paginas());
+            } else if (RecepcaoDePdf.impedimento(original).isPresent()) {
+                if (c.selo() != null) {
+                    throw new ErroDeDominio("o PDF recebe comprovante separado ("
+                            + RecepcaoDePdf.impedimento(original).get() + "); o selo não se aplica");
                 }
+            } else if (c.selo() != null) {
+                pedido = c.selo();
+            } else if (novoPdf != null || atual.formaDeEntrega() != FormaDeEntrega.COMPROVANTE) {
+                pedido = atual.selo() != null ? atual.selo() : ConfiguracaoDoSelo.PADRAO;
+            }
+            if (pedido != null) {
+                pedido.exigirPaginas(original.paginas());
             }
 
             if (VersaoDaMateria.alteracoes(atual, tipo.id(), geral.id(), doTipo.id(), ementa, autores, dataOficial,
-                    pdf, selo).isEmpty()) {
+                    pdf, pedido).isEmpty()) {
                 throw new ErroDeDominio("a correção não altera nenhum campo");
             }
 
@@ -329,14 +333,27 @@ public final class ServicoDeMaterias {
             // transação, para que a versão nova só exista com o seu arquivo; numa falha, sobra no
             // máximo um arquivo sem referência.
             String protocolado = null;
+            FormaDeEntrega forma = null;
+            ConfiguracaoDoSelo selo = null;
+            String motivoDoComprovante = null;
             if (original != null) {
-                Documento emitido = recepcao.emitir(original, selo, new RecepcaoDePdf.DadosDaEmissao(
+                RecepcaoDePdf.Emissao em = recepcao.emitir(original, pedido, new RecepcaoDePdf.DadosDaEmissao(
                         FormatoNumero.formatar(geral.numero(), exercicio, null),
                         FormatoNumero.formatar(doTipo.numero(), exercicio, tipo.sigla().orElse(null)),
                         tipo.nome(), dataOficial, Textos.limpar(ementa),
                         autores.stream().map(AutorDaVersao::nome).toList(), nomePdf));
-                r.documentos().registrar(emitido);
-                protocolado = emitido.hash();
+                if (c.selo() != null && em.forma() != FormaDeEntrega.SELO) {
+                    throw new ErroDeDominio("o selo não pode ser aplicado sem comprometer a assinatura: " + em.motivo());
+                }
+                r.documentos().registrar(em.documento());
+                protocolado = em.documento().hash();
+                forma = em.forma();
+                selo = em.selo();
+                motivoDoComprovante = em.motivo();
+                if (VersaoDaMateria.alteracoes(atual, tipo.id(), geral.id(), doTipo.id(), ementa, autores, dataOficial,
+                        pdf, selo).isEmpty()) {
+                    throw new ErroDeDominio("a correção não altera nenhum campo");
+                }
             }
 
             VersaoDaMateria nova = VersaoDaMateria.corrigida(atual,
@@ -354,6 +371,9 @@ public final class ServicoDeMaterias {
             if (!java.util.Objects.equals(atual.documentoProtocolado(), nova.documentoProtocolado())) {
                 antes.put(PDF_PROTOCOLADO, protocolado(atual));
                 depois.put(PDF_PROTOCOLADO, protocolado(nova));
+            }
+            if (motivoDoComprovante != null) {
+                depois.put(MOTIVO_COMPROVANTE, motivoDoComprovante);
             }
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CORRIGIDA, ObjetoAuditado.MATERIA, m.id(), antes, depois,
                     motivo);
@@ -477,6 +497,7 @@ public final class ServicoDeMaterias {
     }
 
     private static final String PDF_PROTOCOLADO = "PDF protocolado";
+    private static final String MOTIVO_COMPROVANTE = "selo não aplicado";
 
     private static String protocolado(VersaoDaMateria v) {
         return v.documentoProtocolado() == null ? null

@@ -138,7 +138,7 @@ class SeloSqliteTest {
         assertEquals(cfg, rascunhos.buscar(adm, r.id()).orElseThrow().selo());
         assertThrows(ErroDeDominio.class, () -> rascunhos.definirSelo(adm, r.id(), cfg.comAjuste(3, PosicaoDoSelo.PADRAO)));
 
-        Path previa = rascunhos.previa(adm, r.id());
+        Path previa = rascunhos.previa(adm, r.id()).arquivo();
         assertTrue(texto(previa).contains("Protocolo 000/2026 (prévia)  ·  PL 000/2026"), texto(previa));
         assertEquals(0, maiorNumeroGeral(), "prévia não consome número");
 
@@ -200,7 +200,7 @@ class SeloSqliteTest {
         Materia assinada = protocolar(Pdfs.assinado(pasta.resolve("Assinado.pdf"), "assinado", null));
         assertTrue(assertThrows(ErroDeDominio.class, () -> amb.s.materias().corrigir(adm, Ambiente.SENHA,
                 assinada.id(), Correcao.motivo("x").selo(ConfiguracaoDoSelo.PADRAO).montar()))
-                .getMessage().contains("comprovante"));
+                .getMessage().contains("não pode ser aplicado sem comprometer a assinatura"));
 
         Materia comum = protocolar(Pdfs.criar(pasta.resolve("Comum.pdf"), 1, "comum"));
         VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, comum.id(),
@@ -239,5 +239,66 @@ class SeloSqliteTest {
         assertEquals(FormaDeEntrega.SELO, v2.formaDeEntrega());
         assertEquals(v.documentoOriginal(), v2.documentoOriginal());
         assertTrue(texto(arquivo(v2.documentoProtocolado())).contains("PL 001/2026"));
+    }
+
+    // ------------------------------------------------------------------ PDF assinado (DSS)
+
+    static final org.apache.pdfbox.pdmodel.common.PDRectangle CANTO =
+            new org.apache.pdfbox.pdmodel.common.PDRectangle(380, 760, 190, 60);
+
+    String ultimoMotivo(Materia m) {
+        return amb.s.auditoria().listar(adm, FiltroDeAuditoria.doRegistro(ObjetoAuditado.MATERIA, m.id())).getFirst()
+                .depois().get("selo não aplicado");
+    }
+
+    @Test
+    @DisplayName("PDF com assinatura de aprovação recebe o selo quando a validação o aceita (§4)")
+    void assinadoCompativelRecebeSelo() throws Exception {
+        Path pdf = Pdfs.assinadoDeVerdade(pasta.resolve("Gov.pdf"), "assinado gov", null, null);
+        Materia m = protocolar(pdf);
+        VersaoDaMateria v = m.vigente();
+        assertEquals(FormaDeEntrega.SELO, v.formaDeEntrega());
+        byte[] original = Files.readAllBytes(pdf);
+        assertArrayEquals(original, Arrays.copyOf(Files.readAllBytes(arquivo(v.documentoProtocolado())), original.length));
+        assertNull(ultimoMotivo(m));
+
+        VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(),
+                Correcao.motivo("ementa").ementa("Outra ementa").montar()).vigente();
+        assertEquals(FormaDeEntrega.SELO, v2.formaDeEntrega(), "a correção revalida e mantém o selo");
+    }
+
+    @Test
+    void certificacaoP2RecebeComprovanteComOMotivo() throws Exception {
+        Materia m = protocolar(Pdfs.assinadoDeVerdade(pasta.resolve("P2.pdf"), "p2", 2, null));
+        assertEquals(FormaDeEntrega.COMPROVANTE, m.vigente().formaDeEntrega());
+        assertTrue(ultimoMotivo(m).contains("DocMDP P2"));
+        assertTrue(texto(arquivo(m.vigente().documentoProtocolado())).replaceAll("\\s+", " ").contains("DocMDP P2"));
+    }
+
+    @Test
+    @DisplayName("PDF alterado depois de assinado recebe comprovante; correção de ementa não tenta o selo")
+    void assinaturaQueNaoConfereRecebeComprovante() {
+        Materia m = protocolar(Pdfs.adulterar(Pdfs.assinadoDeVerdade(pasta.resolve("Alterado.pdf"), "alterado", null, null)));
+        assertEquals(FormaDeEntrega.COMPROVANTE, m.vigente().formaDeEntrega());
+        assertTrue(ultimoMotivo(m).contains("não confere já no PDF recebido"), ultimoMotivo(m));
+
+        VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(),
+                Correcao.motivo("ementa").ementa("Nova ementa").montar()).vigente();
+        assertEquals(Set.of(CampoCorrigivel.EMENTA), v2.camposAlterados());
+        assertEquals(FormaDeEntrega.COMPROVANTE, v2.formaDeEntrega());
+    }
+
+    @Test
+    @DisplayName("selo sobre a marca visível da assinatura: protocolo recusado sem consumir número")
+    void seloSobreAMarcaVisivel() throws Exception {
+        Rascunho r = rascunho(Pdfs.assinadoDeVerdade(pasta.resolve("Visivel.pdf"), "visivel", null, CANTO));
+        ErroDeDominio e = assertThrows(ErroDeDominio.class, () -> rascunhos.previa(adm, r.id()));
+        assertTrue(e.getMessage().contains("página 1"), e.getMessage());
+        assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, r.id()));
+        assertEquals(0, maiorNumeroGeral());
+
+        rascunhos.definirSelo(adm, r.id(), ConfiguracaoDoSelo.PADRAO.comPadrao(PosicaoDoSelo.ler("9")));
+        assertEquals(FormaDeEntrega.SELO, rascunhos.previa(adm, r.id()).forma());
+        assertEquals(FormaDeEntrega.SELO, amb.s.materias().protocolar(adm, r.id()).vigente().formaDeEntrega());
     }
 }
