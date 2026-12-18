@@ -25,6 +25,7 @@ import gestormaterias.dominio.materias.Materia;
 import gestormaterias.dominio.materias.VersaoDaMateria;
 import gestormaterias.dominio.rascunhos.Rascunho;
 import gestormaterias.dominio.selo.FormaDeEntrega;
+import gestormaterias.dominio.selo.LogoDoSelo;
 import gestormaterias.infraestrutura.pdf.Pdfs;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -174,5 +175,67 @@ class InstituicaoSqliteTest {
         Rascunho r = rascunhos.importar(adm, Pdfs.criar(pasta.resolve("Previa.pdf"), 1, "previa")).rascunho();
         String t = SeloSqliteTest.texto(rascunhos.previa(adm, r.id()).arquivo());
         assertTrue(t.contains(CAMARA + " | Exemplo/PI | PROTOCOLO GERAL"), t);
+    }
+
+    @Test
+    void logoGravadaVoltaIgualEFicaNaAuditoria() {
+        LogoDoSelo logo = new LogoDoSelo(Pdfs.LOGO_FICTICIA, LogoDoSelo.Cor.COR_DO_SELO, LogoDoSelo.Lado.DIREITA, 80);
+        inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)));
+        agora.set(agora.get().plusSeconds(60));
+        inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)).comLogo(logo));
+        LogoDoSelo lida = inst.vigente(adm).orElseThrow().dados().logo();
+        assertEquals(logo, lida);
+        assertEquals(logo.sha256(), lida.sha256());
+        assertThrows(ErroDeDominio.class, () -> inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)).comLogo(logo)),
+                "nada mudou");
+        // mudar só a cor já é alteração
+        agora.set(agora.get().plusSeconds(60));
+        inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)).comLogo(logo.com(LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.DIREITA, 80)));
+
+        // reaberto do disco, sem o cache do serviço
+        amb = Ambiente.abrir(banco, agora::get);
+        assertEquals(LogoDoSelo.Cor.CINZA_CLARO, amb.s.instituicao().vigente(amb.adm).orElseThrow().dados().logo().cor());
+
+        List<EventoDeAuditoria> ev = amb.s.auditoria().listar(amb.adm,
+                FiltroDeAuditoria.doRegistro(ObjetoAuditado.SISTEMA, ServicoDeInstituicao.OBJETO));
+        EventoDeAuditoria comLogo = ev.stream().filter(e -> e.antes() != null && e.antes().get("logo no selo") == null)
+                .findFirst().orElseThrow();
+        assertTrue(comLogo.depois().get("logo no selo").startsWith("SVG " + logo.sha256().substring(0, 12)),
+                comLogo.depois().toString());
+    }
+
+    @Test
+    void bancoRecusaLogoForaDasRegras() throws SQLException {
+        inst.alterar(adm, dados(CAMARA, Set.of()));
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + banco);
+                Statement st = c.createStatement()) {
+            String base = "INSERT INTO dados_institucionais (nome, campos_selo, vigente_desde, logo_svg, logo_cor, logo_lado, "
+                    + "logo_tamanho) VALUES ('x', '', '2026-12-15T13:15:00Z', ";
+            assertThrows(SQLException.class, () -> st.executeUpdate(base + "'<svg/>', 'CINZA_CLARO', 'ESQUERDA', 10)"));
+            assertThrows(SQLException.class, () -> st.executeUpdate(base + "'<svg/>', 'VERDE', 'ESQUERDA', 80)"));
+            assertThrows(SQLException.class, () -> st.executeUpdate(base + "'<svg/>', 'CINZA_CLARO', 'ACIMA', 80)"));
+            assertThrows(SQLException.class, () -> st.executeUpdate(base + "'<svg/>', NULL, NULL, NULL)"), "incompleta");
+            assertThrows(SQLException.class, () -> st.executeUpdate(base + "NULL, 'CINZA_CLARO', 'ESQUERDA', 80)"), "incompleta");
+            assertEquals(1, st.executeUpdate(base + "NULL, NULL, NULL, NULL)"), "sem logo continua valendo");
+        }
+    }
+
+    @Test
+    void protocoloGuardaALogoDaEpoca() throws Exception {
+        LogoDoSelo logo = new LogoDoSelo(Pdfs.LOGO_FICTICIA, LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.ESQUERDA, 100);
+        inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)).comLogo(logo));
+        Materia m = protocolar(Pdfs.criar(pasta.resolve("ComLogo.pdf"), 1, "com logo"));
+        assertTrue(Pdfs.cinzaNasMetades(rascunhos.caminhoDoPdf(adm, m.vigente().documentoProtocolado()))[0] > 50);
+
+        // a logo sai dos dados da Câmara; a correção da matéria antiga continua com ela
+        agora.set(agora.get().plusSeconds(60));
+        inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)));
+        VersaoDaMateria v2 = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(),
+                Correcao.motivo("ementa digitada errada").ementa("Dispõe sobre outra coisa").montar()).vigente();
+        assertTrue(Pdfs.cinzaNasMetades(rascunhos.caminhoDoPdf(adm, v2.documentoProtocolado()))[0] > 50);
+        // e o próximo protocolo sai sem logo
+        VersaoDaMateria nova = protocolar(Pdfs.criar(pasta.resolve("SemLogo.pdf"), 1, "sem logo")).vigente();
+        int[] semLogo = Pdfs.cinzaNasMetades(rascunhos.caminhoDoPdf(adm, nova.documentoProtocolado()));
+        assertEquals(0, semLogo[0] + semLogo[1]);
     }
 }

@@ -2,6 +2,7 @@ package gestormaterias.infraestrutura.pdf;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,6 +10,7 @@ import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.ConteudoDoSelo;
 import gestormaterias.dominio.selo.DadosDoComprovante;
+import gestormaterias.dominio.selo.LogoDoSelo;
 import gestormaterias.dominio.selo.ModeloDeSelo;
 import gestormaterias.dominio.selo.PosicaoDoSelo;
 import java.awt.image.BufferedImage;
@@ -173,6 +175,65 @@ class GeradorDeSeloPdfBoxTest {
             assertEquals("Protocolo 045/2026 · PL 012/2026 · 15/12/2026 10:15", selo.getContents());
             assertEquals(7 * GeradorDeSeloPdfBox.MM, selo.getRectangle().getHeight(), 0.01);
         }
+    }
+
+    static ConteudoDoSelo comLogo(LogoDoSelo logo) {
+        return new ConteudoDoSelo(List.of("Câmara Municipal de Exemplo"), "045/2026", "PL 012/2026", "15/12/2026 10:15", logo);
+    }
+
+    static final LogoDoSelo LOGO = new LogoDoSelo(Pdfs.LOGO_FICTICIA, LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.ESQUERDA, 100);
+
+    @Test
+    void logoNoSeloInstitucionalSemTocarNoOriginal() throws Exception {
+        Path o = Pdfs.criar(pasta.resolve("o.pdf"), 2, "texto");
+        Path s = pasta.resolve("logo.pdf");
+        gerador.selar(o, s, ConfiguracaoDoSelo.PADRAO, comLogo(LOGO));
+        byte[] a = Files.readAllBytes(o);
+        assertArrayEquals(a, Arrays.copyOf(Files.readAllBytes(s), a.length), "gravação incremental");
+        try (PDDocument doc = Loader.loadPDF(s.toFile())) {
+            var selo = doc.getPage(1).getAnnotations().getLast();
+            assertEquals("Câmara Municipal de Exemplo | PROTOCOLO GERAL Nº 045/2026 | PL 012/2026 | 15/12/2026 10:15",
+                    selo.getContents(), "a logo não muda o texto do selo");
+        }
+        int[] esqDir = cinzaNasMetades(s);
+        assertTrue(esqDir[0] > 50, "logo cinza à esquerda: " + esqDir[0]);
+        assertEquals(0, esqDir[1], "nada cinza à direita");
+
+        Path direita = pasta.resolve("direita.pdf");
+        gerador.selar(o, direita, ConfiguracaoDoSelo.PADRAO, comLogo(LOGO.com(LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.DIREITA, 100)));
+        esqDir = cinzaNasMetades(direita);
+        assertEquals(0, esqDir[0]);
+        assertTrue(esqDir[1] > 50);
+
+        Path menor = pasta.resolve("menor.pdf");
+        gerador.selar(o, menor, ConfiguracaoDoSelo.PADRAO, comLogo(LOGO.com(LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.ESQUERDA, 50)));
+        int pequena = cinzaNasMetades(menor)[0];
+        assertTrue(pequena > 10 && pequena < cinzaNasMetades(s)[0] / 2, "a 50% a logo ocupa bem menos: " + pequena);
+    }
+
+    @Test
+    void logoNaCorDoSeloENoMinimalista() throws Exception {
+        Path o = Pdfs.criar(pasta.resolve("o.pdf"), 1, "texto");
+        Path azul = pasta.resolve("azul.pdf");
+        gerador.selar(o, azul, ConfiguracaoDoSelo.PADRAO, comLogo(LOGO.com(LogoDoSelo.Cor.COR_DO_SELO, LogoDoSelo.Lado.ESQUERDA, 100)));
+        assertEquals(0, cinzaNasMetades(azul)[0], "na cor do selo não há cinza");
+        Path minimalista = pasta.resolve("mini.pdf");
+        gerador.selar(o, minimalista, ConfiguracaoDoSelo.PADRAO.comModelo(ModeloDeSelo.MINIMALISTA), comLogo(LOGO));
+        assertTrue(cinzaNasMetades(minimalista)[0] > 50);
+    }
+
+    @Test
+    void compactoNaoMostraLogo() throws Exception {
+        Path o = Pdfs.criar(pasta.resolve("o.pdf"), 1, "texto");
+        Path s = pasta.resolve("compacto.pdf");
+        gerador.selar(o, s, ConfiguracaoDoSelo.PADRAO.comModelo(ModeloDeSelo.COMPACTO_EM_LINHA), comLogo(LOGO));
+        int[] c = cinzaNasMetades(s);
+        assertEquals(0, c[0] + c[1]);
+        assertFalse(LogoDoSelo.cabeNo(ModeloDeSelo.COMPACTO_EM_LINHA));
+    }
+
+    static int[] cinzaNasMetades(Path pdf) throws Exception {
+        return Pdfs.cinzaNasMetades(pdf);
     }
 
     Path selar(Path original, ConfiguracaoDoSelo cfg) {

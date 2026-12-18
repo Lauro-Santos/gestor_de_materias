@@ -4,6 +4,7 @@ import gestormaterias.aplicacao.portas.RepositorioDeInstituicao;
 import gestormaterias.dominio.instituicao.CampoDoSelo;
 import gestormaterias.dominio.instituicao.DadosInstitucionais;
 import gestormaterias.dominio.instituicao.RegistroInstitucional;
+import gestormaterias.dominio.selo.LogoDoSelo;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -45,8 +46,9 @@ final class RepositorioDeInstituicaoSqlite implements RepositorioDeInstituicao {
     public RegistroInstitucional registrar(DadosInstitucionais d, Instant em, String usuarioId) {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO dados_institucionais
-                    (nome, departamento, municipio, uf, cnpj, texto_livre, campos_selo, vigente_desde, alterado_por)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (nome, departamento, municipio, uf, cnpj, texto_livre, campos_selo, vigente_desde, alterado_por,
+                     logo_svg, logo_cor, logo_lado, logo_tamanho)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, d.nome());
             Jdbc.texto(ps, 2, d.departamento());
@@ -58,6 +60,15 @@ final class RepositorioDeInstituicaoSqlite implements RepositorioDeInstituicao {
                     : EnumSet.copyOf(d.noSelo()).stream().map(Enum::name).collect(Collectors.joining(",")));
             Jdbc.instante(ps, 8, em);
             Jdbc.texto(ps, 9, usuarioId);
+            LogoDoSelo l = d.logo();
+            Jdbc.texto(ps, 10, l == null ? null : l.svg());
+            Jdbc.texto(ps, 11, l == null ? null : l.cor().name());
+            Jdbc.texto(ps, 12, l == null ? null : l.lado().name());
+            if (l == null) {
+                ps.setNull(13, java.sql.Types.INTEGER);
+            } else {
+                ps.setInt(13, l.tamanho());
+            }
             ps.executeUpdate();
             try (ResultSet rs = ps.getGeneratedKeys()) {
                 rs.next();
@@ -66,6 +77,13 @@ final class RepositorioDeInstituicaoSqlite implements RepositorioDeInstituicao {
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha ao gravar os dados da Câmara", e);
         }
+    }
+
+    /** A logo foi conferida ao ser gravada; relida, é conferida de novo (o desenho é refeito do SVG). */
+    private static LogoDoSelo logo(ResultSet rs) throws SQLException {
+        String svg = rs.getString("logo_svg");
+        return svg == null ? null : new LogoDoSelo(svg, LogoDoSelo.Cor.valueOf(rs.getString("logo_cor")),
+                LogoDoSelo.Lado.valueOf(rs.getString("logo_lado")), rs.getInt("logo_tamanho"));
     }
 
     private List<RegistroInstitucional> consultar(String sql, Long id) {
@@ -81,7 +99,7 @@ final class RepositorioDeInstituicaoSqlite implements RepositorioDeInstituicao {
                             : Arrays.stream(campos.split(",")).map(CampoDoSelo::valueOf).collect(Collectors.toSet());
                     DadosInstitucionais d = new DadosInstitucionais(rs.getString("nome"), rs.getString("departamento"),
                             rs.getString("municipio"), rs.getString("uf"), rs.getString("cnpj"),
-                            rs.getString("texto_livre"), noSelo);
+                            rs.getString("texto_livre"), noSelo, logo(rs));
                     l.add(new RegistroInstitucional(rs.getLong("id"), d, Jdbc.instante(rs.getString("vigente_desde")),
                             rs.getString("alterado_por")));
                 }

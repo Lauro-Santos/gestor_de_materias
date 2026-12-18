@@ -53,6 +53,8 @@ import gestormaterias.dominio.numeracao.Sequencia;
 import gestormaterias.dominio.rascunhos.Rascunho;
 import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.FormaDeEntrega;
+import gestormaterias.dominio.selo.LeitorDeSvg;
+import gestormaterias.dominio.selo.LogoDoSelo;
 import gestormaterias.dominio.selo.ModeloDeSelo;
 import gestormaterias.dominio.selo.PosicaoDoSelo;
 import java.nio.file.Files;
@@ -1774,8 +1776,81 @@ public final class ConsoleDeTestes {
                     case TEXTO_LIVRE -> livre == null;
                 });
             }
-            return new DadosInstitucionais(nome, depto, municipio, uf, cnpjFinal, livre, escolha);
+            return new DadosInstitucionais(nome, depto, municipio, uf, cnpjFinal, livre, escolha, lerLogo(a == null ? null : a.logo()));
         }
+    }
+
+    /** Logo do selo: Enter mantém; N lê um SVG; A ajusta cor, lado e tamanho; R retira. */
+    private LogoDoSelo lerLogo(LogoDoSelo atual) {
+        t.linha("Logo no selo (só nos modelos Institucional e Minimalista; SVG vetorial, recolorido numa cor só):");
+        t.linha("  atual: " + (atual == null ? "nenhuma" : atual.descricao()));
+        while (true) {
+            String r = ler("  Enter mantém; N nova logo (arquivo SVG)" + (atual == null ? "" : "; A ajustar cor, lado e tamanho; R retirar")
+                    + ": ").toLowerCase(java.util.Locale.ROOT);
+            try {
+                switch (r) {
+                    case "" -> {
+                        return atual;
+                    }
+                    case "r" -> {
+                        if (atual != null) {
+                            return null;
+                        }
+                    }
+                    case "a" -> {
+                        if (atual != null) {
+                            return ajustarLogo(atual.svg(), atual);
+                        }
+                    }
+                    case "n" -> {
+                        Path p = lerCaminho("  Caminho do arquivo .svg: ");
+                        if (Files.size(p) > LogoDoSelo.MAX_BYTES) {
+                            throw new ErroDeDominio("o SVG da logo passa de " + LogoDoSelo.MAX_BYTES / 1024 + " KB; simplifique-o no editor");
+                        }
+                        String svg = new String(Files.readAllBytes(p), java.nio.charset.StandardCharsets.UTF_8);
+                        if (svg.startsWith("\uFEFF")) {
+                            svg = svg.substring(1);
+                        }
+                        LeitorDeSvg.ler(svg); // confere antes de perguntar o resto
+                        return ajustarLogo(svg, atual);
+                    }
+                    default -> {
+                    }
+                }
+                t.linha("  Resposta inválida.");
+            } catch (ErroDeDominio e) {
+                t.linha("  Logo recusada: " + e.getMessage());
+            } catch (java.io.IOException e) {
+                t.linha("  Não consegui ler o arquivo: " + e.getMessage());
+            }
+        }
+    }
+
+    private LogoDoSelo ajustarLogo(String svg, LogoDoSelo atual) {
+        LogoDoSelo.Cor cor = atual == null ? LogoDoSelo.Cor.CINZA_CLARO : atual.cor();
+        String c = ler("  Cor: 1) cinza claro  2) cor do selo [" + cor.descricao() + "]: ");
+        if (c.equals("1")) {
+            cor = LogoDoSelo.Cor.CINZA_CLARO;
+        } else if (c.equals("2")) {
+            cor = LogoDoSelo.Cor.COR_DO_SELO;
+        }
+        LogoDoSelo.Lado lado = atual == null ? LogoDoSelo.Lado.ESQUERDA : atual.lado();
+        String l = ler("  Lado: 1) à esquerda do texto  2) à direita [" + lado.descricao() + "]: ");
+        if (l.equals("1")) {
+            lado = LogoDoSelo.Lado.ESQUERDA;
+        } else if (l.equals("2")) {
+            lado = LogoDoSelo.Lado.DIREITA;
+        }
+        int tamanho = atual == null ? LogoDoSelo.MAX_TAMANHO : atual.tamanho();
+        String tm = ler("  Altura em % da altura do selo (" + LogoDoSelo.MIN_TAMANHO + " a " + LogoDoSelo.MAX_TAMANHO + ") [" + tamanho + "]: ");
+        if (!tm.isEmpty()) {
+            try {
+                tamanho = Integer.parseInt(tm.replace("%", "").strip());
+            } catch (NumberFormatException e) {
+                throw new ErroDeDominio("tamanho inválido: " + tm);
+            }
+        }
+        return new LogoDoSelo(svg, cor, lado, tamanho);
     }
 
     private String lerCampo(String rotulo, String atual, boolean obrigatorio) {

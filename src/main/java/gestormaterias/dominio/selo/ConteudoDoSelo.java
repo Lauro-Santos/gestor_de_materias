@@ -13,7 +13,8 @@ import java.util.Objects;
  * Minimalista (duas linhas) e o Compacto em linha (uma linha) ficam como aprovados, só com os
  * campos essenciais: não há espaço legível para mais texto em 75 mm.
  */
-public record ConteudoDoSelo(List<String> cabecalho, String protocoloGeral, String identificacao, String dataHora) {
+public record ConteudoDoSelo(List<String> cabecalho, String protocoloGeral, String identificacao, String dataHora,
+        LogoDoSelo logo) {
     /** Altura acrescentada ao modelo Institucional por linha de cabeçalho. */
     public static final double MM_POR_LINHA_DE_CABECALHO = 3;
 
@@ -25,7 +26,16 @@ public record ConteudoDoSelo(List<String> cabecalho, String protocoloGeral, Stri
     }
 
     public ConteudoDoSelo(String protocoloGeral, String identificacao, String dataHora) {
-        this(List.of(), protocoloGeral, identificacao, dataHora);
+        this(List.of(), protocoloGeral, identificacao, dataHora, null);
+    }
+
+    public ConteudoDoSelo(List<String> cabecalho, String protocoloGeral, String identificacao, String dataHora) {
+        this(cabecalho, protocoloGeral, identificacao, dataHora, null);
+    }
+
+    /** A logo, se houver e se o modelo a mostrar (RN020–022: não no Compacto em linha). */
+    public java.util.Optional<LogoDoSelo> logo(ModeloDeSelo modelo) {
+        return logo != null && LogoDoSelo.cabeNo(modelo) ? java.util.Optional.of(logo) : java.util.Optional.empty();
     }
 
     /** Linhas de cabeçalho que o modelo mostra. */

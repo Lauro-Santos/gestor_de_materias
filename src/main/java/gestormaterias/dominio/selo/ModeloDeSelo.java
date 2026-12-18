@@ -1,7 +1,7 @@
 package gestormaterias.dominio.selo;
 
 /**
- * Modelos aprovados (§4). Logo SVG (só nos dois primeiros) ainda não implementado; o Compacto em
+ * Modelos aprovados (§4). Logo SVG só nos dois primeiros ({@link LogoDoSelo}); o Compacto em
  * linha é exclusivamente textual.
  */
 public enum ModeloDeSelo {

@@ -52,6 +52,20 @@ import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
 
 /** PDFs fictícios gerados na hora, para os testes. Nenhum documento real é usado. */
 public final class Pdfs {
+    /**
+     * Logo fictícia para testes e demonstrações: um escudo com uma estrela vazada e um arco. Não
+     * representa nenhuma instituição real.
+     */
+    public static final String LOGO_FICTICIA = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 100" width="80" height="100">
+              <title>Brasão fictício de teste</title>
+              <path d="M5 5 H75 V55 C75 80 40 95 40 95 C40 95 5 80 5 55 Z" fill="#1a1a1a"/>
+              <path fill="#ffffff" d="M40 18 L46 36 L65 36 L50 47 L56 65 L40 54 L24 65 L30 47 L15 36 L34 36 Z"/>
+              <g transform="translate(40 78)"><path d="M-18 0 A18 9 0 0 0 18 0" fill="none" stroke="#fff" stroke-width="3"/></g>
+            </svg>
+            """;
+
     private Pdfs() {}
 
     /** PDF simples com o texto em cada página; textos diferentes geram arquivos diferentes. */
@@ -303,5 +317,30 @@ public final class Pdfs {
         catalogo.setItem(COSName.PERMS, perms);
         catalogo.setNeedToBeUpdated(true);
         perms.setNeedToBeUpdated(true);
+    }
+
+    /** Pixels cinza (a cor "cinza claro" da logo) na metade esquerda e na direita do selo da página 1. */
+    public static int[] cinzaNasMetades(java.nio.file.Path pdf) throws Exception {
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            var pagina = doc.getPage(0);
+            var r = pagina.getAnnotations().getLast().getRectangle();
+            float escala = 3;
+            java.awt.image.BufferedImage img = new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(0, escala);
+            float alturaDaPagina = pagina.getMediaBox().getHeight();
+            int x0 = (int) (r.getLowerLeftX() * escala), x1 = (int) (r.getUpperRightX() * escala);
+            int y0 = (int) ((alturaDaPagina - r.getUpperRightY()) * escala), y1 = (int) ((alturaDaPagina - r.getLowerLeftY()) * escala);
+            int meio = (x0 + x1) / 2;
+            int[] n = new int[2];
+            for (int x = x0; x < x1; x++) {
+                for (int y = y0; y < y1; y++) {
+                    int rgb = img.getRGB(x, y);
+                    int rr = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
+                    if (Math.abs(rr - g) < 6 && Math.abs(g - b) < 6 && rr > 145 && rr < 172) {
+                        n[x < meio ? 0 : 1]++;
+                    }
+                }
+            }
+            return n;
+        }
     }
 }

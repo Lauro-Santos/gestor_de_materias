@@ -148,7 +148,8 @@ public final class RecepcaoDePdf {
         if (selo != null && motivo == null) {
             gerador.selar(origem, destino, selo, new ConteudoDoSelo(
                     d.instituicao() == null ? List.of() : d.instituicao().linhasDoSelo(),
-                    d.protocoloGeral(), d.identificacao(), dataHora));
+                    d.protocoloGeral(), d.identificacao(), dataHora,
+                    d.instituicao() == null ? null : d.instituicao().logo()));
             if (!original.assinado()) {
                 return new Gerado(FormaDeEntrega.SELO, null);
             }

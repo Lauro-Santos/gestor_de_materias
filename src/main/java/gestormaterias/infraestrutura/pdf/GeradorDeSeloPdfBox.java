@@ -5,6 +5,8 @@ import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.ConteudoDoSelo;
 import gestormaterias.dominio.selo.DadosDoComprovante;
+import gestormaterias.dominio.selo.DesenhoVetorial;
+import gestormaterias.dominio.selo.LogoDoSelo;
 import gestormaterias.dominio.selo.ModeloDeSelo;
 import gestormaterias.dominio.selo.PosicaoDoSelo;
 import java.awt.geom.AffineTransform;
@@ -35,6 +37,7 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationRubberStamp;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
+import org.apache.pdfbox.util.Matrix;
 
 /**
  * Selo como anotação /Stamp vetorial e imprimível, com aparência própria, gravada por
@@ -50,6 +53,10 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
     /** Prefixo do nome das anotações de selo, usado também na conferência. */
     static final String PREFIXO = "protocolo-camara-";
     private static final float COR_R = 0.10f, COR_G = 0.20f, COR_B = 0.50f;
+    /** REFERÊNCIA: cinza claro da logo (o branco do desenho continua branco). */
+    private static final float CINZA_CLARO = 0.62f;
+    /** Folga da logo até a borda do selo e até o texto. */
+    private static final float FOLGA_DA_LOGO = (float) (1.5 * 72 / 25.4);
 
     @Override
     public void selar(Path original, Path destino, ConfiguracaoDoSelo cfg, ConteudoDoSelo conteudo) {
@@ -145,7 +152,8 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
                 for (int i = 0; i < essenciais.size(); i++) {
                     linhas.add(new Linha(essenciais.get(i), i == 0 ? negrito : normal, 7.5f, 11f));
                 }
-                texto(cs, linhas, 5, w - 10, h);
+                float[] area = logo(cs, c.logo(modelo).orElse(null), 5, w - 5, h);
+                texto(cs, linhas, area[0], area[1], h);
             }
             case MINIMALISTA -> {
                 cs.setLineWidth(1.6f);
@@ -155,7 +163,8 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
                 for (int i = 0; i < essenciais.size(); i++) {
                     linhas.add(new Linha(essenciais.get(i), i == 0 ? negrito : normal, 8f, 13f));
                 }
-                texto(cs, linhas, 7, w - 10, h);
+                float[] area = logo(cs, c.logo(modelo).orElse(null), 7, w - 3, h);
+                texto(cs, linhas, area[0], area[1], h);
             }
             case COMPACTO_EM_LINHA -> {
                 for (String e : essenciais) {
@@ -164,6 +173,89 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
                 texto(cs, linhas, 2, w - 4, h);
             }
         }
+    }
+
+    /**
+     * Desenha a logo, se houver, entre {@code inicio} e {@code fim} (à esquerda ou à direita) e
+     * devolve onde o texto começa e a largura que sobra para ele.
+     */
+    private static float[] logo(PDPageContentStream cs, LogoDoSelo logo, float inicio, float fim, float h)
+            throws IOException {
+        if (logo == null) {
+            return new float[] {inicio, fim - inicio};
+        }
+        DesenhoVetorial d = logo.desenho();
+        float lh = (h - 2 * FOLGA_DA_LOGO) * logo.tamanho() / 100f;
+        float lw = (float) (lh * d.proporcao());
+        float maxW = (float) ((fim - inicio) * LogoDoSelo.FRACAO_MAXIMA_DA_LARGURA);
+        if (lw > maxW) {
+            lw = maxW;
+            lh = (float) (lw / d.proporcao());
+        }
+        float x0 = logo.lado() == LogoDoSelo.Lado.ESQUERDA ? inicio : fim - lw;
+        float y0 = (h - lh) / 2;
+        desenharLogo(cs, logo, x0, y0, lw, lh);
+        float texto = lw + 2 * FOLGA_DA_LOGO;
+        return logo.lado() == LogoDoSelo.Lado.ESQUERDA
+                ? new float[] {inicio + texto, fim - inicio - texto}
+                : new float[] {inicio, fim - inicio - texto};
+    }
+
+    /** Formas da logo no retângulo dado, com a proporção do SVG, recortadas na área visível (viewBox). */
+    static void desenharLogo(PDPageContentStream cs, LogoDoSelo logo, float x0, float y0, float lw, float lh)
+            throws IOException {
+        DesenhoVetorial d = logo.desenho();
+        float[] base = logo.cor() == LogoDoSelo.Cor.CINZA_CLARO
+                ? new float[] {CINZA_CLARO, CINZA_CLARO, CINZA_CLARO} : new float[] {COR_R, COR_G, COR_B};
+        double s = lh / d.altura();
+        cs.saveGraphicsState();
+        // y do SVG cresce para baixo: espelha e leva o topo da área visível ao topo do retângulo
+        cs.transform(new Matrix((float) s, 0, 0, (float) -s, (float) (x0 - d.x() * s), (float) (y0 + lh + d.y() * s)));
+        cs.addRect((float) d.x(), (float) d.y(), (float) d.largura(), (float) d.altura());
+        cs.clip();
+        for (DesenhoVetorial.Forma f : d.formas()) {
+            for (DesenhoVetorial.Segmento sg : f.segmentos()) {
+                double[] p = sg.pontos();
+                switch (sg.tipo()) {
+                    case MOVER -> cs.moveTo((float) p[0], (float) p[1]);
+                    case LINHA -> cs.lineTo((float) p[0], (float) p[1]);
+                    case CURVA -> cs.curveTo((float) p[0], (float) p[1], (float) p[2], (float) p[3], (float) p[4],
+                            (float) p[5]);
+                    case FECHAR -> cs.closePath();
+                }
+            }
+            if (f.preenchimento() != null) {
+                float[] cor = tom(base, f.preenchimento());
+                cs.setNonStrokingColor(cor[0], cor[1], cor[2]);
+            }
+            if (f.contorno() != null) {
+                float[] cor = tom(base, f.contorno());
+                cs.setStrokingColor(cor[0], cor[1], cor[2]);
+                cs.setLineWidth((float) f.larguraDoContorno());
+            }
+            if (f.preenchimento() != null && f.contorno() != null) {
+                if (f.parImpar()) {
+                    cs.fillAndStrokeEvenOdd();
+                } else {
+                    cs.fillAndStroke();
+                }
+            } else if (f.preenchimento() != null) {
+                if (f.parImpar()) {
+                    cs.fillEvenOdd();
+                } else {
+                    cs.fill();
+                }
+            } else {
+                cs.stroke();
+            }
+        }
+        cs.restoreGraphicsState();
+    }
+
+    /** Recoloração: o preto vira a cor escolhida, o branco continua branco, os meios-tons ficam entre eles. */
+    static float[] tom(float[] base, double luminosidade) {
+        float l = (float) luminosidade;
+        return new float[] {base[0] + (1 - base[0]) * l, base[1] + (1 - base[1]) * l, base[2] + (1 - base[2]) * l};
     }
 
     /** Bloco de linhas centralizado na altura; fonte reduzida se a linha não couber na largura. */

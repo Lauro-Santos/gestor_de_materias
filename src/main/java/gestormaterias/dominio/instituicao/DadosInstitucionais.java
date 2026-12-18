@@ -2,6 +2,7 @@ package gestormaterias.dominio.instituicao;
 
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.Textos;
+import gestormaterias.dominio.selo.LogoDoSelo;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -21,9 +22,20 @@ import java.util.Set;
  * @param cnpj opcional, guardado formatado
  * @param textoLivre opcional, só para o selo
  * @param noSelo campos opcionais que aparecem no selo (modelo Institucional)
+ * @param logo opcional: logo no selo (modelos Institucional e Minimalista)
  */
 public record DadosInstitucionais(String nome, String departamento, String municipio, String uf, String cnpj,
-        String textoLivre, Set<CampoDoSelo> noSelo) {
+        String textoLivre, Set<CampoDoSelo> noSelo, LogoDoSelo logo) {
+
+    /** Sem logo. */
+    public DadosInstitucionais(String nome, String departamento, String municipio, String uf, String cnpj,
+            String textoLivre, Set<CampoDoSelo> noSelo) {
+        this(nome, departamento, municipio, uf, cnpj, textoLivre, noSelo, null);
+    }
+
+    public DadosInstitucionais comLogo(LogoDoSelo l) {
+        return new DadosInstitucionais(nome, departamento, municipio, uf, cnpj, textoLivre, noSelo, l);
+    }
 
     public static final int MAX_NOME = 120;
     public static final int MAX_MUNICIPIO = 80;
@@ -130,6 +142,7 @@ public record DadosInstitucionais(String nome, String departamento, String munic
         m.put("CNPJ", cnpj);
         m.put("texto livre do selo", textoLivre);
         m.put("campos no selo", camposNoSelo());
+        m.put("logo no selo", logo == null ? null : logo.descricao());
         m.values().removeIf(Objects::isNull);
         return m;
     }
