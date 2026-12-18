@@ -8,5 +8,6 @@ public enum ObjetoAuditado {
     AUTOR,
     MATERIA,
     RASCUNHO,
-    NUMERACAO
+    NUMERACAO,
+    BACKUP
 }

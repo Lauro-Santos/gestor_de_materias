@@ -31,7 +31,13 @@ public enum AcaoAuditada {
     DADOS_INSTITUCIONAIS_ALTERADOS("dados da Câmara alterados"),
     PASTA_EXTERNA_CONFIGURADA("pasta externa configurada"),
     COPIA_EXTERNA_RESTAURADA("cópia externa restaurada"),
-    RESERVAS_DESCARTADAS("reservas pendentes descartadas na abertura");
+    RESERVAS_DESCARTADAS("reservas pendentes descartadas na abertura"),
+    PASTA_DE_BACKUP_CONFIGURADA("pasta de backup configurada"),
+    BACKUP_REALIZADO("backup realizado"),
+    BACKUPS_REMOVIDOS("backups antigos removidos pela retenção"),
+    RESTAURACAO_AGENDADA("restauração de backup agendada"),
+    RESTAURACAO_CANCELADA("restauração de backup cancelada"),
+    BACKUP_RESTAURADO("backup restaurado");
 
     private final String descricao;
 

@@ -4,12 +4,14 @@ import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
+import gestormaterias.infraestrutura.backup.BackupEmZip;
 import gestormaterias.infraestrutura.arquivos.PastaExternaEmDisco;
 import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
 import gestormaterias.infraestrutura.pdf.GeradorDeSeloPdfBox;
@@ -17,6 +19,7 @@ import gestormaterias.infraestrutura.pdf.ValidadorDss;
 import gestormaterias.infraestrutura.seguranca.Argon2idSenhas;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -54,7 +57,8 @@ final class Ambiente {
         BancoSqlite banco = BancoSqlite.abrir(arquivo);
         UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
         ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
-        Servicos s = servicos(uow, relogio, armazem);
+        Servicos s = servicos(uow, relogio, armazem,
+                new BackupEmZip(banco, arquivo.toAbsolutePath().getParent()));
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
@@ -77,10 +81,21 @@ final class Ambiente {
     }
 
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem) {
+        return servicos(uow, relogio, armazem, SEM_BACKUP);
+    }
+
+    static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
+            CopiasDeSeguranca copias) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
                 new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
-                new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo());
+                new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias);
     }
+
+    /** Para testes que não usam backup: qualquer chamada falha. */
+    private static final CopiasDeSeguranca SEM_BACKUP = (CopiasDeSeguranca) Proxy.newProxyInstance(
+            CopiasDeSeguranca.class.getClassLoader(), new Class<?>[] {CopiasDeSeguranca.class}, (proxy, metodo, args) -> {
+                throw new UnsupportedOperationException("backup não disponível neste teste");
+            });
 
     /** Cria um operador com as permissões dadas, já com a senha definitiva {@link #SENHA}. */
     Sessao operador(String login, Permissao... permissoes) {

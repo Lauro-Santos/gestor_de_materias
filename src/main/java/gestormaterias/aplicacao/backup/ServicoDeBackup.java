@@ -1,0 +1,570 @@
+package gestormaterias.aplicacao.backup;
+
+import gestormaterias.aplicacao.auditoria.Auditor;
+import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca.BackupEncontrado;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca.Listagem;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca.RetratoDoBanco;
+import gestormaterias.aplicacao.portas.Relogio;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.dominio.CalendarioInstitucional;
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.RegistroInexistente;
+import gestormaterias.dominio.auditoria.AcaoAuditada;
+import gestormaterias.dominio.auditoria.ObjetoAuditado;
+import gestormaterias.dominio.backup.BackupInvalido;
+import gestormaterias.dominio.backup.ManifestoDeBackup;
+import gestormaterias.dominio.backup.ManifestoDeBackup.DocumentoNoBackup;
+import gestormaterias.dominio.backup.PoliticaDeBackup;
+import gestormaterias.dominio.backup.RegistroDeBackup;
+import gestormaterias.dominio.backup.TipoDeBackup;
+import gestormaterias.dominio.identidade.AcessoNegado;
+import gestormaterias.dominio.identidade.Usuario;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * Backup e restauração (§10).
+ *
+ * <p>APROVADO: completo semanal e incremental diário, destino configurável, retenção de 30 dias e
+ * de 12 meses (último completo de cada mês), compressão, verificação, backup manual e
+ * restauração assistida. Sem serviço em segundo plano: a interface chama
+ * {@link #executarSeDevido()} ao abrir e de tempos em tempos enquanto estiver aberta
+ * ("execução pendente ao abrir").
+ *
+ * <p>Cada backup traz um retrato completo do banco, que é pequeno; o incremental economiza nos
+ * PDFs, que são o grosso: traz só os guardados depois do último completo. Assim, restaurar
+ * qualquer backup exige no máximo dois arquivos (ele e o seu completo).
+ *
+ * <p>Configurar, fazer backup à mão, verificar e restaurar são reservados ao administrador e
+ * ao suporte; restaurar exige também a senha.
+ */
+public final class ServicoDeBackup {
+    /** Chave da configuração com o caminho completo da pasta de backup. */
+    public static final String CHAVE_PASTA = "pasta_backup";
+    /** Dias sem backup concluído a partir dos quais a situação mostra alerta. */
+    static final int DIAS_PARA_ALERTA = 2;
+    private static final DateTimeFormatter NOME =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HHmmss");
+    private static final DateTimeFormatter EXIBICAO = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");
+
+    private final UnidadeDeTrabalho uow;
+    private final Relogio relogio;
+    private final CalendarioInstitucional calendario;
+    private final ControleDeAcesso acesso;
+    private final Auditor auditor;
+    private final ArmazemDeDocumentos armazem;
+    private final CopiasDeSeguranca copias;
+    private final PoliticaDeBackup politica;
+
+    public ServicoDeBackup(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            ControleDeAcesso acesso, ArmazemDeDocumentos armazem, CopiasDeSeguranca copias, PoliticaDeBackup politica) {
+        this.uow = Objects.requireNonNull(uow);
+        this.relogio = Objects.requireNonNull(relogio);
+        this.calendario = Objects.requireNonNull(calendario);
+        this.acesso = Objects.requireNonNull(acesso);
+        this.auditor = acesso.auditor();
+        this.armazem = Objects.requireNonNull(armazem);
+        this.copias = Objects.requireNonNull(copias);
+        this.politica = Objects.requireNonNull(politica);
+    }
+
+    /** Backup gravado e conferido. */
+    public record Resultado(ManifestoDeBackup manifesto, Path arquivo, long tamanho, List<Path> removidos,
+            List<String> avisos) {
+        public Resultado {
+            removidos = List.copyOf(removidos);
+            avisos = List.copyOf(avisos);
+        }
+    }
+
+    /** Resultado da execução automática: feito, nada a fazer, ou falha. */
+    public record Automatico(Optional<Resultado> feito, Optional<String> falha) {
+        static Automatico nada() {
+            return new Automatico(Optional.empty(), Optional.empty());
+        }
+    }
+
+    /**
+     * Situação para avisos ao administrador: configuração, atraso, falhas.
+     *
+     * @param ultimoNaPasta data do backup mais recente encontrado na pasta (vale mesmo depois de
+     *     uma restauração, quando o histórico do banco restaurado é anterior ao próprio backup)
+     */
+    public record Situacao(Optional<Path> pasta, boolean mesmaUnidade, Optional<RegistroDeBackup> ultimoConcluido,
+            Optional<Instant> ultimoNaPasta, Optional<TipoDeBackup> devido, List<String> alertas) {
+        public Situacao {
+            alertas = List.copyOf(alertas);
+        }
+    }
+
+    /** Conferência de um arquivo da pasta de backup: sem problema quando {@code problema} é nulo. */
+    public record Verificacao(Path arquivo, Optional<ManifestoDeBackup> manifesto, String problema) {
+        public boolean integro() {
+            return problema == null;
+        }
+    }
+
+    /** Restauração preparada, a aplicar na próxima abertura. */
+    public record Preparacao(ManifestoDeBackup manifesto, int pdfsRecuperados) {
+    }
+
+    // ------------------------------------------------------------------ configuração
+
+    public Optional<Path> pasta(Sessao sessao) {
+        return uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return pasta(r);
+        });
+    }
+
+    /**
+     * Define a pasta de backup. A pasta precisa existir e aceitar gravação; os backups ficam na
+     * subpasta {@value CopiasDeSeguranca#SUBPASTA}. O próximo backup automático é completo se a
+     * nova pasta ainda não tiver um.
+     *
+     * @return {@code true} se a pasta estiver na mesma unidade de disco dos dados (aceita, com aviso)
+     */
+    public boolean configurarPasta(Sessao sessao, Path pasta) {
+        Path nova;
+        try {
+            nova = pasta.toAbsolutePath().normalize();
+        } catch (InvalidPathException | java.io.IOError e) {
+            throw new ErroDeDominio("caminho inválido: " + pasta);
+        }
+        uow.ler(r -> exigirGestor(r, sessao));
+        copias.exigirPastaUtilizavel(nova);
+        boolean mesma = copias.mesmaUnidadeDosDados(nova);
+        uow.executar(r -> {
+            Usuario ator = exigirGestor(r, sessao);
+            Optional<String> anterior = r.configuracoes().ler(CHAVE_PASTA);
+            if (anterior.isPresent() && anterior.get().equals(nova.toString())) {
+                throw new ErroDeDominio("esta já é a pasta de backup configurada");
+            }
+            r.configuracoes().gravar(CHAVE_PASTA, nova.toString(), relogio.agora());
+            Map<String, String> depois = new LinkedHashMap<>();
+            depois.put("pasta de backup", nova.toString());
+            if (mesma) {
+                depois.put("aviso", "mesma unidade de disco dos dados");
+            }
+            auditor.registrar(r, ator, AcaoAuditada.PASTA_DE_BACKUP_CONFIGURADA, ObjetoAuditado.SISTEMA, CHAVE_PASTA,
+                    anterior.map(a -> Map.of("pasta de backup", a)).orElse(null), depois, null);
+            return null;
+        });
+        return mesma;
+    }
+
+    // ------------------------------------------------------------------ execução
+
+    /**
+     * Backup feito à mão. Um incremental sem completo na pasta vira completo.
+     *
+     * @throws ErroDeDominio se a pasta não estiver configurada ou acessível, ou o backup falhar (a falha fica no histórico)
+     */
+    public Resultado executarAgora(Sessao sessao, TipoDeBackup tipo) {
+        Objects.requireNonNull(tipo, "tipo");
+        Usuario ator = uow.ler(r -> exigirGestor(r, sessao));
+        return executar(ator, tipo).orElseThrow();
+    }
+
+    /**
+     * Faz o backup devido hoje, se houver, sem pedir usuário (ação do sistema). Nunca lança
+     * exceção: a falha é devolvida e fica no histórico. Sem pasta configurada, não faz nada (a
+     * {@link #situacao} avisa).
+     */
+    public Automatico executarSeDevido() {
+        if (uow.ler(ServicoDeBackup::pasta).isEmpty()) {
+            return Automatico.nada();
+        }
+        try {
+            return new Automatico(executar(null, null), Optional.empty());
+        } catch (RuntimeException e) {
+            return new Automatico(Optional.empty(), Optional.of(mensagem(e)));
+        }
+    }
+
+    /** @param pedido tipo pedido; nulo para o devido pela política (pode não haver nenhum) */
+    private synchronized Optional<Resultado> executar(Usuario ator, TipoDeBackup pedido) {
+        Path pasta = uow.ler(ServicoDeBackup::pasta).orElseThrow(
+                () -> new ErroDeDominio("escolha antes a pasta de backup"));
+        Instant inicio = relogio.agora();
+        TipoDeBackup tipo = pedido == null ? TipoDeBackup.COMPLETO : pedido;
+        try {
+            copias.exigirPastaUtilizavel(pasta);
+            Listagem existentes = copias.listar(pasta);
+            if (pedido == null) {
+                Optional<TipoDeBackup> devido = politica.devido(existentes.manifestos(), hoje(), calendario.fuso());
+                if (devido.isEmpty()) {
+                    return Optional.empty();
+                }
+                tipo = devido.get();
+            }
+            Optional<ManifestoDeBackup> base = PoliticaDeBackup.ultimoCompleto(existentes.manifestos());
+            if (base.isEmpty()) {
+                tipo = TipoDeBackup.COMPLETO;
+            }
+            BackupEncontrado gravado = gravar(pasta, tipo, tipo == TipoDeBackup.INCREMENTAL ? base.get() : null, inicio);
+            ManifestoDeBackup m = gravado.manifesto();
+            uow.executar(r -> {
+                r.backups().registrar(new RegistroDeBackup(m.id(), m.tipo(), m.baseId(), pasta.toString(),
+                        gravado.arquivo().getFileName().toString(), inicio, relogio.agora(), true,
+                        gravado.tamanhoDoArquivo(), m.documentos().size(), null, ator == null ? null : ator.login()),
+                        ator == null ? null : ator.id());
+                auditor.registrar(r, ator, AcaoAuditada.BACKUP_REALIZADO, ObjetoAuditado.BACKUP, m.id(), null,
+                        Auditor.campos("tipo", m.tipo().descricao(), "arquivo", gravado.arquivo().toString(),
+                                "tamanho", tamanho(gravado.tamanhoDoArquivo()),
+                                "PDFs no arquivo", String.valueOf(m.contidosAqui().size()),
+                                "PDFs no total", String.valueOf(m.documentos().size()),
+                                "base", m.baseId() == null ? "-" : m.baseId(),
+                                "modo", ator == null ? "automático" : "manual"),
+                        null);
+                return null;
+            });
+            List<String> avisos = new ArrayList<>();
+            List<Path> removidos = new ArrayList<>();
+            try {
+                removidos.addAll(aplicarRetencao(pasta));
+            } catch (RuntimeException e) {
+                avisos.add("backup concluído, mas a limpeza dos antigos falhou: " + mensagem(e));
+            }
+            if (copias.mesmaUnidadeDosDados(pasta)) {
+                avisos.add("a pasta de backup está na mesma unidade de disco dos dados: não protege contra falha do disco");
+            }
+            return Optional.of(new Resultado(m, gravado.arquivo(), gravado.tamanhoDoArquivo(), removidos, avisos));
+        } catch (RuntimeException e) {
+            registrarFalha(ator, tipo, pasta, inicio, e);
+            throw e;
+        }
+    }
+
+    private BackupEncontrado gravar(Path pasta, TipoDeBackup tipo, ManifestoDeBackup base, Instant inicio) {
+        RetratoDoBanco retrato = copias.retratar();
+        try {
+            String id = UUID.randomUUID().toString();
+            Set<String> naBase = base == null ? Set.of()
+                    : base.documentos().stream().map(DocumentoNoBackup::hash).collect(Collectors.toSet());
+            List<DocumentoNoBackup> docs = retrato.documentos().entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .map(e -> new DocumentoNoBackup(e.getKey(), e.getValue(),
+                            naBase.contains(e.getKey()) ? base.id() : id))
+                    .toList();
+            ManifestoDeBackup m = new ManifestoDeBackup(id, tipo, inicio, base == null ? null : base.id(),
+                    retrato.versao(), retrato.sha256(), retrato.tamanho(), docs);
+            String nome = NOME.format(calendario.local(inicio)) + " " + tipo.descricao();
+            return copias.gravar(pasta, nome, m, retrato, armazem::caminho);
+        } finally {
+            copias.descartar(retrato);
+        }
+    }
+
+    private List<Path> aplicarRetencao(Path pasta) {
+        Listagem l = copias.listar(pasta);
+        Set<String> descartar = politica.descartaveis(l.manifestos(), hoje(), calendario.fuso());
+        List<Path> removidos = new ArrayList<>();
+        for (BackupEncontrado b : l.backups()) {
+            if (descartar.contains(b.manifesto().id())) {
+                copias.apagar(b);
+                removidos.add(b.arquivo());
+            }
+        }
+        if (!removidos.isEmpty()) {
+            uow.executar(r -> {
+                auditor.registrar(r, null, AcaoAuditada.BACKUPS_REMOVIDOS, ObjetoAuditado.BACKUP, null, null,
+                        Map.of("arquivos", removidos.stream().map(p -> p.getFileName().toString())
+                                .collect(Collectors.joining("; "))),
+                        "retenção: " + politica.diasDeRetencao() + " dias e " + politica.mesesDeRetencao() + " meses");
+                return null;
+            });
+        }
+        return removidos;
+    }
+
+    private void registrarFalha(Usuario ator, TipoDeBackup tipo, Path pasta, Instant inicio, RuntimeException e) {
+        try {
+            uow.executar(r -> {
+                r.backups().registrar(new RegistroDeBackup(null, tipo, null, pasta.toString(), null, inicio,
+                        relogio.agora(), false, 0, 0, mensagem(e), ator == null ? null : ator.login()),
+                        ator == null ? null : ator.id());
+                return null;
+            });
+        } catch (RuntimeException falhaAoRegistrar) {
+            e.addSuppressed(falhaAoRegistrar);
+        }
+    }
+
+    // ------------------------------------------------------------------ consulta e verificação
+
+    public Situacao situacao(Sessao sessao) {
+        record Lido(Optional<Path> pasta, List<RegistroDeBackup> recentes, Optional<RegistroDeBackup> ultimo) {
+        }
+        Lido lido = uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return new Lido(pasta(r), r.backups().recentes(1), r.backups().ultimoConcluido());
+        });
+        List<String> alertas = new ArrayList<>();
+        boolean mesma = false;
+        Optional<TipoDeBackup> devido = Optional.empty();
+        Optional<Instant> naPasta = Optional.empty();
+        if (lido.pasta().isEmpty()) {
+            alertas.add("nenhuma pasta de backup configurada: os dados não estão protegidos");
+        } else {
+            Path pasta = lido.pasta().get();
+            mesma = copias.mesmaUnidadeDosDados(pasta);
+            if (mesma) {
+                alertas.add("a pasta de backup está na mesma unidade de disco dos dados: não protege contra falha do disco");
+            }
+            try {
+                Listagem l = copias.listar(pasta);
+                devido = politica.devido(l.manifestos(), hoje(), calendario.fuso());
+                naPasta = l.manifestos().stream().map(ManifestoDeBackup::criadoEm).max(Instant::compareTo);
+                if (!l.ilegiveis().isEmpty()) {
+                    alertas.add(l.ilegiveis().size() + " arquivo(s) ilegível(is) na pasta de backup (use a verificação)");
+                }
+            } catch (ErroDeDominio e) {
+                alertas.add("pasta de backup inacessível: " + e.getMessage());
+            }
+        }
+        lido.recentes().stream().findFirst().filter(r -> !r.concluido()).ifPresent(f -> alertas.add(
+                "o último backup falhou em " + EXIBICAO.format(calendario.local(f.concluidoEm())) + ": " + f.mensagem()));
+        if (lido.pasta().isPresent()) {
+            Optional<Instant> ultimo = Stream.concat(lido.ultimo().map(RegistroDeBackup::concluidoEm).stream(),
+                    naPasta.stream()).max(Instant::compareTo);
+            if (ultimo.isEmpty()) {
+                alertas.add("nenhum backup concluído até agora");
+            } else {
+                long dias = ChronoUnit.DAYS.between(calendario.local(ultimo.get()).toLocalDate(), hoje());
+                if (dias >= DIAS_PARA_ALERTA) {
+                    alertas.add("o último backup concluído tem " + dias + " dias");
+                }
+            }
+        }
+        return new Situacao(lido.pasta(), mesma, lido.ultimo(), naPasta, devido, alertas);
+    }
+
+    public List<RegistroDeBackup> historico(Sessao sessao, int limite) {
+        return uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return r.backups().recentes(limite);
+        });
+    }
+
+    /** Backups da pasta configurada (ou de outra pasta, para restaurar de outro disco). */
+    public Listagem listar(Sessao sessao, Path outraPasta) {
+        Path pasta = uow.ler(r -> {
+            exigirGestor(r, sessao);
+            return outraPasta != null ? Optional.of(outraPasta) : pasta(r);
+        }).orElseThrow(() -> new ErroDeDominio("escolha antes a pasta de backup"));
+        return copias.listar(pasta);
+    }
+
+    /** Confere todos os backups da pasta configurada, lendo cada arquivo por inteiro. */
+    public List<Verificacao> verificar(Sessao sessao) {
+        Listagem l = listar(sessao, null);
+        List<Verificacao> v = new ArrayList<>();
+        for (BackupEncontrado b : l.backups()) {
+            String problema = null;
+            try {
+                copias.verificar(b);
+                if (b.manifesto().baseId() != null) {
+                    PoliticaDeBackup.cadeia(b.manifesto(), l.manifestos());
+                }
+            } catch (ErroDeDominio e) {
+                problema = e.getMessage();
+            }
+            v.add(new Verificacao(b.arquivo(), Optional.of(b.manifesto()), problema));
+        }
+        l.ilegiveis().forEach(i -> v.add(new Verificacao(i.arquivo(), Optional.empty(), i.problema())));
+        return v;
+    }
+
+    // ------------------------------------------------------------------ restauração
+
+    /**
+     * Prepara a restauração do backup escolhido: confere os arquivos, extrai e confere o banco,
+     * recoloca na guarda interna os PDFs que faltarem e agenda a troca do banco para a próxima
+     * abertura do aplicativo. Até lá, nada muda nos dados em uso.
+     *
+     * @param pasta pasta onde estão os backups (nula para a configurada)
+     */
+    public Preparacao prepararRestauracao(Sessao sessao, String senha, Path pasta, String backupId) {
+        Usuario ator = uow.ler(r -> exigirGestor(r, sessao));
+        acesso.confirmarSenha(sessao, senha);
+        Path origem = pasta != null ? pasta : uow.ler(ServicoDeBackup::pasta)
+                .orElseThrow(() -> new ErroDeDominio("escolha antes a pasta de backup"));
+        return preparar(origem, backupId, ator);
+    }
+
+    /** Backups disponíveis numa pasta, para restaurar numa instalação nova (sem usuários). */
+    public Listagem listarParaInstalacaoNova(Path pasta) {
+        exigirInstalacaoNova();
+        return copias.listar(pasta);
+    }
+
+    /**
+     * Restauração numa instalação nova, antes de criar qualquer conta: recupera os dados depois
+     * de perder o computador. Só é permitida enquanto o banco não tiver usuários.
+     */
+    public Preparacao prepararRestauracaoEmInstalacaoNova(Path pasta, String backupId) {
+        exigirInstalacaoNova();
+        return preparar(pasta, backupId, null);
+    }
+
+    public void cancelarRestauracao(Sessao sessao) {
+        uow.executar(r -> {
+            Usuario ator = exigirGestor(r, sessao);
+            if (!copias.restauracaoAgendada()) {
+                throw new ErroDeDominio("não há restauração agendada");
+            }
+            copias.cancelarRestauracaoAgendada();
+            auditor.registrar(r, ator, AcaoAuditada.RESTAURACAO_CANCELADA, ObjetoAuditado.BACKUP, null, null, null, null);
+            return null;
+        });
+    }
+
+    public boolean restauracaoAgendada() {
+        return copias.restauracaoAgendada();
+    }
+
+    private Preparacao preparar(Path pasta, String backupId, Usuario ator) {
+        Listagem l = copias.listar(pasta);
+        BackupEncontrado escolhido = l.backups().stream().filter(b -> b.manifesto().id().equals(backupId)).findFirst()
+                .orElseThrow(() -> new RegistroInexistente("backup não encontrado na pasta: " + backupId));
+        List<ManifestoDeBackup> cadeia = PoliticaDeBackup.cadeia(escolhido.manifesto(), l.manifestos());
+        Map<String, BackupEncontrado> porId = new LinkedHashMap<>();
+        for (ManifestoDeBackup m : cadeia) {
+            BackupEncontrado b = l.backups().stream().filter(x -> x.manifesto().id().equals(m.id())).findFirst()
+                    .orElseThrow();
+            copias.verificar(b);
+            porId.put(m.id(), b);
+        }
+        ManifestoDeBackup m = escolhido.manifesto();
+        RetratoDoBanco banco = copias.extrairBanco(escolhido);
+        try {
+            Set<String> doManifesto = m.documentos().stream().map(DocumentoNoBackup::hash).collect(Collectors.toSet());
+            if (!banco.documentos().keySet().equals(doManifesto)) {
+                throw new BackupInvalido("o banco do backup e o manifesto não registram os mesmos PDFs");
+            }
+            int recuperados = 0;
+            for (DocumentoNoBackup d : m.documentos()) {
+                if (presente(d.hash())) {
+                    continue;
+                }
+                Path tmp = armazem.novoTemporario();
+                try {
+                    copias.extrairDocumento(porId.get(d.origemId()), d.hash(), tmp);
+                    ArmazemDeDocumentos.Recebido recebido = armazem.adotar(tmp);
+                    if (!recebido.hash().equals(d.hash())) {
+                        throw new BackupInvalido("um PDF do backup não confere com o manifesto: " + d.hash());
+                    }
+                    armazem.promover(recebido);
+                } finally {
+                    armazem.descartar(new ArmazemDeDocumentos.Recebido(d.hash(), 0, tmp)); // sobra, se houver
+                }
+                if (!presente(d.hash())) {
+                    throw new ErroDeDominio("o PDF " + d.hash() + " da guarda interna foi alterado fora do sistema e "
+                            + "não pode ser substituído; procure o suporte");
+                }
+                recuperados++;
+            }
+            int pdfsRecolocados = recuperados;
+            Map<String, String> info = new LinkedHashMap<>();
+            info.put("backup_id", m.id());
+            info.put("backup_tipo", m.tipo().descricao());
+            info.put("backup_criado_em", m.criadoEm().toString());
+            info.put("backup_arquivo", escolhido.arquivo().toString());
+            info.put("solicitado_por", ator == null ? "(instalação nova, sem usuários)" : ator.login());
+            info.put("agendada_em", relogio.agora().toString());
+            if (ator != null) {
+                uow.executar(r -> {
+                    auditor.registrar(r, ator, AcaoAuditada.RESTAURACAO_AGENDADA, ObjetoAuditado.BACKUP, m.id(), null,
+                            Auditor.campos("backup de", EXIBICAO.format(calendario.local(m.criadoEm())),
+                                    "arquivo", escolhido.arquivo().toString(),
+                                    "PDFs recolocados na guarda", String.valueOf(pdfsRecolocados)),
+                            null);
+                    return null;
+                });
+            }
+            copias.agendarRestauracao(banco, info);
+            return new Preparacao(m, pdfsRecolocados);
+        } catch (RuntimeException e) {
+            copias.descartar(banco);
+            throw e;
+        }
+    }
+
+    /**
+     * Registra, no banco já restaurado, a restauração aplicada na abertura, e marca todas as
+     * cópias externas como pendentes, para reconciliar a pasta externa com o banco restaurado.
+     */
+    public void registrarRestauracao(Map<String, String> informacoes) {
+        uow.executar(r -> {
+            auditor.registrar(r, null, AcaoAuditada.BACKUP_RESTAURADO, ObjetoAuditado.BACKUP,
+                    informacoes.get("backup_id"), null, informacoes,
+                    "solicitada por " + informacoes.getOrDefault("solicitado_por", "?"));
+            r.copiasExternas().marcarTodasPendentes("conferência depois da restauração de backup", relogio.agora());
+            return null;
+        });
+    }
+
+    private boolean presente(String hash) {
+        try {
+            armazem.conferir(hash);
+            return true;
+        } catch (IllegalStateException e) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    private void exigirInstalacaoNova() {
+        if (uow.ler(r -> r.usuarios().existeAlgum())) {
+            throw new AcessoNegado("esta instalação já tem usuários; entre como administrador para restaurar");
+        }
+    }
+
+    private Usuario exigirGestor(Repositorios r, Sessao sessao) {
+        Usuario u = acesso.operante(r, sessao);
+        if (!u.papel().gestor()) {
+            throw new AcessoNegado("somente administrador ou suporte pode cuidar do backup");
+        }
+        return u;
+    }
+
+    private static Optional<Path> pasta(Repositorios r) {
+        return r.configuracoes().ler(CHAVE_PASTA).map(Path::of);
+    }
+
+    private LocalDate hoje() {
+        return calendario.local(relogio.agora()).toLocalDate();
+    }
+
+    private static String mensagem(RuntimeException e) {
+        return e instanceof ErroDeDominio ? e.getMessage() : e.getClass().getSimpleName() + ": " + e.getMessage();
+    }
+
+    public static String tamanho(long bytes) {
+        if (bytes < 1024 * 1024) {
+            return String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0).replace('.', ',');
+        }
+        return String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024)).replace('.', ',');
+    }
+}

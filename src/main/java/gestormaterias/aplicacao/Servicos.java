@@ -2,6 +2,7 @@ package gestormaterias.aplicacao;
 
 import gestormaterias.aplicacao.auditoria.Auditor;
 import gestormaterias.aplicacao.auditoria.ServicoDeAuditoria;
+import gestormaterias.aplicacao.backup.ServicoDeBackup;
 import gestormaterias.aplicacao.cadastros.ServicoDeAutores;
 import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
@@ -16,6 +17,7 @@ import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
 import gestormaterias.aplicacao.portas.ArquivosExternos;
 import gestormaterias.aplicacao.pesquisa.ServicoDePesquisa;
 import gestormaterias.aplicacao.portas.CodificadorDeSenhas;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
 import gestormaterias.aplicacao.portas.ExportadorDeRelatorios;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
 import gestormaterias.aplicacao.portas.Relogio;
@@ -24,6 +26,7 @@ import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.aplicacao.relatorios.ServicoDeRelatorios;
 import gestormaterias.dominio.CalendarioInstitucional;
+import gestormaterias.dominio.backup.PoliticaDeBackup;
 
 /** Todos os casos de uso, ligados às mesmas portas. */
 public record Servicos(
@@ -38,12 +41,13 @@ public record Servicos(
         ServicoDeCopiaExterna copiaExterna,
         ServicoDeInstituicao instituicao,
         ServicoDePesquisa pesquisa,
-        ServicoDeRelatorios relatorios) {
+        ServicoDeRelatorios relatorios,
+        ServicoDeBackup backup) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
             GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
-            ExportadorDeRelatorios exportador) {
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
@@ -60,6 +64,7 @@ public record Servicos(
                 copia,
                 new ServicoDeInstituicao(uow, relogio, acesso),
                 pesquisa,
-                new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador));
+                new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador),
+                new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias, PoliticaDeBackup.PADRAO));
     }
 }

@@ -3,6 +3,11 @@ package gestormaterias.console;
 import gestormaterias.Sistema;
 import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
+import gestormaterias.aplicacao.backup.ServicoDeBackup;
+import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
+import gestormaterias.dominio.backup.ManifestoDeBackup;
+import gestormaterias.dominio.backup.RegistroDeBackup;
+import gestormaterias.dominio.backup.TipoDeBackup;
 import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
@@ -55,6 +60,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +88,8 @@ public final class ConsoleDeTestes {
     private Sessao sessao;
     /** Último filtro pesquisado, para exportar o resultado ou usar nos relatórios. */
     private FiltroDeMaterias ultimoFiltro;
+    /** Restauração agendada: o console fecha o sistema e o abre de novo, para a troca do banco. */
+    private boolean reiniciar;
 
     private ConsoleDeTestes(Servicos servicos, Terminal terminal, Path pastaDeDados) {
         this.s = servicos;
@@ -92,38 +100,64 @@ public final class ConsoleDeTestes {
     public static void main(String[] args) {
         Terminal terminal = new Terminal();
         Path pasta = Path.of(args.length > 0 ? args[0] : "dados-de-teste").toAbsolutePath().normalize();
-        Sistema sistema;
-        try {
-            sistema = Sistema.abrir(pasta);
-        } catch (ErroDeDominio e) {
-            terminal.linha("Não foi possível abrir: " + e.getMessage());
-            System.exit(1);
-            return;
-        }
-        try (sistema) {
-            terminal.linha("==============================================================");
-            terminal.linha(" CONSOLE DE TESTES - Gestor de Matérias");
-            terminal.linha(" Ferramenta provisória para testes. NÃO é a interface definitiva.");
-            terminal.linha("==============================================================");
-            terminal.linha("Dados de teste em: " + pasta);
-            terminal.linha("Fuso institucional: " + sistema.servicos().calendario().fuso());
-            if (sistema.reservasDescartadasNaAbertura() > 0) {
-                terminal.linha("Recuperação: " + sistema.reservasDescartadasNaAbertura()
-                        + " reserva(s) pendente(s) de uma falha anterior foram descartadas.");
+        boolean abrir = true;
+        while (abrir) {
+            abrir = false;
+            Sistema sistema;
+            try {
+                sistema = Sistema.abrir(pasta);
+            } catch (ErroDeDominio e) {
+                terminal.linha("Não foi possível abrir: " + e.getMessage());
+                System.exit(1);
+                return;
             }
-            var copias = sistema.copiasNaAbertura();
-            if (copias.emDia() > 0) {
-                terminal.linha("Pasta externa: " + copias.emDia() + " cópia(s) pendente(s) gravada(s) agora.");
+            try (sistema) {
+                abrir = sessaoDoConsole(sistema, terminal, pasta);
+            } catch (Terminal.FimDaEntrada e) {
+                terminal.linha();
             }
-            if (!copias.comProblema().isEmpty()) {
-                terminal.linha("Pasta externa: " + copias.comProblema().size()
-                        + " matéria(s) com cópia pendente ou em conflito (veja a opção 11).");
-            }
-            new ConsoleDeTestes(sistema.servicos(), terminal, pasta).iniciar();
-        } catch (Terminal.FimDaEntrada e) {
-            terminal.linha();
         }
         terminal.linha("Até logo.");
+    }
+
+    /** @return {@code true} se for preciso reabrir o sistema (restauração agendada) */
+    private static boolean sessaoDoConsole(Sistema sistema, Terminal terminal, Path pasta) {
+        terminal.linha("==============================================================");
+        terminal.linha(" CONSOLE DE TESTES - Gestor de Matérias");
+        terminal.linha(" Ferramenta provisória para testes. NÃO é a interface definitiva.");
+        terminal.linha("==============================================================");
+        terminal.linha("Dados de teste em: " + pasta);
+        terminal.linha("Fuso institucional: " + sistema.servicos().calendario().fuso());
+        sistema.restauracaoNaAbertura().ifPresent(info -> {
+            terminal.linha("RESTAURAÇÃO APLICADA: dados do backup de " + sistema.servicos().calendario().local(
+                    Instant.parse(info.get("backup_criado_em"))).format(DATA_HORA) + ", pedida por "
+                    + info.get("solicitado_por") + ".");
+            terminal.linha("  O banco anterior ficou guardado em: " + info.get("copia_preventiva"));
+        });
+        if (sistema.reservasDescartadasNaAbertura() > 0) {
+            terminal.linha("Recuperação: " + sistema.reservasDescartadasNaAbertura()
+                    + " reserva(s) pendente(s) de uma falha anterior foram descartadas.");
+        }
+        var copias = sistema.copiasNaAbertura();
+        if (copias.emDia() > 0) {
+            terminal.linha("Pasta externa: " + copias.emDia() + " cópia(s) pendente(s) gravada(s) agora.");
+        }
+        if (!copias.comProblema().isEmpty()) {
+            terminal.linha("Pasta externa: " + copias.comProblema().size()
+                    + " matéria(s) com cópia pendente ou em conflito (veja a opção 11).");
+        }
+        var automatico = sistema.servicos().backup().executarSeDevido();
+        automatico.feito().ifPresent(r -> terminal.linha("Backup automático " + r.manifesto().tipo().descricao()
+                + " feito: " + r.arquivo().getFileName() + " (" + ServicoDeBackup.tamanho(r.tamanho()) + ")"
+                + (r.removidos().isEmpty() ? "" : "; " + r.removidos().size() + " antigo(s) apagado(s)") + "."));
+        automatico.falha().ifPresent(f -> terminal.linha("BACKUP AUTOMÁTICO FALHOU: " + f));
+        ConsoleDeTestes console = new ConsoleDeTestes(sistema.servicos(), terminal, pasta);
+        console.iniciar();
+        if (console.reiniciar) {
+            terminal.linha();
+            terminal.linha("Reabrindo para aplicar a restauração...");
+        }
+        return console.reiniciar;
     }
 
     // ------------------------------------------------------------------ menu principal
@@ -131,10 +165,16 @@ public final class ConsoleDeTestes {
     private void iniciar() {
         if (s.identidade().precisaConfiguracaoInicial()) {
             configuracaoInicial();
+            if (reiniciar) {
+                return;
+            }
         }
         while (entrar()) {
             executar();
             sessao = null;
+            if (reiniciar) {
+                return;
+            }
         }
     }
 
@@ -145,6 +185,13 @@ public final class ConsoleDeTestes {
         t.linha("=== CONFIGURAÇÃO INICIAL ===");
         t.linha("Banco novo, sem usuários. Crie a conta de SUPORTE (manutenção) e a do primeiro ADMINISTRADOR.");
         t.linha("Senhas: ao menos 8 caracteres, diferentes do login. Elas não aparecem enquanto você digita.");
+        t.linha("Se este computador substitui outro, você pode restaurar um backup em vez de criar as contas.");
+        if (t.perguntar("C = criar as contas, R = restaurar um backup [C]: ").equalsIgnoreCase("r")) {
+            tentar(this::restaurarEmInstalacaoNova);
+            if (reiniciar) {
+                return;
+            }
+        }
         while (true) {
             try {
                 t.linha();
@@ -208,6 +255,9 @@ public final class ConsoleDeTestes {
                     continue;
                 }
             }
+            if (sessao.papel().gestor()) {
+                avisosDeBackup();
+            }
             return true;
         }
     }
@@ -248,6 +298,7 @@ public final class ConsoleDeTestes {
             if (sessao.papel().gestor()) {
                 t.linha(" 9  Usuários");
                 t.linha(" 10 Auditoria");
+                t.linha(" 14 Backup e restauração");
             }
             t.linha(" S  Trocar minha senha");
             t.linha(" 0  Sair da conta");
@@ -271,9 +322,13 @@ public final class ConsoleDeTestes {
                     case "11" -> menuPastaExterna();
                     case "12" -> menuDadosDaCamara();
                     case "13" -> menuPesquisa();
+                    case "14" -> menuBackup();
                     default -> t.linha("Opção inválida.");
                 }
             });
+            if (reiniciar) {
+                return;
+            }
         }
     }
 
@@ -1000,6 +1055,173 @@ public final class ConsoleDeTestes {
         } catch (InvalidPathException e) {
             throw new ErroDeDominio("caminho inválido: " + r);
         }
+    }
+
+    // ------------------------------------------------------------------ backup e restauração
+
+    private void avisosDeBackup() {
+        try {
+            for (String a : s.backup().situacao(sessao).alertas()) {
+                t.linha("AVISO DE BACKUP: " + a + " (opção 14)");
+            }
+            if (s.backup().restauracaoAgendada()) {
+                t.linha("AVISO: há uma restauração de backup agendada; ela será aplicada ao fechar e abrir o console.");
+            }
+        } catch (ErroDeDominio e) {
+            // sem acesso à situação: nada a avisar
+        }
+    }
+
+    private void menuBackup() {
+        while (true) {
+            t.linha();
+            t.linha("--- BACKUP E RESTAURAÇÃO ---");
+            ServicoDeBackup.Situacao st = s.backup().situacao(sessao);
+            t.linha("Pasta de backup: " + st.pasta().map(Path::toString).orElse("(não configurada)"));
+            t.linha("Último backup concluído neste banco: " + st.ultimoConcluido().map(r -> dataHora(r.concluidoEm()) + " ("
+                    + r.tipo().descricao() + ", " + ServicoDeBackup.tamanho(r.tamanho()) + ")").orElse("nenhum"));
+            st.ultimoNaPasta().ifPresent(i -> t.linha("Backup mais recente na pasta: " + dataHora(i)));
+            if (st.pasta().isPresent()) {
+                t.linha("Backup automático devido hoje: " + st.devido().map(TipoDeBackup::descricao).orElse("nenhum (já feito)"));
+            }
+            st.alertas().forEach(a -> t.linha("  ! " + a));
+            boolean agendada = s.backup().restauracaoAgendada();
+            if (agendada) {
+                t.linha("  ! há uma restauração agendada para a próxima abertura");
+            }
+            t.linha("Regra: completo a cada 7 dias, incremental diário; guarda 30 dias e o último completo de cada mês por 12 meses.");
+            t.linha(" P  Escolher a pasta de backup (de preferência num pendrive, HD externo ou outro computador)");
+            t.linha(" F  Fazer backup agora");
+            t.linha(" L  Listar os backups da pasta");
+            t.linha(" V  Verificar os backups (lê cada arquivo por inteiro)");
+            t.linha(" H  Histórico de execuções");
+            t.linha(" R  Restaurar um backup");
+            if (agendada) {
+                t.linha(" X  Cancelar a restauração agendada");
+            }
+            t.linha(" 0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            switch (op) {
+                case "0", "" -> {
+                    return;
+                }
+                case "p" -> tentar(() -> {
+                    Path p = caminhoDePasta(ler("Caminho completo da pasta (ela deve existir): "));
+                    boolean mesma = s.backup().configurarPasta(sessao, p);
+                    t.linha("Pasta configurada. Os backups ficam na subpasta " + CopiasDeSeguranca.SUBPASTA + ".");
+                    if (mesma) {
+                        t.linha("ATENÇÃO: a pasta fica no mesmo disco dos dados. Se o disco falhar, perdem-se os dados"
+                                + " e os backups juntos. Prefira um disco externo ou outro computador.");
+                    }
+                });
+                case "f" -> tentar(() -> {
+                    String tipo = ler("Tipo: C = completo, I = incremental [I]: ").toLowerCase();
+                    TipoDeBackup tb = tipo.equals("c") ? TipoDeBackup.COMPLETO : TipoDeBackup.INCREMENTAL;
+                    t.linha("Fazendo o backup...");
+                    mostrarBackup(s.backup().executarAgora(sessao, tb));
+                });
+                case "l" -> tentar(() -> listarBackups(s.backup().listar(sessao, null)));
+                case "v" -> tentar(() -> {
+                    t.linha("Verificando...");
+                    var v = s.backup().verificar(sessao);
+                    if (v.isEmpty()) {
+                        t.linha("Nenhum backup na pasta.");
+                    }
+                    for (var x : v) {
+                        t.linha((x.integro() ? "  OK      " : "  PROBLEMA ") + x.arquivo().getFileName()
+                                + (x.integro() ? "" : " - " + x.problema()));
+                    }
+                });
+                case "h" -> tentar(() -> {
+                    for (RegistroDeBackup r : s.backup().historico(sessao, 20)) {
+                        t.linha(String.format("  %s  %-11s %-9s %s%s", dataHora(r.concluidoEm()), r.tipo().descricao(),
+                                r.concluido() ? "concluído" : "FALHOU",
+                                r.concluido() ? r.arquivo() + " (" + ServicoDeBackup.tamanho(r.tamanho()) + ", "
+                                        + r.documentos() + " PDFs)" : r.mensagem(),
+                                " - " + r.solicitante().orElse("automático")));
+                    }
+                });
+                case "r" -> tentar(this::restaurar);
+                case "x" -> tentar(() -> {
+                    s.backup().cancelarRestauracao(sessao);
+                    t.linha("Restauração cancelada; os dados em uso continuam os mesmos.");
+                });
+                default -> t.linha("Opção inválida.");
+            }
+            if (reiniciar) {
+                return;
+            }
+        }
+    }
+
+    private void mostrarBackup(ServicoDeBackup.Resultado r) {
+        ManifestoDeBackup m = r.manifesto();
+        t.linha("Backup " + m.tipo().descricao() + " gravado e conferido: " + r.arquivo());
+        t.linha("  " + ServicoDeBackup.tamanho(r.tamanho()) + "; PDFs neste arquivo: " + m.contidosAqui().size()
+                + " de " + m.documentos().size() + (m.baseId() == null ? "" : " (os demais estão no último completo)"));
+        if (!r.removidos().isEmpty()) {
+            t.linha("  Retenção: " + r.removidos().size() + " backup(s) antigo(s) apagado(s).");
+        }
+        r.avisos().forEach(a -> t.linha("  ATENÇÃO: " + a));
+    }
+
+    private List<CopiasDeSeguranca.BackupEncontrado> listarBackups(CopiasDeSeguranca.Listagem l) {
+        List<CopiasDeSeguranca.BackupEncontrado> lista = new ArrayList<>(l.backups());
+        Collections.reverse(lista); // mais recentes primeiro
+        if (lista.isEmpty()) {
+            t.linha("Nenhum backup encontrado.");
+        }
+        for (int i = 0; i < lista.size(); i++) {
+            ManifestoDeBackup m = lista.get(i).manifesto();
+            t.linha(String.format("  %2d) %s  %-11s %9s  %d PDFs  %s", i + 1, dataHora(m.criadoEm()), m.tipo().descricao(),
+                    ServicoDeBackup.tamanho(lista.get(i).tamanhoDoArquivo()), m.documentos().size(),
+                    lista.get(i).arquivo().getFileName()));
+        }
+        l.ilegiveis().forEach(x -> t.linha("   ilegível: " + x.arquivo().getFileName() + " - " + x.problema()));
+        return lista;
+    }
+
+    private void restaurar() {
+        String resposta = ler("Pasta dos backups [Enter = a pasta configurada]: ");
+        Path pasta = resposta.isBlank() ? null : caminhoDePasta(resposta);
+        var lista = listarBackups(s.backup().listar(sessao, pasta));
+        var escolhido = escolher(lista, "Número do backup a restaurar: ");
+        if (!avisarRestauracao(escolhido.manifesto())) {
+            throw new Desistencia();
+        }
+        String senha = t.perguntarSenha("Confirme com a sua senha: ");
+        t.linha("Conferindo o backup e preparando a restauração...");
+        var p = s.backup().prepararRestauracao(sessao, senha, pasta, escolhido.manifesto().id());
+        concluirPreparacao(p);
+    }
+
+    private boolean avisarRestauracao(ManifestoDeBackup m) {
+        t.linha();
+        t.linha("ATENÇÃO: o sistema voltará a " + dataHora(m.criadoEm()) + ".");
+        t.linha("Tudo o que foi feito depois disso deixa de constar: protocolos, correções, cancelamentos,");
+        t.linha("cadastros, usuários e senhas. Os números protocolados depois dessa data ficam livres de novo;");
+        t.linha("confira os documentos físicos e a pasta externa antes de protocolar outra vez.");
+        t.linha("O banco atual não é apagado: fica guardado na pasta \"antes-da-restauracao\" dos dados.");
+        return ler("Para continuar, digite RESTAURAR: ").equals("RESTAURAR");
+    }
+
+    private void concluirPreparacao(ServicoDeBackup.Preparacao p) {
+        t.linha("Backup conferido. PDFs recolocados na guarda interna: " + p.pdfsRecuperados() + ".");
+        t.linha("A troca do banco é feita ao reabrir. O console vai fechar o acesso atual e reabrir agora.");
+        reiniciar = true;
+    }
+
+    /** Restauração antes de criar as contas, para recuperar os dados num computador novo. */
+    private void restaurarEmInstalacaoNova() {
+        Path pasta = caminhoDePasta(ler("Caminho completo da pasta onde estão os backups: "));
+        var lista = listarBackups(s.backup().listarParaInstalacaoNova(pasta));
+        var escolhido = escolher(lista, "Número do backup a restaurar: ");
+        t.linha("Os dados (com usuários e senhas) serão os do backup de " + dataHora(escolhido.manifesto().criadoEm()) + ".");
+        if (!confirmar()) {
+            throw new Desistencia();
+        }
+        t.linha("Conferindo o backup e preparando a restauração...");
+        concluirPreparacao(s.backup().prepararRestauracaoEmInstalacaoNova(pasta, escolhido.manifesto().id()));
     }
 
     // ------------------------------------------------------------------ pesquisa e relatórios
