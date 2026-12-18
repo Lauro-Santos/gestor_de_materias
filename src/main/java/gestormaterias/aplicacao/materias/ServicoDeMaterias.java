@@ -12,6 +12,9 @@ import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
+import gestormaterias.aplicacao.semelhanca.ServicoDeSemelhanca;
+import gestormaterias.dominio.semelhanca.Semelhanca;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.dominio.CalendarioInstitucional;
@@ -71,10 +74,13 @@ public final class ServicoDeMaterias {
     private final Auditor auditor;
     private final RecepcaoDePdf recepcao;
     private final ServicoDeCopiaExterna copiaExterna;
+    private final ServicoDeSemelhanca semelhanca;
 
     public ServicoDeMaterias(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
-            ControleDeAcesso acesso, RecepcaoDePdf recepcao, ServicoDeCopiaExterna copiaExterna) {
+            ControleDeAcesso acesso, RecepcaoDePdf recepcao, ServicoDeCopiaExterna copiaExterna,
+            ServicoDeSemelhanca semelhanca) {
         this.copiaExterna = Objects.requireNonNull(copiaExterna);
+        this.semelhanca = Objects.requireNonNull(semelhanca);
         this.uow = Objects.requireNonNull(uow);
         this.recepcao = Objects.requireNonNull(recepcao);
         this.relogio = Objects.requireNonNull(relogio);
@@ -100,6 +106,16 @@ public final class ServicoDeMaterias {
      * energia), a recuperação ao iniciar o aplicativo a descarta. O rascunho continua aberto.
      */
     public Materia protocolar(Sessao sessao, String rascunhoId) {
+        return protocolar(sessao, rascunhoId, Set.of());
+    }
+
+    /**
+     * Protocola conferindo as ementas semelhantes (§2 passo 4, §8): se houver matéria do exercício
+     * com ementa semelhante que não esteja em {@code semelhancasConfirmadas}, para com {@link
+     * SemelhancasAConfirmar} (com a lista) e nada é reservado. As confirmadas vão para a auditoria.
+     */
+    public Materia protocolar(Sessao sessao, String rascunhoId, Set<String> semelhancasConfirmadas) {
+        Objects.requireNonNull(semelhancasConfirmadas);
         Rascunho rascunho = uow.ler(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             Rascunho ra = ServicoDeRascunhos.doUsuario(r, rascunhoId, ator);
@@ -107,23 +123,33 @@ public final class ServicoDeMaterias {
             return ra;
         });
         return protocolar(sessao, rascunho.tipoId().orElse(null), rascunho.ementa().orElse(null),
-                rascunho.autorIds(), rascunho);
+                rascunho.autorIds(), rascunho, semelhancasConfirmadas);
     }
 
     /**
      * PROVISÓRIO: protocolo sem PDF, usado nos testes de numeração e de correção. O fluxo do
      * aplicativo é importar o PDF, preparar o rascunho e protocolar com {@link #protocolar(Sessao,
-     * String)}. Será removido quando o selo for implementado.
+     * String)}. Será removido quando o selo for implementado. Não confere ementas semelhantes.
      */
     public Materia protocolar(Sessao sessao, String tipoId, String ementa, List<String> autorIds) {
-        return protocolar(sessao, tipoId, ementa, autorIds, null);
+        return protocolar(sessao, tipoId, ementa, autorIds, null, null);
     }
 
+    /** @param confirmadas {@code null}: não confere ementas semelhantes (só o caminho provisório) */
     private Materia protocolar(Sessao sessao, String tipoId, String ementa, List<String> autorIds,
-            Rascunho rascunho) {
+            Rascunho rascunho, Set<String> confirmadas) {
         Textos.exigir(ementa, "ementa", VersaoDaMateria.MAX_EMENTA);
-        String materiaId = UUID.randomUUID().toString();
         String hash = rascunho == null ? null : rascunho.documentoHash();
+        if (hash != null) { // o PDF repetido é bloqueio; a ementa semelhante, só alerta: o bloqueio vem antes
+            uow.ler(r -> {
+                RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+                return null;
+            });
+        }
+        // §8: antes de reservar números; a análise lê o banco e pode ser lenta (modelo de IA)
+        List<Semelhanca> vistas = confirmadas == null ? List.of() : ServicoDeSemelhanca.exigirConfirmadas(
+                semelhanca.analisar(ementa, calendario.exercicioDe(relogio.agora()), null), confirmadas);
+        String materiaId = UUID.randomUUID().toString();
         record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original,
                 RegistroInstitucional instituicao) {}
         Etapa1 e1 = uow.executar(r -> {
@@ -199,6 +225,9 @@ public final class ServicoDeMaterias {
                 if (ra != null) {
                     depois.put("rascunho", ra.id());
                 }
+                if (!vistas.isEmpty()) {
+                    depois.put(SEMELHANCAS_CONFERIDAS, ServicoDeSemelhanca.resumo(vistas));
+                }
                 auditor.registrar(r, ator, AcaoAuditada.MATERIA_PROTOCOLADA, ObjetoAuditado.MATERIA, m.id(), null,
                         depois, null);
                 copiaExterna.marcarPendente(r, m.id());
@@ -229,10 +258,18 @@ public final class ServicoDeMaterias {
      */
     public Materia corrigir(Sessao sessao, String senha, String materiaId, Correcao c) {
         String motivo = MotivoObrigatorio.exigir(c.motivo());
-        uow.ler(r -> acesso.exigir(r, sessao, Permissao.CORRIGIR)); // antes de pedir a senha
+        String ementaAtual = uow.ler(r -> { // antes de pedir a senha
+            acesso.exigir(r, sessao, Permissao.CORRIGIR);
+            return obter(r, materiaId).vigente().ementa();
+        });
+        List<Semelhanca> vistas = List.of();
+        if (c.ementa() != null && !Textos.limpar(c.ementa()).equals(ementaAtual)) {
+            vistas = ServicoDeSemelhanca.exigirConfirmadas(
+                    semelhanca.analisar(sessao, c.ementa(), materiaId), c.semelhancasConfirmadas());
+        }
         acesso.confirmarSenha(sessao, senha);
         if (c.pdfOriginal() == null) {
-            return corrigir(sessao, materiaId, c, motivo, null, null);
+            return corrigir(sessao, materiaId, c, motivo, null, null, vistas);
         }
         Recebido recebido = recepcao.copiar(c.pdfOriginal());
         try {
@@ -243,14 +280,14 @@ public final class ServicoDeMaterias {
             Documento novoPdf = recepcao.guardar(recebido);
             Path nome = c.pdfOriginal().getFileName();
             return corrigir(sessao, materiaId, c, motivo, novoPdf,
-                    Rascunho.nomeDoArquivo(nome == null ? null : nome.toString()));
+                    Rascunho.nomeDoArquivo(nome == null ? null : nome.toString()), vistas);
         } finally {
             recepcao.descartar(recebido);
         }
     }
 
     private Materia corrigir(Sessao sessao, String materiaId, Correcao c, String motivo, Documento novoPdf,
-            String nomeDoNovoPdf) {
+            String nomeDoNovoPdf, List<Semelhanca> vistas) {
         Materia corrigida = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CORRIGIR);
             if (c.numeroGeral() != null || c.numeroMateria() != null) {
@@ -385,6 +422,9 @@ public final class ServicoDeMaterias {
             if (motivoDoComprovante != null) {
                 depois.put(MOTIVO_COMPROVANTE, motivoDoComprovante);
             }
+            if (!vistas.isEmpty()) {
+                depois.put(SEMELHANCAS_CONFERIDAS, ServicoDeSemelhanca.resumo(vistas));
+            }
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CORRIGIDA, ObjetoAuditado.MATERIA, m.id(), antes, depois,
                     motivo);
             copiaExterna.marcarPendente(r, m.id());
@@ -508,6 +548,8 @@ public final class ServicoDeMaterias {
 
     private static final String PDF_PROTOCOLADO = "PDF protocolado";
     private static final String MOTIVO_COMPROVANTE = "selo não aplicado";
+    /** Na auditoria do protocolo e da correção: matérias semelhantes que a pessoa conferiu (§8). */
+    static final String SEMELHANCAS_CONFERIDAS = "ementas semelhantes conferidas";
 
     private static String protocolado(VersaoDaMateria v) {
         return v.documentoProtocolado() == null ? null

@@ -76,11 +76,19 @@ class RascunhosSqliteTest {
         rascunhos = amb.s.rascunhos();
     }
 
-    /** Importa, preenche e protocola. */
+    /**
+     * Importa, preenche e protocola. As ementas daqui ("Dispõe sobre Projeto A.pdf") são parecidas
+     * de propósito: quem protocola confere o alerta de semelhança e segue (§8).
+     */
     Materia protocolar(Path pdf) {
         Rascunho r = rascunhos.importar(adm, pdf).rascunho();
         rascunhos.salvar(adm, r.id(), pl, "Dispõe sobre " + pdf.getFileName(), List.of(ana));
-        return amb.s.materias().protocolar(adm, r.id());
+        try {
+            return amb.s.materias().protocolar(adm, r.id());
+        } catch (gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar e) {
+            return amb.s.materias().protocolar(adm, r.id(), e.semelhancas().stream()
+                    .map(gestormaterias.dominio.semelhanca.Semelhanca::materiaId).collect(java.util.stream.Collectors.toSet()));
+        }
     }
 
     int maiorNumeroGeral() {

@@ -68,7 +68,8 @@ public final class Sistema implements AutoCloseable {
             return new Sistema(trava, Servicos.montar(new UnidadeDeTrabalhoSqlite(banco), Relogio.sistema(),
                     CalendarioInstitucional.padrao(), new Argon2idSenhas(), armazem, new AnalisadorPdfBox(),
                     new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
-                    new ExportadorDeRelatoriosEmArquivo(), new BackupEmZip(banco, pastaDeDados)),
+                    new ExportadorDeRelatoriosEmArquivo(), new BackupEmZip(banco, pastaDeDados),
+                    new gestormaterias.infraestrutura.texto.RadicalRslp()),
                     pastaDeDados, restauracao);
         } catch (RuntimeException e) {
             trava.close();

@@ -53,6 +53,9 @@ import gestormaterias.dominio.numeracao.Sequencia;
 import gestormaterias.dominio.rascunhos.Rascunho;
 import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.FormaDeEntrega;
+import gestormaterias.dominio.semelhanca.Semelhanca;
+import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
+import gestormaterias.aplicacao.semelhanca.ServicoDeSemelhanca;
 import gestormaterias.dominio.selo.LeitorDeSvg;
 import gestormaterias.dominio.selo.LogoDoSelo;
 import gestormaterias.dominio.selo.ModeloDeSelo;
@@ -617,6 +620,7 @@ public final class ConsoleDeTestes {
                 t.linha(" S  Configurar o selo (modelo, posição, ajustes por página)");
             }
             t.linha(" V  Gerar prévia" + (comSelo ? " do PDF com selo" : " do comprovante") + " (não consome número)");
+            t.linha(" M  Ver matérias com ementa semelhante (do exercício)");
             t.linha(" P  Protocolar (atribui os números)");
             t.linha(" D  Descartar o rascunho");
             t.linha(" 0  Voltar (o rascunho fica guardado)");
@@ -644,12 +648,32 @@ public final class ConsoleDeTestes {
                     t.linha("  Entrega: " + previa.forma().descricao()
                             + (previa.motivo() == null ? "" : ". Selo não aplicado: " + previa.motivo()));
                 }
+                case "m" -> {
+                    if (r.ementa().isEmpty()) {
+                        t.linha("Preencha a ementa primeiro (opção E).");
+                        continue;
+                    }
+                    String ementa = r.ementa().get();
+                    tentar(() -> mostrarAnalise(s.semelhanca().analisar(sessao, ementa, null)));
+                }
                 case "p" -> {
-                    Materia m;
-                    try {
-                        m = s.materias().protocolar(sessao, r.id());
-                    } catch (ErroDeDominio e) {
-                        t.linha(">> Não foi possível: " + e.getMessage() + " (nenhum número foi consumido)");
+                    Materia m = null;
+                    Set<String> conferidas = Set.of();
+                    while (m == null) {
+                        try {
+                            m = s.materias().protocolar(sessao, r.id(), conferidas);
+                        } catch (SemelhancasAConfirmar e) {
+                            conferidas = conferirSemelhancas(e);
+                            if (conferidas == null) {
+                                t.linha("Protocolo não feito; nenhum número foi consumido. O rascunho continua aberto.");
+                                break;
+                            }
+                        } catch (ErroDeDominio e) {
+                            t.linha(">> Não foi possível: " + e.getMessage() + " (nenhum número foi consumido)");
+                            break;
+                        }
+                    }
+                    if (m == null) {
                         continue;
                     }
                     VersaoDaMateria v = m.vigente();
@@ -955,9 +979,20 @@ public final class ConsoleDeTestes {
             }
         }
 
-        Correcao correcao = c.montar();
         String senha = t.perguntarSenha("Confirme com a sua senha: ");
-        Materia corrigida = s.materias().corrigir(sessao, senha, m.id(), correcao);
+        Materia corrigida;
+        while (true) {
+            try {
+                corrigida = s.materias().corrigir(sessao, senha, m.id(), c.montar());
+                break;
+            } catch (SemelhancasAConfirmar e) { // conferido antes da senha: pode repetir com ela
+                Set<String> conferidas = conferirSemelhancas(e);
+                if (conferidas == null) {
+                    throw new Desistencia();
+                }
+                c.semelhancasConfirmadas(conferidas);
+            }
+        }
         VersaoDaMateria nova = corrigida.vigente();
         t.linha("Corrigida. Versão " + nova.versao() + ": " + nova.identificacao() + "   protocolo geral "
                 + nova.protocoloGeral() + ". Campos: " + nova.camposAlterados().stream()
@@ -1359,6 +1394,10 @@ public final class ConsoleDeTestes {
             t.linha(" R  Pesquisa rápida: número do protocolo geral (45 ou 45/2026), sigla e número (PL 12/2026) ou palavras");
             t.linha(" A  Pesquisa avançada (filtros combinados)");
             t.linha(" E  Exportar relatório (livro geral, canceladas, por tipo, por autor, produção mensal, resultado, correções, números escolhidos, auditoria)");
+            t.linha(" S  Ementas semelhantes: comparar uma ementa com as do exercício atual");
+            if (sessao.papel().gestor()) {
+                t.linha(" L  Nota mínima do alerta de ementas semelhantes (hoje " + s.semelhanca().limiar(sessao) + ")");
+            }
             t.linha(" 0  Voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             switch (op) {
@@ -1369,9 +1408,56 @@ public final class ConsoleDeTestes {
                 case "a" -> tentar(() -> resultado(lerFiltro(ultimoFiltro == null
                         ? FiltroDeMaterias.doExercicio(s.materias().exercicioAtual()) : ultimoFiltro)));
                 case "e" -> tentar(this::exportarRelatorio);
+                case "s" -> tentar(() -> mostrarAnalise(s.semelhanca().analisar(sessao, ler("Ementa: "), null)));
+                case "l" -> tentar(() -> {
+                    t.linha("Nota de 0 a 100 a partir da qual a ementa é apontada como semelhante. Menor = mais alertas.");
+                    t.linha("A sugestão inicial (75) ainda não foi calibrada com ementas reais.");
+                    int atual = s.semelhanca().limiar(sessao);
+                    int n = lerInteiro("Nova nota mínima (" + ServicoDeSemelhanca.LIMIAR_MINIMO + " a "
+                            + ServicoDeSemelhanca.LIMIAR_MAXIMO + ") [" + atual + "]: ", atual);
+                    s.semelhanca().configurarLimiar(sessao, n);
+                    t.linha("Nota mínima alterada para " + n + ".");
+                });
                 default -> t.linha("Opção inválida.");
             }
         }
+    }
+
+    private void mostrarAnalise(ServicoDeSemelhanca.Analise a) {
+        t.linha("Comparada com " + a.comparadas() + (a.comparadas() == 1 ? " ementa" : " ementas")
+                + " do exercício (" + String.join(" e ", a.metodos()) + "; nota mínima " + a.limiar() + ").");
+        if (a.semelhancas().isEmpty()) {
+            t.linha("Nenhuma ementa semelhante.");
+        } else {
+            mostrarSemelhancas(a.semelhancas());
+        }
+    }
+
+    private void mostrarSemelhancas(List<Semelhanca> lista) {
+        for (Semelhanca x : lista) {
+            t.linha(String.format("  %3d  %s (protocolo geral %s, %s)", x.nota(), x.identificacao(), x.protocoloGeral(),
+                    x.tipo()));
+            t.linha("       " + x.ementa());
+            if (x.notasPorMetodo().size() > 1) {
+                t.linha("       notas: " + x.notasPorMetodo().entrySet().stream()
+                        .map(e -> e.getKey() + " " + e.getValue()).collect(Collectors.joining(", ")));
+            }
+            if (!x.emComum().isEmpty()) {
+                t.linha("       em comum: " + String.join(", ", x.emComum()));
+            }
+        }
+        t.linha("  (a nota vai de 0 a 100 e não é probabilidade; a decisão é sua)");
+    }
+
+    /** Mostra o alerta e pergunta se a pessoa segue. Devolve os ids conferidos, ou null se desistir. */
+    private Set<String> conferirSemelhancas(SemelhancasAConfirmar e) {
+        t.linha();
+        t.linha("ATENÇÃO: " + e.getMessage() + ".");
+        mostrarSemelhancas(e.semelhancas());
+        if (!t.perguntar("Você conferiu e quer seguir mesmo assim? (S/N): ").equalsIgnoreCase("s")) {
+            return null;
+        }
+        return e.semelhancas().stream().map(Semelhanca::materiaId).collect(Collectors.toSet());
     }
 
     private void resultado(FiltroDeMaterias filtro) {

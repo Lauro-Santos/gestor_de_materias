@@ -14,6 +14,7 @@ import gestormaterias.aplicacao.portas.RepositorioDeRelatorios;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.RepositorioDeUsuarios;
+import gestormaterias.aplicacao.portas.RepositorioDeVetores;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -78,6 +79,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDePesquisa pesquisa;
         private RepositorioDeBackups backups;
         private RepositorioDeRelatorios relatorios;
+        private RepositorioDeVetores vetores;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -193,6 +195,14 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 relatorios = new RepositorioDeRelatoriosSqlite(c);
             }
             return relatorios;
+        }
+
+        @Override
+        public RepositorioDeVetores vetores() {
+            if (vetores == null) {
+                vetores = new RepositorioDeVetoresSqlite(c);
+            }
+            return vetores;
         }
     }
 

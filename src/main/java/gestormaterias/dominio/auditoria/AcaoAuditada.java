@@ -41,7 +41,8 @@ public enum AcaoAuditada {
     SENHA_DO_BACKUP_DEFINIDA("senha do backup definida"),
     POLITICA_DE_BACKUP_CONFIGURADA("regra de backup configurada"),
     BACKUP_COM_PROBLEMA("backup com problema na verificação"),
-    COPIAS_PREVENTIVAS_REMOVIDAS("cópias preventivas antigas do banco removidas");
+    COPIAS_PREVENTIVAS_REMOVIDAS("cópias preventivas antigas do banco removidas"),
+    LIMIAR_DE_SEMELHANCA_CONFIGURADO("nota mínima do alerta de ementas semelhantes configurada");
 
     private final String descricao;
 

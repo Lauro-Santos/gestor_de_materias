@@ -20,13 +20,23 @@ import gestormaterias.aplicacao.portas.CodificadorDeSenhas;
 import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
 import gestormaterias.aplicacao.portas.ExportadorDeRelatorios;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
+import gestormaterias.aplicacao.portas.ModeloDeVetores;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.aplicacao.relatorios.ServicoDeRelatorios;
+import gestormaterias.aplicacao.semelhanca.ComparacaoSemantica;
+import gestormaterias.aplicacao.semelhanca.ServicoDeSemelhanca;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.backup.PoliticaDeBackup;
+import gestormaterias.dominio.semelhanca.CombinacaoDeNotas;
+import gestormaterias.dominio.semelhanca.ComparacaoLexica;
+import gestormaterias.dominio.semelhanca.MetodoDeComparacao;
+import gestormaterias.dominio.semelhanca.PreparadorDeTexto;
+import gestormaterias.dominio.semelhanca.Radical;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Todos os casos de uso, ligados às mesmas portas. */
 public record Servicos(
@@ -42,13 +52,33 @@ public record Servicos(
         ServicoDeInstituicao instituicao,
         ServicoDePesquisa pesquisa,
         ServicoDeRelatorios relatorios,
-        ServicoDeBackup backup) {
+        ServicoDeBackup backup,
+        ServicoDeSemelhanca semelhanca) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
             GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
-            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias) {
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical) {
+        return montar(uow, relogio, calendario, senhas, armazem, analisador, gerador, validador, externos, exportador,
+                copias, radical, null);
+    }
+
+    /**
+     * @param modelo modelo de IA de contexto para a comparação semântica das ementas (§8), ou
+     *     {@code null} enquanto não houver: só a comparação por palavras é usada
+     */
+    public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
+        PreparadorDeTexto preparador = new PreparadorDeTexto(radical);
+        List<MetodoDeComparacao> metodos = new ArrayList<>(List.of(new ComparacaoLexica(preparador)));
+        if (modelo != null) {
+            metodos.add(new ComparacaoSemantica(modelo, uow, relogio, preparador));
+        }
+        ServicoDeSemelhanca semelhanca = new ServicoDeSemelhanca(uow, relogio, calendario, acesso, metodos,
+                CombinacaoDeNotas.PESOS_IGUAIS);
         RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
         ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso);
@@ -60,11 +90,12 @@ public record Servicos(
                 new ServicoDeAutores(uow, relogio, acesso),
                 new ServicoDeNumeracao(uow, relogio, calendario, acesso),
                 new ServicoDeRascunhos(uow, relogio, calendario, acesso, recepcao),
-                new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia),
+                new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia, semelhanca),
                 copia,
                 new ServicoDeInstituicao(uow, relogio, acesso),
                 pesquisa,
                 new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador),
-                new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias, PoliticaDeBackup.PADRAO));
+                new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias, PoliticaDeBackup.PADRAO),
+                semelhanca);
     }
 }

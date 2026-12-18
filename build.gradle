@@ -31,6 +31,8 @@ dependencies {
     implementation 'org.bouncycastle:bcutil-jdk18on:1.87'
     // Exportação de relatórios em XLSX (§11, AC18).
     implementation 'org.apache.poi:poi-ooxml:6.0.1'
+    // raiz das palavras em português (RSLP) para a comparação de ementas (§8)
+    implementation 'org.apache.lucene:lucene-analysis-common:10.6.1'
     runtimeOnly 'org.slf4j:slf4j-nop:2.0.17'
     // O POI registra pelo Log4j 2; a ponte manda isso para o slf4j-nop (sem aviso no console).
     runtimeOnly 'org.apache.logging.log4j:log4j-to-slf4j:2.26.1'

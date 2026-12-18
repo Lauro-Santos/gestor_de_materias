@@ -54,11 +54,17 @@ final class Ambiente {
 
     /** Abre (ou reabre) o banco; na primeira vez cria as contas "suporte" e "admin". */
     static Ambiente abrir(Path arquivo, Relogio relogio) {
+        return abrir(arquivo, relogio, null);
+    }
+
+    /** Com um modelo de IA (falso, nos testes) para a comparação semântica das ementas. */
+    static Ambiente abrir(Path arquivo, Relogio relogio, gestormaterias.aplicacao.portas.ModeloDeVetores modelo) {
         BancoSqlite banco = BancoSqlite.abrir(arquivo);
         UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
         ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
         Servicos s = servicos(uow, relogio, armazem,
-                new BackupEmZip(banco, arquivo.toAbsolutePath().getParent(), new Argon2idSenhas.Parametros(64, 1, 1)));
+                new BackupEmZip(banco, arquivo.toAbsolutePath().getParent(), new Argon2idSenhas.Parametros(64, 1, 1)),
+                modelo);
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
@@ -86,9 +92,15 @@ final class Ambiente {
 
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
             CopiasDeSeguranca copias) {
+        return servicos(uow, relogio, armazem, copias, null);
+    }
+
+    static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
+            CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
                 new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
-                new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias);
+                new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias,
+                new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo);
     }
 
     /** Para testes que não usam backup: qualquer chamada falha. */
