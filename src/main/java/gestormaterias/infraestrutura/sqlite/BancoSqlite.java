@@ -2,6 +2,7 @@ package gestormaterias.infraestrutura.sqlite;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,6 +16,7 @@ import java.sql.SQLException;
 import java.util.Objects;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfoService;
+import org.flywaydb.core.api.callback.Callback;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
@@ -39,6 +41,14 @@ public final class BancoSqlite {
 
     /** Abre (ou cria) o banco no arquivo e aplica as migrações pendentes. */
     public static BancoSqlite abrir(Path arquivo) {
+        return abrir(arquivo, new Callback[0]);
+    }
+
+    /**
+     * Como {@link #abrir(Path)}, com ganchos chamados pelo Flyway durante as migrações (testes de
+     * interrupção da atualização, AC19; futuramente, progresso na interface).
+     */
+    public static BancoSqlite abrir(Path arquivo, Callback... ganchos) {
         Objects.requireNonNull(arquivo, "arquivo");
         try {
             Path pasta = arquivo.toAbsolutePath().getParent();
@@ -56,6 +66,7 @@ public final class BancoSqlite {
                 .dataSource(fonte)
                 .locations("classpath:db/migracao")
                 .failOnMissingLocations(true)
+                .callbacks(ganchos)
                 .load();
         MigrationInfoService info = flyway.info();
         if (info.current() != null && info.pending().length > 0) {
@@ -92,13 +103,38 @@ public final class BancoSqlite {
     private static void copiarAntesDaAtualizacao(SQLiteDataSource fonte, Path arquivo, String versao) {
         String quando = DateTimeFormatter.ofPattern("uuuu-MM-dd HHmmss").withZone(ZoneOffset.UTC).format(Instant.now());
         Path pasta = arquivo.getParent().resolve(PASTA_ANTES_DA_ATUALIZACAO);
-        Path destino = pasta.resolve("gestor-materias v" + versao + " " + quando + " UTC.db");
+        String nome = "gestor-materias v" + versao + " " + quando + " UTC";
+        // Grava com nome provisório e só depois dá o nome definitivo: uma queda no meio da cópia
+        // não deixa um arquivo pela metade com nome de cópia válida (sobra ".parcial", apagada aqui).
+        Path parcial = pasta.resolve(nome + ".parcial");
         try (Connection c = fonte.getConnection()) {
             Files.createDirectories(pasta);
-            vacuumInto(c, destino);
+            apagarParciais(pasta);
+            vacuumInto(c, parcial);
+            Files.move(parcial, nomeLivre(pasta, nome), StandardCopyOption.ATOMIC_MOVE);
         } catch (SQLException | java.io.IOException e) {
             throw new ErroDePersistencia("não foi possível fazer a cópia preventiva antes de atualizar o banco; "
                     + "a atualização não foi aplicada", e);
+        }
+    }
+
+    /**
+     * Nome ainda não usado: a reabertura logo depois de uma atualização interrompida faz nova cópia
+     * no mesmo segundo da anterior, que é mantida.
+     */
+    private static Path nomeLivre(Path pasta, String nome) {
+        Path p = pasta.resolve(nome + ".db");
+        for (int n = 2; Files.exists(p); n++) {
+            p = pasta.resolve(nome + " (" + n + ").db");
+        }
+        return p;
+    }
+
+    private static void apagarParciais(Path pasta) throws java.io.IOException {
+        try (java.nio.file.DirectoryStream<Path> ds = Files.newDirectoryStream(pasta, "gestor-materias v*.parcial")) {
+            for (Path p : ds) {
+                Files.deleteIfExists(p);
+            }
         }
     }
 

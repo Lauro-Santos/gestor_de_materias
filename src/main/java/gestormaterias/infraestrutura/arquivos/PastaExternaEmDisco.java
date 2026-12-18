@@ -9,8 +9,10 @@ import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -18,11 +20,19 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /** Pasta externa no sistema de arquivos local (ou numa pasta de rede mapeada). */
 public final class PastaExternaEmDisco implements ArquivosExternos {
     private static final int BUFFER = 64 * 1024;
+    /** Nome dos temporários gravados por este adaptador: {@code .~<UUID>.tmp}. */
+    private static final Pattern TEMPORARIO =
+            Pattern.compile("\\.~[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.tmp");
+    /** Temporários sendo gravados agora, neste processo: não são sobras. */
+    private static final Set<Path> EM_GRAVACAO = ConcurrentHashMap.newKeySet();
 
     @Override
     public void exigirPastaUtilizavel(Path raiz) {
@@ -80,8 +90,10 @@ public final class PastaExternaEmDisco implements ArquivosExternos {
         }
         Path pasta = destino.getParent();
         Path temp = pasta.resolve(".~" + UUID.randomUUID() + ".tmp");
+        EM_GRAVACAO.add(temp);
         try {
             Files.createDirectories(pasta);
+            apagarSobras(pasta);
             MessageDigest md = sha256();
             try (InputStream in = Files.newInputStream(origem);
                     OutputStream out = Files.newOutputStream(temp, StandardOpenOption.CREATE_NEW)) {
@@ -106,11 +118,37 @@ public final class PastaExternaEmDisco implements ArquivosExternos {
         } catch (IOException e) {
             throw new UncheckedIOException(mensagem("gravar", caminho, e), e);
         } finally {
+            EM_GRAVACAO.remove(temp);
             try {
                 Files.deleteIfExists(temp);
             } catch (IOException ignorada) {
-                // sobra um ".~*.tmp" oculto; não afeta a cópia
+                // sobra um ".~*.tmp" oculto; não afeta a cópia e é apagado na próxima gravação na pasta
             }
+        }
+    }
+
+    /**
+     * Apaga, na pasta em que vai gravar, os temporários deste adaptador que sobraram de uma
+     * gravação interrompida (queda de energia, encerramento forçado). Só apaga arquivos com o nome
+     * exato dos temporários ({@code .~<UUID>.tmp}) que não estão sendo gravados neste processo; a
+     * trava de instância garante que nenhum outro processo do aplicativo grava ao mesmo tempo. A
+     * cópia que caiu fica pendente e é refeita na abertura, na mesma pasta, então a sobra é
+     * apagada logo na reabertura. Falha ao apagar não impede a cópia.
+     */
+    private static void apagarSobras(Path pasta) {
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(pasta, ".~*.tmp")) {
+            for (Path p : ds) {
+                if (TEMPORARIO.matcher(p.getFileName().toString()).matches() && !EM_GRAVACAO.contains(p)
+                        && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
+                    try {
+                        Files.deleteIfExists(p);
+                    } catch (IOException ignorada) {
+                        // fica para a próxima gravação nesta pasta
+                    }
+                }
+            }
+        } catch (IOException | java.nio.file.DirectoryIteratorException ignorada) {
+            // não conseguir listar a pasta não impede a cópia
         }
     }
 
