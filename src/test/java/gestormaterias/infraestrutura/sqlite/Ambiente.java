@@ -78,7 +78,8 @@ final class Ambiente {
 
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
-                new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco());
+                new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
+                new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo());
     }
 
     /** Cria um operador com as permissões dadas, já com a senha definitiva {@link #SENHA}. */

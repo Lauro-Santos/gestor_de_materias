@@ -1,0 +1,110 @@
+package gestormaterias.aplicacao.pesquisa;
+
+import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.portas.RepositorioDePesquisa;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
+import gestormaterias.dominio.CalendarioInstitucional;
+import gestormaterias.dominio.ErroDeDominio;
+import gestormaterias.dominio.Textos;
+import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.identidade.Permissao;
+import gestormaterias.dominio.materias.Materia;
+import gestormaterias.dominio.pesquisa.FiltroDeMaterias;
+import gestormaterias.dominio.pesquisa.OrdemDaPesquisa;
+import gestormaterias.dominio.pesquisa.SituacaoNaPesquisa;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Pesquisa de matérias (§11): rápida (número ou palavras) e avançada (filtros combináveis), em
+ * todos os exercícios registrados, pela versão vigente. Exige a permissão de consultar. Consultas
+ * não são registradas na auditoria (§7). Rascunhos nunca aparecem: não são registros oficiais.
+ */
+public final class ServicoDePesquisa {
+    public static final int TAMANHO_PADRAO = 20;
+    public static final int TAMANHO_MAXIMO = 200;
+
+    /** "45", "45/2026": protocolo geral. */
+    private static final Pattern GERAL = Pattern.compile("(\\d{1,6})(?:\\s*/\\s*(\\d{4}))?");
+    /** "PL 12", "pl12/2026", "REQ. 3/2026": sigla do tipo e número da matéria. */
+    private static final Pattern MATERIA = Pattern.compile("(\\p{L}{1,12})\\.?\\s*(\\d{1,6})(?:\\s*/\\s*(\\d{4}))?");
+
+    private final UnidadeDeTrabalho uow;
+    private final CalendarioInstitucional calendario;
+    private final ControleDeAcesso acesso;
+
+    public ServicoDePesquisa(UnidadeDeTrabalho uow, CalendarioInstitucional calendario, ControleDeAcesso acesso) {
+        this.uow = Objects.requireNonNull(uow);
+        this.calendario = Objects.requireNonNull(calendario);
+        this.acesso = Objects.requireNonNull(acesso);
+    }
+
+    /** Uma página do resultado. */
+    public record Pagina(List<Materia> materias, int total, int pagina, int tamanho) {
+        public Pagina {
+            materias = List.copyOf(materias);
+        }
+
+        public int paginas() {
+            return Math.max(1, (total + tamanho - 1) / tamanho);
+        }
+    }
+
+    /** @param pagina a partir de 1 */
+    public Pagina pesquisar(Sessao sessao, FiltroDeMaterias filtro, int pagina, int tamanho) {
+        if (pagina < 1 || tamanho < 1 || tamanho > TAMANHO_MAXIMO) {
+            throw new ErroDeDominio("página ou tamanho de página inválido");
+        }
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.CONSULTAR);
+            RepositorioDePesquisa.Resultado res = r.pesquisa().pesquisar(filtro, calendario,
+                    (pagina - 1) * tamanho, tamanho);
+            return new Pagina(r.materias().buscarVarios(res.ids()), res.total(), pagina, tamanho);
+        });
+    }
+
+    /** Todas as matérias que atendem ao filtro, na ordem dele (para relatórios). */
+    public List<Materia> todas(Repositorios r, FiltroDeMaterias filtro) {
+        RepositorioDePesquisa.Resultado res = r.pesquisa().pesquisar(filtro, calendario, 0, Integer.MAX_VALUE);
+        return r.materias().buscarVarios(res.ids());
+    }
+
+    /**
+     * Pesquisa rápida: um campo só. Número ("45" ou "45/2026") procura o protocolo geral;
+     * sigla e número ("PL 12/2026") procura a matéria daquele tipo; qualquer outra coisa procura
+     * as palavras. Inclui canceladas, para que nada fique escondido de quem procura.
+     */
+    public FiltroDeMaterias rapida(Sessao sessao, String texto) {
+        String t = Textos.limpar(texto);
+        if (t == null || t.isEmpty()) {
+            throw new ErroDeDominio("digite um número ou palavras para pesquisar");
+        }
+        FiltroDeMaterias.Construtor f = new FiltroDeMaterias.Construtor().situacao(SituacaoNaPesquisa.TODAS);
+        Matcher g = GERAL.matcher(t);
+        if (g.matches()) {
+            int n = Integer.parseInt(g.group(1));
+            return f.geral(n, n).exercicio(g.group(2) == null ? null : Integer.parseInt(g.group(2))).montar();
+        }
+        Matcher m = MATERIA.matcher(t);
+        if (m.matches()) {
+            Optional<TipoDeMateria> tipo = uow.ler(r -> {
+                acesso.exigir(r, sessao, Permissao.CONSULTAR);
+                return r.tipos().listar(true).stream()
+                        .filter(x -> x.sigla().map(s -> Textos.chave(s).equals(Textos.chave(m.group(1)))).orElse(false))
+                        .findFirst();
+            });
+            if (tipo.isPresent()) {
+                int n = Integer.parseInt(m.group(2));
+                return f.tipos(Set.of(tipo.get().id())).materia(n, n)
+                        .exercicio(m.group(3) == null ? null : Integer.parseInt(m.group(3))).montar();
+            }
+        }
+        return f.palavras(t).ordem(OrdemDaPesquisa.RELEVANCIA).montar();
+    }
+}

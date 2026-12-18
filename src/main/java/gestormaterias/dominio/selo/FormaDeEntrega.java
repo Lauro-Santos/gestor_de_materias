@@ -4,9 +4,8 @@ package gestormaterias.dominio.selo;
  * Como a matéria protocolada é entregue (§4).
  *
  * <p>APROVADO: PDF assinado que não aceita o selo recebe comprovante separado e é entregue sem
- * alteração. REFERÊNCIA: enquanto a validação de assinaturas (DSS) não estiver implementada, a
- * compatibilidade não pode ser confirmada, então todo PDF assinado — e todo PDF protegido pelo
- * autor contra alterações — recebe comprovante.
+ * alteração. A validação das assinaturas (DSS) decide se o selo é aceito; PDF protegido e
+ * certificação P1 ou P2 recebem comprovante direto.
  */
 public enum FormaDeEntrega {
     SELO("PDF com selo"),

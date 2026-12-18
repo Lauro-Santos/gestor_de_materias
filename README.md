@@ -18,8 +18,9 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Selo e comprovante (`dominio/selo`, `infraestrutura/pdf`) | Implementados e testados: três modelos, grade 3 × 3, rotação, escala e ajuste por página, gravação incremental que preserva o original, prévia, correção do selo. PDF assinado recebe o selo quando a validação das assinaturas (DSS) confirma que continuam íntegras e o permitem; senão, comprovante separado com o motivo |
 | Cópia externa (`dominio/externa`, `aplicacao/externa`) | Implementada e testada: pasta escolhida pelo administrador, só a versão vigente (`2026/Projeto de Lei/PL 001-2026.pdf`, comprovante ao lado), atualizada em correção e retirada no cancelamento, repetição de cópias pendentes, conflito sem sobrescrever arquivo alheio, verificação e restauração |
 | Dados da Câmara (`dominio/instituicao`) | Implementados e testados: nome, departamento, município/UF, CNPJ (inclusive alfanumérico) e texto livre, com histórico; o administrador escolhe o que aparece no selo Institucional; o comprovante traz o cabeçalho da Câmara; matérias já protocoladas mantêm os dados da época, mesmo corrigidas |
+| Pesquisa e relatórios (`dominio/pesquisa`, `aplicacao/relatorios`) | Implementados e testados: pesquisa rápida e avançada em todos os exercícios, com palavras sem acento (índice FTS5); livro geral, canceladas, por tipo, por autor, produção mensal e resultado da pesquisa, em PDF, CSV e XLSX |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Logo SVG no selo, confiança na cadeia de certificados (ICP-Brasil), interface definitiva, pesquisa, relatórios, backup | Não iniciados |
+| Logo SVG no selo, confiança na cadeia de certificados (ICP-Brasil), interface definitiva, backup, relatórios de correções e de auditoria | Não iniciados |
 
 ## Stack
 
@@ -53,6 +54,8 @@ Para protocolar, use a opção 3: importe um PDF (no Windows, arraste o arquivo 
 Para a pasta de fácil acesso, use a opção 11: o administrador escolhe a pasta (C), que deve existir. A partir daí cada matéria protocolada, corrigida ou cancelada atualiza a cópia, e "Ver matéria" mostra o caminho. Para testar a proteção, apague ou edite um PDF da pasta e use V (verificar) e R (restaurar).
 
 Para o nome da Câmara no selo e no comprovante, use a opção 12 (administrador ou suporte): preencha os dados e escolha os campos que aparecem no selo Institucional. Valem a partir do próximo protocolo; matérias já protocoladas mantêm os dados da época, mesmo corrigidas.
+
+Para pesquisar e exportar relatórios, use a opção 13: R (rápida: número, "PL 12/2026" ou palavras), A (avançada, com filtros) e E (exportar). Os arquivos vão para a pasta `relatorios`, dentro da pasta de dados, ou para a que você indicar.
 
 Em qualquer pergunta, `-` desiste da operação sem alterar nada, e Enter mantém o valor atual nas alterações e correções.
 

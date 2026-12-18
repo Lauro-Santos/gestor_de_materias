@@ -8,6 +8,14 @@ import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
+import gestormaterias.aplicacao.pesquisa.ServicoDePesquisa;
+import gestormaterias.aplicacao.relatorios.FormatoDeRelatorio;
+import gestormaterias.aplicacao.relatorios.TipoDeRelatorio;
+import gestormaterias.dominio.pesquisa.FiltroDeMaterias;
+import gestormaterias.dominio.pesquisa.OrdemDaPesquisa;
+import gestormaterias.dominio.pesquisa.SituacaoNaPesquisa;
+import java.time.LocalDate;
+import java.util.Objects;
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.auditoria.EventoDeAuditoria;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
@@ -64,15 +72,21 @@ import java.util.stream.Collectors;
 public final class ConsoleDeTestes {
     private static final DateTimeFormatter DATA_HORA =
             DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm").withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter DATA =
+            DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
     private static final DateTimeFormatter DATA_HORA_SEGUNDOS = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm:ss");
 
     private final Servicos s;
     private final Terminal t;
+    private final Path pastaDeDados;
     private Sessao sessao;
+    /** Último filtro pesquisado, para exportar o resultado ou usar nos relatórios. */
+    private FiltroDeMaterias ultimoFiltro;
 
-    private ConsoleDeTestes(Servicos servicos, Terminal terminal) {
+    private ConsoleDeTestes(Servicos servicos, Terminal terminal, Path pastaDeDados) {
         this.s = servicos;
         this.t = terminal;
+        this.pastaDeDados = pastaDeDados;
     }
 
     public static void main(String[] args) {
@@ -105,7 +119,7 @@ public final class ConsoleDeTestes {
                 terminal.linha("Pasta externa: " + copias.comProblema().size()
                         + " matéria(s) com cópia pendente ou em conflito (veja a opção 11).");
             }
-            new ConsoleDeTestes(sistema.servicos(), terminal).iniciar();
+            new ConsoleDeTestes(sistema.servicos(), terminal, pasta).iniciar();
         } catch (Terminal.FimDaEntrada e) {
             terminal.linha();
         }
@@ -228,6 +242,7 @@ public final class ConsoleDeTestes {
             t.linha(" 7  Cancelar matéria");
             t.linha(" 8  Situação da numeração");
             t.linha(" 11 Pasta externa (cópias para o site e a tramitação)");
+            t.linha(" 13 Pesquisar e relatórios (PDF, CSV, XLSX)");
             t.linha(" 12 Dados da Câmara (selo e comprovante)"
                     + (s.instituicao().vigente(sessao).isEmpty() ? "  << ainda não preenchidos" : ""));
             if (sessao.papel().gestor()) {
@@ -255,6 +270,7 @@ public final class ConsoleDeTestes {
                     case "8" -> numeracao();
                     case "11" -> menuPastaExterna();
                     case "12" -> menuDadosDaCamara();
+                    case "13" -> menuPesquisa();
                     default -> t.linha("Opção inválida.");
                 }
             });
@@ -719,13 +735,17 @@ public final class ConsoleDeTestes {
     }
 
     private void mostrarMaterias(List<Materia> lista) {
+        mostrarMaterias(lista, 0);
+    }
+
+    private void mostrarMaterias(List<Materia> lista, int primeiro) {
         if (lista.isEmpty()) {
             t.linha("  (nenhuma matéria)");
         }
         for (int i = 0; i < lista.size(); i++) {
             Materia m = lista.get(i);
             VersaoDaMateria v = m.vigente();
-            t.linha(String.format("  %2d) geral %s | %-14s | %s | %s%s%s", i + 1, v.protocoloGeral(),
+            t.linha(String.format("  %2d) geral %s | %-14s | %s | %s%s%s", primeiro + i + 1, v.protocoloGeral(),
                     v.identificacao(), dataHora(v.dataOficial()), resumir(v.ementa(), 50),
                     v.versao() > 1 ? "  (v" + v.versao() + ")" : "",
                     m.estado() == EstadoMateria.CANCELADA ? "  ** CANCELADA **" : ""));
@@ -743,7 +763,10 @@ public final class ConsoleDeTestes {
     }
 
     private void verMateria() {
-        Materia m = escolherMateria();
+        mostrarMateria(escolherMateria());
+    }
+
+    private void mostrarMateria(Materia m) {
         t.linha();
         t.linha("=== " + m.vigente().identificacao() + " - situação: " + m.estado()
                 + " - " + m.versoes().size() + " versão(ões) ===");
@@ -977,6 +1000,258 @@ public final class ConsoleDeTestes {
         } catch (InvalidPathException e) {
             throw new ErroDeDominio("caminho inválido: " + r);
         }
+    }
+
+    // ------------------------------------------------------------------ pesquisa e relatórios
+
+    private void menuPesquisa() {
+        exigir(Permissao.CONSULTAR);
+        while (true) {
+            t.linha();
+            t.linha("--- PESQUISA E RELATÓRIOS --- (todos os exercícios; rascunhos não entram)");
+            t.linha(" R  Pesquisa rápida: número do protocolo geral (45 ou 45/2026), sigla e número (PL 12/2026) ou palavras");
+            t.linha(" A  Pesquisa avançada (filtros combinados)");
+            t.linha(" E  Exportar relatório (livro geral, canceladas, por tipo, por autor, produção mensal, resultado)");
+            t.linha(" 0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            switch (op) {
+                case "0", "" -> {
+                    return;
+                }
+                case "r" -> tentar(() -> resultado(s.pesquisa().rapida(sessao, ler("Pesquisar: "))));
+                case "a" -> tentar(() -> resultado(lerFiltro(ultimoFiltro == null
+                        ? FiltroDeMaterias.doExercicio(s.materias().exercicioAtual()) : ultimoFiltro)));
+                case "e" -> tentar(this::exportarRelatorio);
+                default -> t.linha("Opção inválida.");
+            }
+        }
+    }
+
+    private void resultado(FiltroDeMaterias filtro) {
+        ultimoFiltro = filtro;
+        int pagina = 1;
+        while (true) {
+            ServicoDePesquisa.Pagina p = s.pesquisa().pesquisar(sessao, filtro, pagina, ServicoDePesquisa.TAMANHO_PADRAO);
+            t.linha();
+            t.linha(p.total() + (p.total() == 1 ? " matéria encontrada" : " matérias encontradas")
+                    + (p.total() > 0 ? " - página " + p.pagina() + " de " + p.paginas() : "")
+                    + " - ordem: " + filtro.ordem().descricao());
+            mostrarMaterias(p.materias(), (pagina - 1) * p.tamanho());
+            List<String> opcoes = new ArrayList<>();
+            if (!p.materias().isEmpty()) {
+                opcoes.add("número = ver a matéria");
+            }
+            if (pagina < p.paginas()) {
+                opcoes.add("P = próxima página");
+            }
+            if (pagina > 1) {
+                opcoes.add("V = página anterior");
+            }
+            opcoes.add("X = exportar este resultado");
+            opcoes.add("0 = voltar");
+            String op = t.perguntar(String.join("   ", opcoes) + ": ").toLowerCase();
+            switch (op) {
+                case "0", "" -> {
+                    return;
+                }
+                case "p" -> pagina = Math.min(pagina + 1, p.paginas());
+                case "v" -> pagina = Math.max(1, pagina - 1);
+                case "x" -> tentar(() -> exportar(TipoDeRelatorio.RESULTADO_DA_PESQUISA, filtro));
+                default -> tentar(() -> {
+                    int n;
+                    try {
+                        n = Integer.parseInt(op) - (p.pagina() - 1) * p.tamanho();
+                    } catch (NumberFormatException e) {
+                        t.linha("Opção inválida.");
+                        return;
+                    }
+                    if (n < 1 || n > p.materias().size()) {
+                        t.linha("Número fora desta página.");
+                        return;
+                    }
+                    mostrarMateria(p.materias().get(n - 1));
+                });
+            }
+        }
+    }
+
+    /** Pergunta os filtros um a um; Enter mantém o valor mostrado entre colchetes. */
+    private FiltroDeMaterias lerFiltro(FiltroDeMaterias a) {
+        t.linha("(Enter mantém o valor entre colchetes; \".\" limpa o filtro; - desiste)");
+        FiltroDeMaterias.Construtor f = a.alterar();
+        String ex = ler("Exercício [" + (a.exercicio() == null ? "todos" : a.exercicio()) + "]: ");
+        Integer exercicio = ex.isEmpty() ? a.exercicio() : ex.equals(".") ? null : inteiro(ex);
+        f.exercicio(exercicio);
+        int[] g = lerIntervalo("Protocolo geral (n ou n-m)", a.geralDe(), a.geralAte());
+        f.geral(g == null ? null : nulo(g[0]), g == null ? null : nulo(g[1]));
+        int[] m = lerIntervalo("Número da matéria (n ou n-m)", a.materiaDe(), a.materiaAte());
+        f.materia(m == null ? null : nulo(m[0]), m == null ? null : nulo(m[1]));
+
+        List<TipoDeMateria> tipos = s.tipos().listar(sessao, true);
+        for (int i = 0; i < tipos.size(); i++) {
+            t.linha("   " + (i + 1) + ") " + tipos.get(i).nome() + tipos.get(i).sigla().map(x -> " [" + x + "]").orElse("")
+                    + (a.tipoIds().contains(tipos.get(i).id()) ? "  [marcado]" : ""));
+        }
+        String rt = ler("Tipos (números separados por vírgula) [" + (a.tipoIds().isEmpty() ? "todos" : "marcados") + "]: ");
+        if (rt.equals(".")) {
+            f.tipos(Set.of());
+        } else if (!rt.isEmpty()) {
+            f.tipos(escolherVarios(tipos, rt).stream().map(TipoDeMateria::id).collect(Collectors.toSet()));
+        }
+        if (exercicio == null) {
+            f.autores(Set.of());
+            t.linha("(Autores: escolha um exercício para filtrar por autor, ou procure o nome nas palavras.)");
+        } else {
+            List<Autor> autores = s.autores().listar(sessao, exercicio, true);
+            for (int i = 0; i < autores.size(); i++) {
+                t.linha("   " + (i + 1) + ") " + autores.get(i).nome()
+                        + (a.autorIds().contains(autores.get(i).id()) ? "  [marcado]" : ""));
+            }
+            if (!autores.isEmpty()) {
+                String ra = ler("Autores (números) [" + (a.autorIds().isEmpty() ? "todos" : "marcados") + "]: ");
+                if (ra.equals(".")) {
+                    f.autores(Set.of());
+                } else if (!ra.isEmpty()) {
+                    f.autores(escolherVarios(autores, ra).stream().map(Autor::id).collect(Collectors.toSet()));
+                }
+            }
+        }
+        LocalDate de = lerData("Data oficial a partir de (dd/mm/aaaa)", a.dataDe());
+        LocalDate ate = lerData("Data oficial até (dd/mm/aaaa)", a.dataAte());
+        f.periodo(de, ate);
+        String pal = ler("Palavras [" + (a.palavras() == null ? "nenhuma" : a.palavras()) + "]: ");
+        if (pal.equals(".")) {
+            f.palavras(null);
+        } else if (!pal.isEmpty()) {
+            f.palavras(pal);
+        }
+        String sit = ler("Situação: P protocoladas, C canceladas, T todas [" + switch (a.situacao()) {
+            case VIGENTES -> "P"; case CANCELADAS -> "C"; case TODAS -> "T"; } + "]: ").toLowerCase();
+        switch (sit) {
+            case "p" -> f.situacao(SituacaoNaPesquisa.VIGENTES);
+            case "c" -> f.situacao(SituacaoNaPesquisa.CANCELADAS);
+            case "t" -> f.situacao(SituacaoNaPesquisa.TODAS);
+            case "" -> { }
+            default -> t.linha("  Resposta não reconhecida; mantido: " + a.situacao().descricao() + ".");
+        }
+        f.comCorrecao(lerSimNao("Só corrigidas (S), só nunca corrigidas (N)", a.comCorrecao()));
+        f.comAssinatura(lerSimNao("Só com PDF assinado (S), só sem (N)", a.comAssinatura()));
+        OrdemDaPesquisa[] ordens = OrdemDaPesquisa.values();
+        for (int i = 0; i < ordens.length; i++) {
+            t.linha("   " + (i + 1) + ") " + ordens[i].descricao());
+        }
+        String ro = ler("Ordem [" + a.ordem().descricao() + "]: ");
+        if (!ro.isEmpty()) {
+            f.ordem(item(List.of(ordens), ro));
+        }
+        return f.montar();
+    }
+
+    private static Integer nulo(int v) {
+        return v == 0 ? null : v;
+    }
+
+    private int inteiro(String r) {
+        try {
+            return Integer.parseInt(r.strip());
+        } catch (NumberFormatException e) {
+            throw new ErroDeDominio("número inválido: " + r);
+        }
+    }
+
+    /** {de, até} (0 = aberto); nulo limpa. Mantém o atual com Enter. */
+    private int[] lerIntervalo(String rotulo, Integer de, Integer ate) {
+        String atual = de == null && ate == null ? "todos" : Objects.equals(de, ate) ? String.valueOf(de)
+                : (de == null ? "" : de) + "-" + (ate == null ? "" : ate);
+        String r = ler(rotulo + " [" + atual + "]: ");
+        if (r.isEmpty()) {
+            return new int[] {de == null ? 0 : de, ate == null ? 0 : ate};
+        }
+        if (r.equals(".")) {
+            return null;
+        }
+        String[] partes = r.split("-", -1);
+        if (partes.length == 1) {
+            int n = inteiro(partes[0]);
+            return new int[] {n, n};
+        }
+        return new int[] {partes[0].isBlank() ? 0 : inteiro(partes[0]), partes[1].isBlank() ? 0 : inteiro(partes[1])};
+    }
+
+    private LocalDate lerData(String rotulo, LocalDate atual) {
+        while (true) {
+            String r = ler(rotulo + " [" + (atual == null ? "sem limite" : atual.format(DATA)) + "]: ");
+            if (r.isEmpty()) {
+                return atual;
+            }
+            if (r.equals(".")) {
+                return null;
+            }
+            try {
+                return LocalDate.parse(r, DATA);
+            } catch (DateTimeParseException e) {
+                t.linha("Formato esperado: dd/mm/aaaa (ex.: 05/03/2026).");
+            }
+        }
+    }
+
+    private Boolean lerSimNao(String rotulo, Boolean atual) {
+        String r = ler(rotulo + " [" + (atual == null ? "indiferente" : atual ? "S" : "N") + "]: ").toLowerCase();
+        return switch (r) {
+            case "s" -> Boolean.TRUE;
+            case "n" -> Boolean.FALSE;
+            case "." -> null;
+            case "" -> atual;
+            default -> {
+                t.linha("  Resposta não reconhecida; mantido o valor atual.");
+                yield atual;
+            }
+        };
+    }
+
+    private void exportarRelatorio() {
+        exigir(Permissao.EXPORTAR);
+        TipoDeRelatorio[] tipos = TipoDeRelatorio.values();
+        for (int i = 0; i < tipos.length; i++) {
+            t.linha("   " + (i + 1) + ") " + tipos[i].titulo());
+        }
+        TipoDeRelatorio tipo = item(List.of(tipos), ler("Relatório: "));
+        FiltroDeMaterias filtro;
+        if (tipo == TipoDeRelatorio.RESULTADO_DA_PESQUISA) {
+            if (ultimoFiltro == null) {
+                t.linha("Faça uma pesquisa antes (R ou A).");
+                return;
+            }
+            filtro = ultimoFiltro;
+        } else if (ultimoFiltro != null && t.perguntar("Usar os filtros da última pesquisa? (S/N): ").equalsIgnoreCase("s")) {
+            filtro = ultimoFiltro;
+        } else {
+            String ex = ler("Exercício [" + s.materias().exercicioAtual() + "] (\"todos\" para todos): ");
+            filtro = ex.equalsIgnoreCase("todos") ? FiltroDeMaterias.todas()
+                    : FiltroDeMaterias.doExercicio(ex.isEmpty() ? s.materias().exercicioAtual() : inteiro(ex));
+        }
+        exportar(tipo, filtro);
+    }
+
+    private void exportar(TipoDeRelatorio tipo, FiltroDeMaterias filtro) {
+        exigir(Permissao.EXPORTAR);
+        String rf = ler("Formato: P = PDF, C = CSV, X = XLSX (Excel) [P]: ").toLowerCase();
+        FormatoDeRelatorio formato = switch (rf) {
+            case "", "p" -> FormatoDeRelatorio.PDF;
+            case "c" -> FormatoDeRelatorio.CSV;
+            case "x" -> FormatoDeRelatorio.XLSX;
+            default -> throw new ErroDeDominio("formato inválido: " + rf);
+        };
+        char sep = ';';
+        if (formato == FormatoDeRelatorio.CSV) {
+            String rs = ler("Separador: ; (padrão, Excel em português) ou , [;]: ");
+            sep = rs.equals(",") ? ',' : ';';
+        }
+        Path padrao = pastaDeDados.resolve("relatorios");
+        String rp = ler("Pasta de destino [" + padrao + "]: ");
+        Path pasta = rp.isEmpty() ? padrao : caminhoDePasta(rp);
+        Path arquivo = s.relatorios().exportar(sessao, tipo, filtro, formato, pasta, sep);
+        t.linha("Relatório gravado: " + arquivo);
     }
 
     // ------------------------------------------------------------------ dados da Câmara

@@ -40,5 +40,7 @@ public interface UnidadeDeTrabalho {
         RepositorioDeCopiasExternas copiasExternas();
 
         RepositorioDeInstituicao instituicao();
+
+        RepositorioDePesquisa pesquisa();
     }
 }

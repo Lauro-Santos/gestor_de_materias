@@ -16,6 +16,9 @@ public interface RepositorioDeMaterias {
      */
     Optional<Materia> vigenteComDocumento(String hash);
 
+    /** Matérias com estes ids, na mesma ordem; ids inexistentes são ignorados. */
+    List<Materia> buscarVarios(List<String> ids);
+
     /** Grava a matéria: estado e versões novas. Versões já gravadas nunca são alteradas. */
     void salvar(Materia materia);
 }

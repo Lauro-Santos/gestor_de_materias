@@ -14,12 +14,15 @@ import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.AnalisadorDePdf;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
 import gestormaterias.aplicacao.portas.ArquivosExternos;
+import gestormaterias.aplicacao.pesquisa.ServicoDePesquisa;
 import gestormaterias.aplicacao.portas.CodificadorDeSenhas;
+import gestormaterias.aplicacao.portas.ExportadorDeRelatorios;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
+import gestormaterias.aplicacao.relatorios.ServicoDeRelatorios;
 import gestormaterias.dominio.CalendarioInstitucional;
 
 /** Todos os casos de uso, ligados às mesmas portas. */
@@ -33,14 +36,18 @@ public record Servicos(
         ServicoDeRascunhos rascunhos,
         ServicoDeMaterias materias,
         ServicoDeCopiaExterna copiaExterna,
-        ServicoDeInstituicao instituicao) {
+        ServicoDeInstituicao instituicao,
+        ServicoDePesquisa pesquisa,
+        ServicoDeRelatorios relatorios) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
-            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos) {
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
+            ExportadorDeRelatorios exportador) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
+        ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso);
         return new Servicos(
                 calendario,
                 new ServicoDeIdentidade(uow, relogio, senhas, acesso),
@@ -51,6 +58,8 @@ public record Servicos(
                 new ServicoDeRascunhos(uow, relogio, calendario, acesso, recepcao),
                 new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia),
                 copia,
-                new ServicoDeInstituicao(uow, relogio, acesso));
+                new ServicoDeInstituicao(uow, relogio, acesso),
+                pesquisa,
+                new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador));
     }
 }

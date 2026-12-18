@@ -29,7 +29,11 @@ dependencies {
     implementation "eu.europa.ec.joinup.sd-dss:dss-cms-object:${dss}"
     implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
     implementation 'org.bouncycastle:bcutil-jdk18on:1.87'
+    // Exportação de relatórios em XLSX (§11, AC18).
+    implementation 'org.apache.poi:poi-ooxml:6.0.1'
     runtimeOnly 'org.slf4j:slf4j-nop:2.0.17'
+    // O POI registra pelo Log4j 2; a ponte manda isso para o slf4j-nop (sem aviso no console).
+    runtimeOnly 'org.apache.logging.log4j:log4j-to-slf4j:2.26.1'
 
     testImplementation platform('org.junit:junit-bom:5.13.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'

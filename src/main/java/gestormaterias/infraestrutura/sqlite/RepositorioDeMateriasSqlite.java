@@ -48,6 +48,33 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
     }
 
     @Override
+    public List<Materia> buscarVarios(List<String> ids) {
+        Map<String, Materia> porId = new java.util.HashMap<>();
+        for (int i = 0; i < ids.size(); i += LOTE) {
+            List<String> lote = ids.subList(i, Math.min(ids.size(), i + LOTE));
+            String marcadores = String.join(",", java.util.Collections.nCopies(lote.size(), "?"));
+            for (Materia m : carregar("WHERE m.id IN (" + marcadores + ")", ps -> {
+                for (int j = 0; j < lote.size(); j++) {
+                    ps.setString(j + 1, lote.get(j));
+                }
+            })) {
+                porId.put(m.id(), m);
+            }
+        }
+        List<Materia> l = new ArrayList<>(ids.size());
+        for (String id : ids) {
+            Materia m = porId.get(id);
+            if (m != null) {
+                l.add(m);
+            }
+        }
+        return l;
+    }
+
+    /** Matérias por consulta: abaixo do limite de parâmetros do SQLite, com folga. */
+    private static final int LOTE = 500;
+
+    @Override
     public Optional<Materia> vigenteComDocumento(String hash) {
         List<Materia> l = carregar("JOIN documentos_vigentes dv ON dv.materia_id = m.id WHERE dv.documento = ?",
                 ps -> ps.setString(1, hash));
@@ -81,6 +108,7 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                     inserirVersao(m.id(), v);
                 }
             }
+            RepositorioDePesquisaSqlite.indexar(c, m.id()); // mesma transação (§11)
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha ao gravar a matéria: " + e.getMessage(), e);
         }
