@@ -37,6 +37,7 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationRubberStamp;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.util.Matrix;
 
 /**
@@ -214,15 +215,14 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
         cs.addRect((float) d.x(), (float) d.y(), (float) d.largura(), (float) d.altura());
         cs.clip();
         for (DesenhoVetorial.Forma f : d.formas()) {
-            for (DesenhoVetorial.Segmento sg : f.segmentos()) {
-                double[] p = sg.pontos();
-                switch (sg.tipo()) {
-                    case MOVER -> cs.moveTo((float) p[0], (float) p[1]);
-                    case LINHA -> cs.lineTo((float) p[0], (float) p[1]);
-                    case CURVA -> cs.curveTo((float) p[0], (float) p[1], (float) p[2], (float) p[3], (float) p[4],
-                            (float) p[5]);
-                    case FECHAR -> cs.closePath();
-                }
+            // cor, largura e transparência antes do caminho: dentro dele o PDF só aceita operadores de caminho
+            boolean translucida = f.opacidadeDoPreenchimento() < 1 || f.opacidadeDoContorno() < 1;
+            if (translucida) {
+                cs.saveGraphicsState();
+                PDExtendedGraphicsState gs = new PDExtendedGraphicsState();
+                gs.setNonStrokingAlphaConstant((float) f.opacidadeDoPreenchimento());
+                gs.setStrokingAlphaConstant((float) f.opacidadeDoContorno());
+                cs.setGraphicsStateParameters(gs);
             }
             if (f.preenchimento() != null) {
                 float[] cor = tom(base, f.preenchimento());
@@ -232,6 +232,16 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
                 float[] cor = tom(base, f.contorno());
                 cs.setStrokingColor(cor[0], cor[1], cor[2]);
                 cs.setLineWidth((float) f.larguraDoContorno());
+            }
+            for (DesenhoVetorial.Segmento sg : f.segmentos()) {
+                double[] p = sg.pontos();
+                switch (sg.tipo()) {
+                    case MOVER -> cs.moveTo((float) p[0], (float) p[1]);
+                    case LINHA -> cs.lineTo((float) p[0], (float) p[1]);
+                    case CURVA -> cs.curveTo((float) p[0], (float) p[1], (float) p[2], (float) p[3], (float) p[4],
+                            (float) p[5]);
+                    case FECHAR -> cs.closePath();
+                }
             }
             if (f.preenchimento() != null && f.contorno() != null) {
                 if (f.parImpar()) {
@@ -247,6 +257,9 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
                 }
             } else {
                 cs.stroke();
+            }
+            if (translucida) {
+                cs.restoreGraphicsState();
             }
         }
         cs.restoreGraphicsState();

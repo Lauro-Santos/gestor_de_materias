@@ -209,10 +209,10 @@ public final class LeitorDeSvg {
             return;
         }
         // <line> não tem área; nas demais (inclusive <polyline>, como no SVG) o preenchimento vale
-        Double preenche = nome.equals("line") ? null
-                : estilo.luminosidade(estilo.preenchimento, estilo.opacidadeDoPreenchimento);
-        Double contorno = estilo.larguraDoContorno > 0
-                ? estilo.luminosidade(estilo.contorno, estilo.opacidadeDoContorno) : null;
+        double opP = estilo.opacidadeDoPreenchimento * estilo.opacidade;
+        double opC = estilo.opacidadeDoContorno * estilo.opacidade;
+        Double preenche = nome.equals("line") || opP <= 0 ? null : estilo.preenchimento;
+        Double contorno = estilo.larguraDoContorno > 0 && opC > 0 ? estilo.contorno : null;
         if (preenche == null && contorno == null) {
             return;
         }
@@ -221,7 +221,7 @@ public final class LeitorDeSvg {
             throw new ErroDeDominio("a logo é complexa demais (mais de " + MAX_SEGMENTOS + " segmentos); simplifique-a no editor");
         }
         ctx.formas.add(new Forma(caminho, preenche, estilo.parImpar, contorno,
-                estilo.larguraDoContorno * mm.escalaMedia()));
+                estilo.larguraDoContorno * mm.escalaMedia(), preenche == null ? 1 : opP, contorno == null ? 1 : opC));
     }
 
     /** Recusa o que pode executar código ou buscar algo fora do arquivo, também nos elementos ignorados. */
@@ -785,23 +785,13 @@ public final class LeitorDeSvg {
             double sw = p.containsKey("stroke-width") ? medidaNaoNegativa(p.get("stroke-width")) : larguraDoContorno;
             double fo = p.containsKey("fill-opacity") ? fracao(p.get("fill-opacity")) : opacidadeDoPreenchimento;
             double so = p.containsKey("stroke-opacity") ? fracao(p.get("stroke-opacity")) : opacidadeDoContorno;
+            // REFERÊNCIA: a opacidade de um grupo vale para cada forma dele; difere do SVG só onde
+            // formas do mesmo grupo semitransparente se sobrepõem
             double op = opacidade * (p.containsKey("opacity") ? fracao(p.get("opacity")) : 1);
             boolean eo = p.containsKey("fill-rule") ? p.get("fill-rule").equalsIgnoreCase("evenodd") : parImpar;
             boolean vis = visivel && !"none".equalsIgnoreCase(p.get("display"))
                     && !"hidden".equalsIgnoreCase(p.get("visibility"));
             return new Estilo(fill, stroke, sw, fo, so, op, eo, vis);
-        }
-
-        /** Luminosidade final, já clareada pela opacidade (desenho sobre papel branco); nulo se invisível. */
-        Double luminosidade(Double cor, double opacidadeDaCor) {
-            if (cor == null) {
-                return null;
-            }
-            double a = opacidadeDaCor * opacidade;
-            if (a <= 0) {
-                return null;
-            }
-            return 1 - (1 - cor) * a;
         }
 
         private static double medidaNaoNegativa(String v) {

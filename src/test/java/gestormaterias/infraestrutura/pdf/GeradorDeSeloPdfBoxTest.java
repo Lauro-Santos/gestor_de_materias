@@ -223,6 +223,79 @@ class GeradorDeSeloPdfBoxTest {
     }
 
     @Test
+    void partesSemitransparentesDaLogoDeixamVerOQueEstaEmbaixo() throws Exception {
+        Path vermelha = pasta.resolve("vermelha.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            var pagina = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+            doc.addPage(pagina);
+            try (var cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, pagina)) {
+                cs.setNonStrokingColor(1f, 0f, 0f);
+                cs.addRect(0, 0, pagina.getMediaBox().getWidth(), pagina.getMediaBox().getHeight());
+                cs.fill();
+            }
+            doc.save(vermelha.toFile());
+        }
+        String quadrado = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
+                + "<rect width=\"10\" height=\"10\" fill=\"#000\" fill-opacity=\"%s\"/></svg>";
+        int[] opaca = corNoMeioDaLogo(vermelha, String.format(quadrado, "1"));
+        int[] meia = corNoMeioDaLogo(vermelha, String.format(quadrado, "0.5"));
+        // opaca: o cinza claro (158) cobre o vermelho
+        assertTrue(Math.abs(opaca[0] - opaca[1]) < 6 && Math.abs(opaca[0] - 158) < 6, Arrays.toString(opaca));
+        // meio transparente: metade do vermelho aparece (≈ 0,5·255 + 0,5·158 no R; ≈ 79 no G)
+        assertEquals(206, meia[0], 6, Arrays.toString(meia));
+        assertEquals(79, meia[1], 6, Arrays.toString(meia));
+    }
+
+    @Test
+    void desenhoDaLogoSegueASintaxeDoPdf() throws Exception {
+        Path s = pasta.resolve("sintaxe.pdf");
+        String svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
+                + "<rect width=\"10\" height=\"10\" fill=\"#333\" fill-opacity=\".5\" stroke=\"#000\"/>"
+                + "<circle cx=\"5\" cy=\"5\" r=\"3\" fill=\"#fff\"/></svg>";
+        gerador.selar(Pdfs.criar(pasta.resolve("o.pdf"), 1, "x"), s, ConfiguracaoDoSelo.PADRAO,
+                comLogo(new LogoDoSelo(svg, LogoDoSelo.Cor.COR_DO_SELO, LogoDoSelo.Lado.ESQUERDA, 100)));
+        try (PDDocument doc = Loader.loadPDF(s.toFile())) {
+            var ap = doc.getPage(0).getAnnotations().getLast().getNormalAppearanceStream();
+            var parser = new org.apache.pdfbox.pdfparser.PDFStreamParser(ap);
+            java.util.Set<String> construcao = java.util.Set.of("m", "l", "c", "v", "y", "h", "re");
+            java.util.Set<String> pintura = java.util.Set.of("f", "F", "f*", "S", "s", "B", "B*", "b", "b*", "n");
+            boolean dentroDoCaminho = false;
+            int transparencias = 0;
+            for (Object t = parser.parseNextToken(); t != null; t = parser.parseNextToken()) {
+                if (t instanceof org.apache.pdfbox.contentstream.operator.Operator op) {
+                    String n = op.getName();
+                    if (construcao.contains(n)) {
+                        dentroDoCaminho = true;
+                    } else if (pintura.contains(n)) {
+                        dentroDoCaminho = false;
+                    } else if (!n.equals("W") && !n.equals("W*")) {
+                        assertFalse(dentroDoCaminho, "operador " + n + " no meio de um caminho");
+                        transparencias += n.equals("gs") ? 1 : 0;
+                    }
+                }
+            }
+            assertEquals(1, transparencias, "só a forma semitransparente muda a transparência");
+        }
+    }
+
+    int[] corNoMeioDaLogo(Path pdf, String svg) throws Exception {
+        Path s = pasta.resolve("t-" + System.nanoTime() + ".pdf");
+        gerador.selar(pdf, s, ConfiguracaoDoSelo.PADRAO,
+                comLogo(new LogoDoSelo(svg, LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.ESQUERDA, 100)));
+        try (PDDocument doc = Loader.loadPDF(s.toFile())) {
+            var r = doc.getPage(0).getAnnotations().getLast().getRectangle();
+            BufferedImage img = new PDFRenderer(doc).renderImage(0, 2);
+            float h = doc.getPage(0).getMediaBox().getHeight();
+            // logo quadrada à esquerda: começa 5 pt depois da borda e tem a altura útil do selo
+            float lado = r.getHeight() - 2 * 1.5f * GeradorDeSeloPdfBox.MM;
+            int x = (int) ((r.getLowerLeftX() + 5 + lado / 2) * 2);
+            int y = (int) ((h - r.getLowerLeftY() - r.getHeight() / 2) * 2);
+            int rgb = img.getRGB(x, y);
+            return new int[] {(rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff};
+        }
+    }
+
+    @Test
     void compactoNaoMostraLogo() throws Exception {
         Path o = Pdfs.criar(pasta.resolve("o.pdf"), 1, "texto");
         Path s = pasta.resolve("compacto.pdf");

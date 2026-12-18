@@ -51,11 +51,23 @@ public record DesenhoVetorial(double x, double y, double largura, double altura,
      * @param parImpar regra de preenchimento "evenodd" (a padrão é "nonzero")
      * @param contorno luminosidade do contorno
      * @param larguraDoContorno nas coordenadas do SVG, já com a escala da transformação
+     * @param opacidadeDoPreenchimento 0 (transparente) a 1 (opaco), já multiplicada pela dos grupos
+     * @param opacidadeDoContorno idem, para o contorno
      */
     public record Forma(List<Segmento> segmentos, Double preenchimento, boolean parImpar, Double contorno,
-            double larguraDoContorno) {
+            double larguraDoContorno, double opacidadeDoPreenchimento, double opacidadeDoContorno) {
         public Forma {
             segmentos = List.copyOf(segmentos);
+            if (!(opacidadeDoPreenchimento > 0 && opacidadeDoPreenchimento <= 1)
+                    || !(opacidadeDoContorno > 0 && opacidadeDoContorno <= 1)) {
+                throw new IllegalArgumentException("opacidade fora de (0, 1]");
+            }
+        }
+
+        /** Opaca. */
+        public Forma(List<Segmento> segmentos, Double preenchimento, boolean parImpar, Double contorno,
+                double larguraDoContorno) {
+            this(segmentos, preenchimento, parImpar, contorno, larguraDoContorno, 1, 1);
         }
     }
 }

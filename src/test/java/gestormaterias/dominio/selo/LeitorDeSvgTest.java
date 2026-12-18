@@ -163,9 +163,17 @@ class LeitorDeSvgTest {
         assertEquals(0.7152, unica("<rect width=\"1\" height=\"1\" fill=\"rgb(0, 255, 0)\"/>").preenchimento(), 1e-4);
         assertEquals(1.0, unica("<rect width=\"1\" height=\"1\" style=\"fill:#FFFFFF\"/>").preenchimento(), 1e-9);
         assertEquals(0.0, unica("<rect width=\"1\" height=\"1\" fill=\"currentColor\"/>").preenchimento(), 1e-9);
-        // opacidade clareia em direção ao branco do papel
-        assertEquals(0.5, unica("<rect width=\"1\" height=\"1\" fill-opacity=\"0.5\"/>").preenchimento(), 1e-9);
-        assertEquals(0.75, unica("<g opacity=\"0.5\"><rect width=\"1\" height=\"1\" fill-opacity=\"50%\"/></g>").preenchimento(), 1e-9);
+        // a opacidade fica separada da cor (transparência real no PDF), multiplicada pela dos grupos
+        Forma meia = unica("<rect width=\"1\" height=\"1\" fill-opacity=\"0.5\"/>");
+        assertEquals(0.0, meia.preenchimento(), 1e-9);
+        assertEquals(0.5, meia.opacidadeDoPreenchimento(), 1e-9);
+        Forma grupo = unica("<g opacity=\"0.5\"><rect width=\"1\" height=\"1\" fill-opacity=\"50%\" stroke=\"#000\" stroke-opacity=\".8\"/></g>");
+        assertEquals(0.25, grupo.opacidadeDoPreenchimento(), 1e-9);
+        assertEquals(0.4, grupo.opacidadeDoContorno(), 1e-9);
+        assertEquals(1.0, unica("<rect width=\"1\" height=\"1\"/>").opacidadeDoPreenchimento(), 1e-9);
+        // totalmente transparente não desenha
+        assertThrows(ErroDeDominio.class, () -> LeitorDeSvg.ler(svg("<rect width=\"1\" height=\"1\" opacity=\"0\"/>")));
+        assertNull(unica("<rect width=\"1\" height=\"1\" fill-opacity=\"0\" stroke=\"#000\"/>").preenchimento());
         // herança: o grupo define, o filho herda; o style vence o atributo
         Forma herdada = unica("<g fill=\"none\" stroke=\"#000\"><rect width=\"1\" height=\"1\"/></g>");
         assertNull(herdada.preenchimento());
