@@ -13,6 +13,7 @@ import gestormaterias.dominio.documentos.AnaliseDePdf;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.documentos.DocumentoDuplicado;
 import gestormaterias.dominio.CalendarioInstitucional;
+import gestormaterias.dominio.instituicao.DadosInstitucionais;
 import gestormaterias.dominio.materias.Materia;
 import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.ConteudoDoSelo;
@@ -86,8 +87,12 @@ public final class RecepcaoDePdf {
         return d.assinado() && impedimento(d).isEmpty();
     }
 
-    /** O que o selo e o comprovante mostram. */
-    public record DadosDaEmissao(String protocoloGeral, String identificacao, String tipoNome, Instant dataOficial,
+    /**
+     * O que o selo e o comprovante mostram.
+     *
+     * @param instituicao dados da Câmara da época do protocolo (nulo se ainda não configurados)
+     */
+    public record DadosDaEmissao(DadosInstitucionais instituicao, String protocoloGeral, String identificacao, String tipoNome, Instant dataOficial,
             String ementa, List<String> autores, String nomeArquivo) {}
 
     /**
@@ -141,7 +146,9 @@ public final class RecepcaoDePdf {
         Path origem = armazem.caminho(original.hash());
         String motivo = impedimento(original).orElse(null);
         if (selo != null && motivo == null) {
-            gerador.selar(origem, destino, selo, new ConteudoDoSelo(d.protocoloGeral(), d.identificacao(), dataHora));
+            gerador.selar(origem, destino, selo, new ConteudoDoSelo(
+                    d.instituicao() == null ? List.of() : d.instituicao().linhasDoSelo(),
+                    d.protocoloGeral(), d.identificacao(), dataHora));
             if (!original.assinado()) {
                 return new Gerado(FormaDeEntrega.SELO, null);
             }
@@ -158,7 +165,8 @@ public final class RecepcaoDePdf {
             }
             motivo = a.motivo();
         }
-        gerador.comprovante(destino, new DadosDoComprovante(d.protocoloGeral(), d.identificacao(), d.tipoNome(),
+        gerador.comprovante(destino, new DadosDoComprovante(
+                d.instituicao() == null ? List.of() : d.instituicao().linhasDoComprovante(), d.protocoloGeral(), d.identificacao(), d.tipoNome(),
                 dataHora, d.ementa(), d.autores(), d.nomeArquivo(), original.hash(), original.paginas(),
                 original.assinaturas(), motivo), previa);
         return new Gerado(FormaDeEntrega.COMPROVANTE, motivo);

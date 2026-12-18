@@ -5,6 +5,7 @@ import gestormaterias.aplicacao.portas.RepositorioDeAutores;
 import gestormaterias.aplicacao.portas.RepositorioDeConfiguracoes;
 import gestormaterias.aplicacao.portas.RepositorioDeCopiasExternas;
 import gestormaterias.aplicacao.portas.RepositorioDeDocumentos;
+import gestormaterias.aplicacao.portas.RepositorioDeInstituicao;
 import gestormaterias.aplicacao.portas.RepositorioDeMaterias;
 import gestormaterias.aplicacao.portas.RepositorioDeRascunhos;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
@@ -70,6 +71,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeRascunhos rascunhos;
         private RepositorioDeConfiguracoes configuracoes;
         private RepositorioDeCopiasExternas copiasExternas;
+        private RepositorioDeInstituicao instituicao;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -153,6 +155,14 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 copiasExternas = new RepositorioDeCopiasExternasSqlite(c);
             }
             return copiasExternas;
+        }
+
+        @Override
+        public RepositorioDeInstituicao instituicao() {
+            if (instituicao == null) {
+                instituicao = new RepositorioDeInstituicaoSqlite(c);
+            }
+            return instituicao;
         }
     }
 

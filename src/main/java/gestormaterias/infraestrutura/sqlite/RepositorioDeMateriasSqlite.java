@@ -102,8 +102,9 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                 INSERT INTO materia_versoes (materia_id, versao, exercicio, tipo_id, tipo_nome, tipo_sigla,
                     numero_geral, atribuicao_geral_id, numero_materia, atribuicao_materia_id,
                     ementa, data_oficial, campos_alterados, motivo, criada_em,
-                    documento_original, nome_arquivo_original, documento_protocolado, forma_entrega, selo)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    documento_original, nome_arquivo_original, documento_protocolado, forma_entrega, selo,
+                    dados_institucionais_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """)) {
             ps.setString(1, materiaId);
             ps.setInt(2, v.versao());
@@ -126,6 +127,11 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
             texto(ps, 18, v.documentoProtocolado());
             texto(ps, 19, v.formaDeEntrega() == null ? null : v.formaDeEntrega().name());
             texto(ps, 20, v.selo() == null ? null : v.selo().codigo());
+            if (v.dadosInstitucionaisId() == null) {
+                ps.setNull(21, java.sql.Types.INTEGER);
+            } else {
+                ps.setLong(21, v.dadosInstitucionaisId());
+            }
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement(
@@ -216,6 +222,7 @@ final class RepositorioDeMateriasSqlite implements RepositorioDeMaterias {
                                 Jdbc.instante(rs.getString("data_oficial")), rs.getString("documento_original"),
                                 rs.getString("nome_arquivo_original"), rs.getString("documento_protocolado"),
                                 forma(rs.getString("forma_entrega")), selo(rs.getString("selo")),
+                                rs.getObject("dados_institucionais_id") == null ? null : rs.getLong("dados_institucionais_id"),
                                 alterados, rs.getString("motivo"),
                                 Jdbc.instante(rs.getString("criada_em"))));
                     }

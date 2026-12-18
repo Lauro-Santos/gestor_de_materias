@@ -29,6 +29,8 @@ import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.materias.AutorDaVersao;
 import gestormaterias.dominio.materias.CampoCorrigivel;
+import gestormaterias.dominio.instituicao.DadosInstitucionais;
+import gestormaterias.dominio.instituicao.RegistroInstitucional;
 import gestormaterias.dominio.materias.Materia;
 import gestormaterias.dominio.materias.VersaoDaMateria;
 import gestormaterias.dominio.numeracao.Atribuicao;
@@ -122,7 +124,8 @@ public final class ServicoDeMaterias {
         Textos.exigir(ementa, "ementa", VersaoDaMateria.MAX_EMENTA);
         String materiaId = UUID.randomUUID().toString();
         String hash = rascunho == null ? null : rascunho.documentoHash();
-        record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original) {}
+        record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original,
+                RegistroInstitucional instituicao) {}
         Etapa1 e1 = uow.executar(r -> {
             acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             int exercicio = calendario.exercicioDe(relogio.agora());
@@ -134,7 +137,8 @@ public final class ServicoDeMaterias {
                 original = r.documentos().buscar(hash).orElseThrow();
                 rascunho.selo().exigirPaginas(original.paginas());
             }
-            return new Etapa1(numeracao.reservar(r, materiaId, tipoId), tipo, autores, original);
+            return new Etapa1(numeracao.reservar(r, materiaId, tipoId), tipo, autores, original,
+                    r.instituicao().vigente().orElse(null));
         });
         ReservaDeNumeros reserva = e1.reserva();
         boolean confirmada = false;
@@ -146,6 +150,7 @@ public final class ServicoDeMaterias {
                 ConfiguracaoDoSelo pedido = RecepcaoDePdf.impedimento(e1.original()).isPresent() ? null : rascunho.selo();
                 int ex = reserva.escopoGeral().exercicio();
                 emissao = recepcao.emitir(e1.original(), pedido, new RecepcaoDePdf.DadosDaEmissao(
+                        e1.instituicao() == null ? null : e1.instituicao().dados(),
                         FormatoNumero.formatar(reserva.numeroGeral(), ex, null),
                         FormatoNumero.formatar(reserva.numeroMateria(), ex, e1.tipo().sigla().orElse(null)),
                         e1.tipo().nome(), reserva.reservadaEm(), Textos.limpar(ementa),
@@ -176,7 +181,8 @@ public final class ServicoDeMaterias {
                         reserva.numeroMateria(), reserva.atribuicaoMateriaId(),
                         ementa, autores, reserva.reservadaEm(),
                         hash, ra == null ? null : ra.nomeArquivo(),
-                        emitido == null ? null : emitido.hash(), formaFinal, seloFinal, Set.of(), null, relogio.agora());
+                        emitido == null ? null : emitido.hash(), formaFinal, seloFinal,
+                        e1.instituicao() == null ? null : e1.instituicao().id(), Set.of(), null, relogio.agora());
                 if (emitido != null) {
                     r.documentos().registrar(emitido);
                 }
@@ -337,7 +343,11 @@ public final class ServicoDeMaterias {
             ConfiguracaoDoSelo selo = null;
             String motivoDoComprovante = null;
             if (original != null) {
+                // Dados da Câmara da época do protocolo, não os atuais (§12).
+                DadosInstitucionais instituicao = atual.dadosInstitucionaisId() == null ? null
+                        : r.instituicao().buscar(atual.dadosInstitucionaisId()).orElseThrow().dados();
                 RecepcaoDePdf.Emissao em = recepcao.emitir(original, pedido, new RecepcaoDePdf.DadosDaEmissao(
+                        instituicao,
                         FormatoNumero.formatar(geral.numero(), exercicio, null),
                         FormatoNumero.formatar(doTipo.numero(), exercicio, tipo.sigla().orElse(null)),
                         tipo.nome(), dataOficial, Textos.limpar(ementa),

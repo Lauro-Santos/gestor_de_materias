@@ -38,5 +38,7 @@ public interface UnidadeDeTrabalho {
         RepositorioDeConfiguracoes configuracoes();
 
         RepositorioDeCopiasExternas copiasExternas();
+
+        RepositorioDeInstituicao instituicao();
     }
 }

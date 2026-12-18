@@ -20,6 +20,10 @@ import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
+import gestormaterias.dominio.instituicao.CampoDoSelo;
+import gestormaterias.dominio.instituicao.Cnpj;
+import gestormaterias.dominio.instituicao.DadosInstitucionais;
+import gestormaterias.dominio.instituicao.RegistroInstitucional;
 import gestormaterias.dominio.materias.AutorDaVersao;
 import gestormaterias.dominio.materias.CampoCorrigivel;
 import gestormaterias.dominio.materias.EstadoMateria;
@@ -224,6 +228,8 @@ public final class ConsoleDeTestes {
             t.linha(" 7  Cancelar matéria");
             t.linha(" 8  Situação da numeração");
             t.linha(" 11 Pasta externa (cópias para o site e a tramitação)");
+            t.linha(" 12 Dados da Câmara (selo e comprovante)"
+                    + (s.instituicao().vigente(sessao).isEmpty() ? "  << ainda não preenchidos" : ""));
             if (sessao.papel().gestor()) {
                 t.linha(" 9  Usuários");
                 t.linha(" 10 Auditoria");
@@ -248,6 +254,7 @@ public final class ConsoleDeTestes {
                     case "7" -> cancelar();
                     case "8" -> numeracao();
                     case "11" -> menuPastaExterna();
+                    case "12" -> menuDadosDaCamara();
                     default -> t.linha("Opção inválida.");
                 }
             });
@@ -969,6 +976,145 @@ public final class ConsoleDeTestes {
             return Path.of(r);
         } catch (InvalidPathException e) {
             throw new ErroDeDominio("caminho inválido: " + r);
+        }
+    }
+
+    // ------------------------------------------------------------------ dados da Câmara
+
+    private void menuDadosDaCamara() {
+        while (true) {
+            t.linha();
+            t.linha("--- DADOS DA CÂMARA ---");
+            t.linha("Valem para os próximos protocolos. Matérias já protocoladas, mesmo corrigidas, mantêm os dados da época.");
+            Optional<RegistroInstitucional> atual = s.instituicao().vigente(sessao);
+            if (atual.isEmpty()) {
+                t.linha("(ainda não preenchidos: o selo e o comprovante saem sem o nome da instituição)");
+            } else {
+                mostrarDadosDaCamara(atual.get());
+            }
+            if (sessao.papel().gestor()) {
+                t.linha(" A  Alterar os dados e os campos do selo");
+                t.linha(" H  Histórico de alterações");
+            }
+            t.linha(" 0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            switch (op) {
+                case "0", "" -> {
+                    return;
+                }
+                case "a" -> tentar(() -> {
+                    DadosInstitucionais novos = lerDadosDaCamara(atual.map(RegistroInstitucional::dados).orElse(null));
+                    t.linha("Ficará assim:");
+                    novos.descrever().forEach((k, v) -> t.linha("  " + k + ": " + v));
+                    if (!novos.linhasDoSelo().isEmpty()) {
+                        t.linha("  linhas a mais no selo Institucional: " + String.join(" | ", novos.linhasDoSelo()));
+                    }
+                    if (!confirmar()) {
+                        throw new Desistencia();
+                    }
+                    s.instituicao().alterar(sessao, novos);
+                    t.linha("Dados da Câmara gravados. Valem a partir do próximo protocolo e das prévias.");
+                });
+                case "h" -> tentar(() -> {
+                    List<RegistroInstitucional> h = s.instituicao().historico(sessao);
+                    if (h.isEmpty()) {
+                        t.linha("Nenhuma alteração registrada.");
+                    }
+                    for (RegistroInstitucional reg : h) {
+                        t.linha("- desde " + dataHora(reg.vigenteDesde()) + " (registro " + reg.id() + ")");
+                        reg.dados().descrever().forEach((k, v) -> t.linha("    " + k + ": " + v));
+                    }
+                });
+                default -> t.linha("Opção inválida.");
+            }
+        }
+    }
+
+    private void mostrarDadosDaCamara(RegistroInstitucional reg) {
+        reg.dados().descrever().forEach((k, v) -> t.linha("  " + k + ": " + v));
+        t.linha("  (em vigor desde " + dataHora(reg.vigenteDesde()) + ")");
+    }
+
+    /** Pergunta campo a campo. Enter mantém o valor atual; "." apaga um campo opcional. */
+    private DadosInstitucionais lerDadosDaCamara(DadosInstitucionais a) {
+        t.linha("(Enter mantém o valor atual; \".\" apaga um campo opcional; - desiste)");
+        String nome = lerCampo("Nome da instituição", a == null ? null : a.nome(), true);
+        String depto = lerCampo("Departamento (opcional)", a == null ? null : a.departamento(), false);
+        String municipio = lerCampo("Município (opcional)", a == null ? null : a.municipio(), false);
+        String uf = null;
+        while (municipio != null) {
+            uf = lerCampo("UF", a == null ? null : a.uf(), true).toUpperCase(java.util.Locale.ROOT);
+            if (DadosInstitucionais.UFS.contains(uf)) {
+                break;
+            }
+            t.linha("  UF inválida; use a sigla, ex.: PI.");
+        }
+        String cnpj;
+        while (true) {
+            cnpj = lerCampo("CNPJ (opcional)", a == null ? null : a.cnpj(), false);
+            try {
+                cnpj = cnpj == null ? null : Cnpj.validar(cnpj);
+                break;
+            } catch (ErroDeDominio e) {
+                t.linha("  " + e.getMessage() + "; digite de novo (\".\" deixa sem CNPJ).");
+            }
+        }
+        String cnpjFinal = cnpj;
+        String livre = lerCampo("Texto livre do selo (opcional, até " + DadosInstitucionais.MAX_TEXTO_LIVRE
+                + " caracteres)", a == null ? null : a.textoLivre(), false);
+        Set<CampoDoSelo> atuais = a == null ? EnumSet.of(CampoDoSelo.INSTITUICAO) : a.noSelo();
+        t.linha("Campos opcionais no selo (só no modelo Institucional; os essenciais sempre aparecem):");
+        CampoDoSelo[] campos = CampoDoSelo.values();
+        for (int i = 0; i < campos.length; i++) {
+            t.linha("   " + (i + 1) + ") " + campos[i].descricao() + (atuais.contains(campos[i]) ? "  [no selo]" : ""));
+        }
+        while (true) {
+            String r = ler("Números separados por vírgula (0 = nenhum; Enter mantém os marcados): ");
+            Set<CampoDoSelo> escolha = EnumSet.noneOf(CampoDoSelo.class);
+            if (r.isEmpty()) {
+                escolha.addAll(atuais);
+            } else if (!r.equals("0")) {
+                try {
+                    for (String p : r.split("[,; ]+")) {
+                        escolha.add(campos[Integer.parseInt(p) - 1]);
+                    }
+                } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+                    t.linha("  Resposta inválida; digite os números da lista.");
+                    continue;
+                }
+            }
+            // campo apagado sai do selo sozinho, em vez de dar erro
+            if (r.isEmpty()) {
+                escolha.removeIf(c -> switch (c) {
+                    case INSTITUICAO -> false;
+                    case DEPARTAMENTO -> depto == null;
+                    case MUNICIPIO -> municipio == null;
+                    case CNPJ -> cnpjFinal == null;
+                    case TEXTO_LIVRE -> livre == null;
+                });
+            }
+            return new DadosInstitucionais(nome, depto, municipio, uf, cnpjFinal, livre, escolha);
+        }
+    }
+
+    private String lerCampo(String rotulo, String atual, boolean obrigatorio) {
+        while (true) {
+            String r = ler("  " + rotulo + (atual == null ? "" : " [" + atual + "]") + ": ");
+            if (r.isEmpty()) {
+                if (atual != null || !obrigatorio) {
+                    return atual;
+                }
+                t.linha("  Campo obrigatório.");
+                continue;
+            }
+            if (r.equals(".")) {
+                if (obrigatorio) {
+                    t.linha("  Este campo não pode ficar vazio.");
+                    continue;
+                }
+                return null;
+            }
+            return r;
         }
     }
 

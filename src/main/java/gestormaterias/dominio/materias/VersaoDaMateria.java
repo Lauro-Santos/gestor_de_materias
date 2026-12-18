@@ -41,6 +41,7 @@ public record VersaoDaMateria(
         String documentoProtocolado,
         FormaDeEntrega formaDeEntrega,
         ConfiguracaoDoSelo selo,
+        Long dadosInstitucionaisId,
         Set<CampoCorrigivel> camposAlterados,
         String motivo,
         Instant criadaEm) {
@@ -104,7 +105,8 @@ public record VersaoDaMateria(
     }
 
     /**
-     * Próxima versão a partir da atual, calculando sozinha quais campos mudaram.
+     * Próxima versão a partir da atual, calculando sozinha quais campos mudaram. Os dados da
+     * Câmara continuam os do protocolo: alterá-los depois não muda a matéria (§12).
      *
      * @throws ErroDeDominio se nada mudar
      */
@@ -124,7 +126,7 @@ public record VersaoDaMateria(
         return new VersaoDaMateria(atual.versao() + 1, atual.exercicio(), tipoId, tipoNome, tipoSigla,
                 numeroGeral, atribuicaoGeralId, numeroMateria, atribuicaoMateriaId,
                 ementa, autores, dataOficial, documentoOriginal, nomeArquivoOriginal, documentoProtocolado, forma, selo,
-                d, motivo, criadaEm);
+                atual.dadosInstitucionaisId(), d, motivo, criadaEm);
     }
 
     /**

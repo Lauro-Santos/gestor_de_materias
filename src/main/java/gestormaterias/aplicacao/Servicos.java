@@ -7,6 +7,7 @@ import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
+import gestormaterias.aplicacao.instituicao.ServicoDeInstituicao;
 import gestormaterias.aplicacao.identidade.ServicoDeIdentidade;
 import gestormaterias.aplicacao.materias.ServicoDeMaterias;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
@@ -31,7 +32,8 @@ public record Servicos(
         ServicoDeNumeracao numeracao,
         ServicoDeRascunhos rascunhos,
         ServicoDeMaterias materias,
-        ServicoDeCopiaExterna copiaExterna) {
+        ServicoDeCopiaExterna copiaExterna,
+        ServicoDeInstituicao instituicao) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
@@ -48,6 +50,7 @@ public record Servicos(
                 new ServicoDeNumeracao(uow, relogio, calendario, acesso),
                 new ServicoDeRascunhos(uow, relogio, calendario, acesso, recepcao),
                 new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia),
-                copia);
+                copia,
+                new ServicoDeInstituicao(uow, relogio, acesso));
     }
 }

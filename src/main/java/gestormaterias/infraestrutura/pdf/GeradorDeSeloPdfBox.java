@@ -64,11 +64,10 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
             cfg.exigirPaginas(paginas);
             PDFont negrito = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
             PDFont normal = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
-            List<String> linhas = conteudo.linhas(cfg.modelo());
             int n = 0;
             for (PDPage pagina : doc.getPages()) {
                 n++;
-                aplicar(doc, pagina, n, cfg.modelo(), cfg.posicaoDaPagina(n), linhas, normal, negrito);
+                aplicar(doc, pagina, n, cfg.modelo(), cfg.posicaoDaPagina(n), conteudo, normal, negrito);
             }
             try (OutputStream out = Files.newOutputStream(destino)) {
                 doc.saveIncremental(out);
@@ -80,9 +79,10 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
     }
 
     private static void aplicar(PDDocument doc, PDPage pagina, int numero, ModeloDeSelo modelo, PosicaoDoSelo pos,
-            List<String> linhas, PDFont normal, PDFont negrito) throws IOException {
-        float largura = (float) (modelo.larguraMm() * MM);
-        float altura = (float) (modelo.alturaMm() * MM);
+            ConteudoDoSelo conteudo, PDFont normal, PDFont negrito) throws IOException {
+        float largura = (float) (conteudo.larguraMm(modelo) * MM);
+        float altura = (float) (conteudo.alturaMm(modelo) * MM);
+        List<String> linhas = conteudo.linhas(modelo);
         PDRectangle caixa = pagina.getCropBox();
         int rotPagina = ((pagina.getRotation() % 360) + 360) % 360;
         float[] r = retangulo(caixa, rotPagina, pos, largura * pos.escala() / 100f, altura * pos.escala() / 100f, numero);
@@ -95,7 +95,7 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
         res.put(COSName.getPDFName("HeBo"), negrito);
         ap.setResources(res);
         try (PDPageContentStream cs = new PDPageContentStream(doc, ap)) {
-            desenhar(cs, modelo, largura, altura, linhas, normal, negrito);
+            desenhar(cs, modelo, largura, altura, conteudo, normal, negrito);
         }
 
         PDAnnotationRubberStamp selo = new PDAnnotationRubberStamp();
@@ -125,46 +125,69 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
         dict.setNeedToBeUpdated(true);
     }
 
-    private static void desenhar(PDPageContentStream cs, ModeloDeSelo modelo, float w, float h, List<String> linhas,
+    /** Uma linha de texto do selo: fonte, tamanho e distância até a linha anterior. */
+    private record Linha(String texto, PDFont fonte, float tamanho, float entrelinha) {}
+
+    private static void desenhar(PDPageContentStream cs, ModeloDeSelo modelo, float w, float h, ConteudoDoSelo c,
             PDFont normal, PDFont negrito) throws IOException {
         cs.setStrokingColor(COR_R, COR_G, COR_B);
         cs.setNonStrokingColor(COR_R, COR_G, COR_B);
-        float esquerda = 5;
+        List<Linha> linhas = new ArrayList<>();
+        for (String cab : c.cabecalho(modelo)) {
+            linhas.add(new Linha(cab, normal, 6.5f, (float) (ConteudoDoSelo.MM_POR_LINHA_DE_CABECALHO * MM)));
+        }
+        List<String> essenciais = c.essenciais(modelo);
         switch (modelo) {
             case INSTITUCIONAL -> {
                 cs.setLineWidth(0.8f);
                 cs.addRect(0.4f, 0.4f, w - 0.8f, h - 0.8f);
                 cs.stroke();
-                texto(cs, linhas, esquerda, w - 2 * esquerda, h, 7.5f, 11f, negrito, normal);
+                for (int i = 0; i < essenciais.size(); i++) {
+                    linhas.add(new Linha(essenciais.get(i), i == 0 ? negrito : normal, 7.5f, 11f));
+                }
+                texto(cs, linhas, 5, w - 10, h);
             }
             case MINIMALISTA -> {
                 cs.setLineWidth(1.6f);
                 cs.moveTo(1.5f, 3);
                 cs.lineTo(1.5f, h - 3);
                 cs.stroke();
-                esquerda = 7;
-                texto(cs, linhas, esquerda, w - esquerda - 3, h, 8f, 13f, negrito, normal);
+                for (int i = 0; i < essenciais.size(); i++) {
+                    linhas.add(new Linha(essenciais.get(i), i == 0 ? negrito : normal, 8f, 13f));
+                }
+                texto(cs, linhas, 7, w - 10, h);
             }
-            case COMPACTO_EM_LINHA -> texto(cs, linhas, 2, w - 4, h, 7f, 9f, normal, normal);
+            case COMPACTO_EM_LINHA -> {
+                for (String e : essenciais) {
+                    linhas.add(new Linha(e, normal, 7f, 9f));
+                }
+                texto(cs, linhas, 2, w - 4, h);
+            }
         }
     }
 
-    /** Linhas centralizadas na altura; fonte reduzida se a linha não couber na largura. */
-    private static void texto(PDPageContentStream cs, List<String> linhas, float x, float larguraUtil, float h,
-            float tamanho, float entrelinha, PDFont primeira, PDFont demais) throws IOException {
-        float bloco = entrelinha * (linhas.size() - 1) + tamanho;
-        float y = (h + bloco) / 2 - tamanho * 0.8f;
+    /** Bloco de linhas centralizado na altura; fonte reduzida se a linha não couber na largura. */
+    private static void texto(PDPageContentStream cs, List<Linha> linhas, float x, float larguraUtil, float h)
+            throws IOException {
+        float bloco = linhas.getFirst().tamanho();
+        for (int i = 1; i < linhas.size(); i++) {
+            bloco += linhas.get(i).entrelinha();
+        }
+        float y = (h + bloco) / 2 - linhas.getFirst().tamanho() * 0.8f;
         for (int i = 0; i < linhas.size(); i++) {
-            PDFont fonte = i == 0 ? primeira : demais;
-            String s = seguro(linhas.get(i), fonte);
-            float t = tamanho;
-            float largura = fonte.getStringWidth(s) / 1000 * t;
+            Linha l = linhas.get(i);
+            if (i > 0) {
+                y -= l.entrelinha();
+            }
+            String s = seguro(l.texto(), l.fonte());
+            float t = l.tamanho();
+            float largura = l.fonte().getStringWidth(s) / 1000 * t;
             if (largura > larguraUtil) {
                 t = t * larguraUtil / largura;
             }
             cs.beginText();
-            cs.setFont(fonte, t);
-            cs.newLineAtOffset(x, y - i * entrelinha);
+            cs.setFont(l.fonte(), t);
+            cs.newLineAtOffset(x, y);
             cs.showText(s);
             cs.endText();
         }
@@ -294,7 +317,10 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
             doc.addPage(p);
             float x = 25 * MM, largura = PDRectangle.A4.getWidth() - 50 * MM;
             List<Object[]> l = new ArrayList<>(); // {fonte, tamanho, texto, espaço antes}
-            l.add(new Object[] {negrito, 16f, "COMPROVANTE DE PROTOCOLO", 0f});
+            for (int i = 0; i < d.instituicao().size(); i++) {
+                l.add(new Object[] {i == 0 ? negrito : normal, i == 0 ? 12f : 10f, d.instituicao().get(i), i == 0 ? 0f : 1f});
+            }
+            l.add(new Object[] {negrito, 16f, "COMPROVANTE DE PROTOCOLO", d.instituicao().isEmpty() ? 0f : 14f});
             if (previa) {
                 l.add(new Object[] {negrito, 11f, "PRÉVIA - SEM VALOR DE PROTOCOLO", 4f});
             }

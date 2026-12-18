@@ -135,7 +135,8 @@ class GeradorDeSeloPdfBoxTest {
     void comprovante() throws Exception {
         Path saida = pasta.resolve("c.pdf");
         String hash = "ab".repeat(32);
-        gerador.comprovante(saida, new DadosDoComprovante("045/2026", "PL 012/2026", "Projeto de Lei",
+        gerador.comprovante(saida, new DadosDoComprovante(List.of("Câmara Municipal de Exemplo",
+                "Secretaria Legislativa", "Exemplo/PI - CNPJ 11.222.333/0001-81"), "045/2026", "PL 012/2026", "Projeto de Lei",
                 "15/12/2026 10:15", "Dispõe sobre a denominação da praça central e dá outras providências.",
                 List.of("Vereadora Ana Lima", "Vereador Bruno Costa"), "projeto assinado.pdf", hash, 3, 2, "a assinatura certifica o documento sem permitir anotações (DocMDP P2)"), false);
         try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
@@ -145,6 +146,32 @@ class GeradorDeSeloPdfBoxTest {
             assertTrue(texto.contains("045/2026"));
             assertTrue(texto.contains(hash), "o hash completo aparece, mesmo quebrado em linhas");
             assertTrue(texto.contains("VereadoraAnaLima;VereadorBrunoCosta"));
+            assertTrue(texto.startsWith("CâmaraMunicipaldeExemploSecretariaLegislativaExemplo/PI-CNPJ11.222.333/0001-81"
+                    + "COMPROVANTEDEPROTOCOLO"), texto);
+        }
+    }
+
+    @Test
+    void seloInstitucionalComCabecalhoCresceEMostraOsDados() throws Exception {
+        Path o = Pdfs.criar(pasta.resolve("o.pdf"), 1, "texto");
+        ConteudoDoSelo c = new ConteudoDoSelo(List.of("Câmara Municipal de Exemplo", "Secretaria Legislativa"),
+                "045/2026", "PL 012/2026", "15/12/2026 10:15");
+        Path saida = pasta.resolve("cab.pdf");
+        gerador.selar(o, saida, ConfiguracaoDoSelo.PADRAO, c);
+        try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
+            var selo = doc.getPage(0).getAnnotations().getLast();
+            assertEquals("Câmara Municipal de Exemplo | Secretaria Legislativa | PROTOCOLO GERAL Nº 045/2026 | "
+                    + "PL 012/2026 | 15/12/2026 10:15", selo.getContents());
+            assertEquals(21 * GeradorDeSeloPdfBox.MM, selo.getRectangle().getHeight(), 0.01);
+            assertEquals(75 * GeradorDeSeloPdfBox.MM, selo.getRectangle().getWidth(), 0.01);
+        }
+        // o Compacto em linha continua só com os essenciais
+        Path compacto = pasta.resolve("compacto.pdf");
+        gerador.selar(o, compacto, ConfiguracaoDoSelo.PADRAO.comModelo(ModeloDeSelo.COMPACTO_EM_LINHA), c);
+        try (PDDocument doc = Loader.loadPDF(compacto.toFile())) {
+            var selo = doc.getPage(0).getAnnotations().getLast();
+            assertEquals("Protocolo 045/2026 · PL 012/2026 · 15/12/2026 10:15", selo.getContents());
+            assertEquals(7 * GeradorDeSeloPdfBox.MM, selo.getRectangle().getHeight(), 0.01);
         }
     }
 

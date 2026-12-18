@@ -138,7 +138,8 @@ public final class ServicoDeRascunhos {
      * as assinaturas são validadas como no protocolo, e a prévia mostra a entrega que resultará.
      */
     public RecepcaoDePdf.Previa previa(Sessao sessao, String rascunhoId) {
-        record Dados(Rascunho rascunho, Documento documento, TipoDeMateria tipo, List<String> autores) {}
+        record Dados(Rascunho rascunho, Documento documento, TipoDeMateria tipo, List<String> autores,
+                gestormaterias.dominio.instituicao.DadosInstitucionais instituicao) {}
         Dados d = uow.ler(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             Rascunho ra = doUsuario(r, rascunhoId, ator);
@@ -148,11 +149,12 @@ public final class ServicoDeRascunhos {
                 r.autores().buscar(id).ifPresent(a -> autores.add(a.nome()));
             }
             return new Dados(ra, r.documentos().buscar(ra.documentoHash()).orElseThrow(),
-                    ra.tipoId().flatMap(t -> r.tipos().buscar(t)).orElse(null), autores);
+                    ra.tipoId().flatMap(t -> r.tipos().buscar(t)).orElse(null), autores,
+                    r.instituicao().vigente().map(i -> i.dados()).orElse(null));
         });
         int exercicio = calendario.exercicioDe(relogio.agora());
         String sigla = d.tipo() == null ? null : d.tipo().sigla().orElse(null);
-        return recepcao.previa(rascunhoId + ".pdf", d.documento(), d.rascunho().selo(), new RecepcaoDePdf.DadosDaEmissao(
+        return recepcao.previa(rascunhoId + ".pdf", d.documento(), d.rascunho().selo(), new RecepcaoDePdf.DadosDaEmissao(d.instituicao(),
                 "000/" + exercicio + " (prévia)",
                 (sigla == null ? "" : sigla + " ") + "000/" + exercicio,
                 d.tipo() == null ? "(tipo não informado)" : d.tipo().nome(), relogio.agora(),
