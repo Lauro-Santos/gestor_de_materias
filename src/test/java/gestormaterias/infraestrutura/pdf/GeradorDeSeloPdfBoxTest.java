@@ -222,9 +222,7 @@ class GeradorDeSeloPdfBoxTest {
         assertTrue(cinzaNasMetades(minimalista)[0] > 50);
     }
 
-    @Test
-    void partesSemitransparentesDaLogoDeixamVerOQueEstaEmbaixo() throws Exception {
-        Path vermelha = pasta.resolve("vermelha.pdf");
+    static Path paginaVermelha(Path arquivo) throws Exception {
         try (PDDocument doc = new PDDocument()) {
             var pagina = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
             doc.addPage(pagina);
@@ -233,17 +231,47 @@ class GeradorDeSeloPdfBoxTest {
                 cs.addRect(0, 0, pagina.getMediaBox().getWidth(), pagina.getMediaBox().getHeight());
                 cs.fill();
             }
-            doc.save(vermelha.toFile());
+            doc.save(arquivo.toFile());
         }
-        String quadrado = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
-                + "<rect width=\"10\" height=\"10\" fill=\"#000\" fill-opacity=\"%s\"/></svg>";
-        int[] opaca = corNoMeioDaLogo(vermelha, String.format(quadrado, "1"));
-        int[] meia = corNoMeioDaLogo(vermelha, String.format(quadrado, "0.5"));
-        // opaca: o cinza claro (158) cobre o vermelho
+        return arquivo;
+    }
+
+    @ParameterizedTest
+    @EnumSource(ModeloDeSelo.class)
+    void fundoBrancoEscondeOConteudoEmbaixoDoSelo(ModeloDeSelo modelo) throws Exception {
+        Path s = pasta.resolve("fundo.pdf");
+        gerador.selar(paginaVermelha(pasta.resolve("vermelha.pdf")), s, ConfiguracaoDoSelo.PADRAO.comModelo(modelo), CONTEUDO);
+        try (PDDocument doc = Loader.loadPDF(s.toFile())) {
+            var r = doc.getPage(0).getAnnotations().getLast().getRectangle();
+            BufferedImage img = new PDFRenderer(doc).renderImage(0, 2);
+            float h = doc.getPage(0).getMediaBox().getHeight();
+            // perto da borda direita, por dentro, onde não há texto nem moldura
+            int x = (int) ((r.getUpperRightX() - 2.5f) * 2);
+            int y = (int) ((h - r.getLowerLeftY() - r.getHeight() / 2) * 2);
+            assertEquals(0xffffff, img.getRGB(x, y) & 0xffffff, modelo + ": fundo branco");
+            // fora do selo, a página continua vermelha
+            assertEquals(0xff0000, img.getRGB(x + 20, y) & 0xffffff);
+        }
+    }
+
+    @Test
+    void partesSemitransparentesDaLogoDeixamVerOQueEstaEmbaixoDelas() throws Exception {
+        Path vermelha = paginaVermelha(pasta.resolve("vermelha.pdf"));
+        String preto = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
+                + "<rect width=\"10\" height=\"10\" fill=\"#000\"/>%s</svg>";
+        int[] opaca = corNoMeioDaLogo(vermelha, String.format(preto, ""));
+        // opaca: o cinza claro (158) cobre tudo
         assertTrue(Math.abs(opaca[0] - opaca[1]) < 6 && Math.abs(opaca[0] - 158) < 6, Arrays.toString(opaca));
-        // meio transparente: metade do vermelho aparece (≈ 0,5·255 + 0,5·158 no R; ≈ 79 no G)
+        // branco a 50% sobre o preto da própria logo: metade do cinza aparece (≈ 206); se a
+        // opacidade virasse tom mais claro, o branco cobriria tudo (255)
+        int[] meia = corNoMeioDaLogo(vermelha, String.format(preto, "<rect width=\"10\" height=\"10\" fill=\"#fff\" fill-opacity=\"0.5\"/>"));
         assertEquals(206, meia[0], 6, Arrays.toString(meia));
-        assertEquals(79, meia[1], 6, Arrays.toString(meia));
+        assertEquals(206, meia[1], 6, Arrays.toString(meia));
+        // sem nada embaixo da logo, só o fundo branco do selo: o vermelho da página não aparece
+        int[] soMeia = corNoMeioDaLogo(vermelha, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">"
+                + "<rect width=\"10\" height=\"10\" fill=\"#000\" fill-opacity=\"0.5\"/></svg>");
+        assertEquals(206, soMeia[0], 6, Arrays.toString(soMeia));
+        assertEquals(206, soMeia[1], 6, Arrays.toString(soMeia));
     }
 
     @Test

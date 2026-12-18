@@ -138,6 +138,11 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
 
     private static void desenhar(PDPageContentStream cs, ModeloDeSelo modelo, float w, float h, ConteudoDoSelo c,
             PDFont normal, PDFont negrito) throws IOException {
+        // APROVADO (2026-12-18): fundo branco em todos os modelos, para o selo ficar legível sobre o
+        // conteúdo da página (que fica escondido embaixo dele)
+        cs.setNonStrokingColor(1f, 1f, 1f);
+        cs.addRect(0, 0, w, h);
+        cs.fill();
         cs.setStrokingColor(COR_R, COR_G, COR_B);
         cs.setNonStrokingColor(COR_R, COR_G, COR_B);
         List<Linha> linhas = new ArrayList<>();
