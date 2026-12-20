@@ -7,6 +7,7 @@ import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
 import gestormaterias.aplicacao.identidade.Sessao;
+import gestormaterias.aplicacao.numeracao.ConferenciaDoRelogio;
 import gestormaterias.aplicacao.numeracao.ReservaDeNumeros;
 import gestormaterias.aplicacao.numeracao.ServicoDeNumeracao;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
@@ -120,6 +121,10 @@ public final class ServicoDeMaterias {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             Rascunho ra = ServicoDeRascunhos.doUsuario(r, rascunhoId, ator);
             ra.exigirAberto();
+            Instant agora = relogio.agora();
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
+            ConferenciaDoRelogio.exigirExercicioConfirmado(r, agora, calendario);
+            exigirAutoresDoExercicio(r, ra.autorIds(), calendario.exercicioDe(agora));
             return ra;
         });
         return protocolar(sessao, rascunho.tipoId().orElse(null), rascunho.ementa().orElse(null),
@@ -154,7 +159,10 @@ public final class ServicoDeMaterias {
                 RegistroInstitucional instituicao) {}
         Etapa1 e1 = uow.executar(r -> {
             acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
-            int exercicio = calendario.exercicioDe(relogio.agora());
+            Instant agora = relogio.agora();
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
+            ConferenciaDoRelogio.exigirExercicioConfirmado(r, agora, calendario);
+            int exercicio = calendario.exercicioDe(agora);
             TipoDeMateria tipo = validarTipo(r, tipoId);
             List<AutorDaVersao> autores = validarAutores(r, autorIds, exercicio, List.of());
             Documento original = null;
@@ -249,6 +257,90 @@ public final class ServicoDeMaterias {
         }
     }
 
+    /**
+     * Confirma a data e a hora do computador para o primeiro protocolo do exercício atual (ver
+     * {@link ConferenciaDoRelogio}). Exige a permissão de protocolar; fica na auditoria. Não faz
+     * nada se o exercício já tem protocolo ou já foi confirmado.
+     *
+     * @param exercicio o exercício que a pessoa viu e confirmou; precisa ser o atual
+     */
+    public void confirmarExercicio(Sessao sessao, int exercicio) {
+        uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Instant agora = relogio.agora();
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
+            int atual = calendario.exercicioDe(agora);
+            if (exercicio != atual) {
+                throw new ErroDeDominio("o exercício pela data do computador é " + atual + ", não " + exercicio);
+            }
+            if (!ConferenciaDoRelogio.precisaConfirmar(r, atual)) {
+                return null;
+            }
+            r.configuracoes().gravar(ConferenciaDoRelogio.CHAVE_EXERCICIO_CONFIRMADO, String.valueOf(atual), agora);
+            auditor.registrar(r, ator, AcaoAuditada.EXERCICIO_CONFIRMADO, ObjetoAuditado.SISTEMA,
+                    ConferenciaDoRelogio.CHAVE_EXERCICIO_CONFIRMADO, null,
+                    campos("exercício", String.valueOf(atual),
+                            "data e hora do computador", calendario.textoParaRegistro(agora)), null);
+            return null;
+        });
+    }
+
+    /**
+     * Reconhece que o relógio do computador esteve adiantado e foi acertado (ver {@link
+     * ConferenciaDoRelogio}): só administrador ou suporte, com senha e motivo, na auditoria. Os
+     * registros gravados até aqui deixam de contar na conferência do relógio; eles mesmos não
+     * mudam (a auditoria é imutável) e continuam com a data com que foram gravados.
+     */
+    public void reconhecerAcertoDoRelogio(Sessao sessao, String senha, String motivo) {
+        String m0 = MotivoObrigatorio.exigir(motivo);
+        uow.ler(r -> acesso.exigirGestor(r, sessao)); // antes de pedir a senha
+        acesso.confirmarSenha(sessao, senha);
+        uow.executar(r -> {
+            Usuario ator = acesso.exigirGestor(r, sessao);
+            Instant agora = relogio.agora();
+            long ate = r.auditoria().ultimaOrdem();
+            Optional<Instant> maior = r.auditoria().maiorData(0);
+            r.configuracoes().gravar(ConferenciaDoRelogio.CHAVE_ACERTO_DO_RELOGIO, Long.toString(ate), agora);
+            auditor.registrar(r, ator, AcaoAuditada.ACERTO_DO_RELOGIO_RECONHECIDO, ObjetoAuditado.SISTEMA,
+                    ConferenciaDoRelogio.CHAVE_ACERTO_DO_RELOGIO,
+                    campos("data mais alta registrada", maior.map(calendario::textoParaRegistro).orElse("nenhuma")),
+                    campos("data e hora do computador", calendario.textoParaRegistro(agora)), m0);
+            return null;
+        });
+    }
+
+    /** Se o primeiro protocolo do exercício atual ainda precisa da confirmação da data e da hora. */
+    public boolean precisaConfirmarExercicio(Sessao sessao) {
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            return ConferenciaDoRelogio.precisaConfirmar(r, calendario.exercicioDe(relogio.agora()));
+        });
+    }
+
+    /** @throws AutoresDeOutroExercicio se algum autor do rascunho não for do exercício atual */
+    private static void exigirAutoresDoExercicio(Repositorios r, List<String> autorIds, int exercicio) {
+        List<AutoresDeOutroExercicio.Troca> trocas = new ArrayList<>();
+        boolean outro = false;
+        for (String id : autorIds) {
+            Autor a = r.autores().buscar(id).orElse(null);
+            if (a == null) {
+                return; // a conferência completa do protocolo informa o erro
+            }
+            if (a.exercicio() == exercicio) {
+                trocas.add(new AutoresDeOutroExercicio.Troca(a.id(), a.nome(), a.exercicio(), Optional.of(a.id()),
+                        Optional.of(a.nome())));
+                continue;
+            }
+            outro = true;
+            Optional<Autor> mesmoNome = r.autores().homonimo(exercicio, a.nome(), null).filter(Autor::ativo);
+            trocas.add(new AutoresDeOutroExercicio.Troca(a.id(), a.nome(), a.exercicio(),
+                    mesmoNome.map(Autor::id), mesmoNome.map(Autor::nome)));
+        }
+        if (outro) {
+            throw new AutoresDeOutroExercicio(exercicio, trocas);
+        }
+    }
+
     // ------------------------------------------------------------------ correção
 
     /**
@@ -260,6 +352,7 @@ public final class ServicoDeMaterias {
         String motivo = MotivoObrigatorio.exigir(c.motivo());
         String ementaAtual = uow.ler(r -> { // antes de pedir a senha
             acesso.exigir(r, sessao, Permissao.CORRIGIR);
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, relogio.agora(), calendario);
             return obter(r, materiaId).vigente().ementa();
         });
         List<Semelhanca> vistas = List.of();
@@ -294,6 +387,7 @@ public final class ServicoDeMaterias {
                 acesso.exigir(r, sessao, Permissao.REUTILIZAR_NUMEROS);
             }
             Instant agora = relogio.agora();
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
             Materia m = obter(r, materiaId);
             m.exigirProtocolada(); // antes de mexer em qualquer número
             VersaoDaMateria atual = m.vigente();
@@ -466,11 +560,16 @@ public final class ServicoDeMaterias {
     /** Cancelamento definitivo: libera os dois números para reutilização manual (§6). */
     public Materia cancelar(Sessao sessao, String senha, String materiaId, String motivo) {
         String m0 = MotivoObrigatorio.exigir(motivo);
-        uow.ler(r -> acesso.exigir(r, sessao, Permissao.CANCELAR)); // antes de pedir a senha
+        uow.ler(r -> { // antes de pedir a senha
+            acesso.exigir(r, sessao, Permissao.CANCELAR);
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, relogio.agora(), calendario);
+            return null;
+        });
         acesso.confirmarSenha(sessao, senha);
         Materia cancelada = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CANCELAR);
             Instant agora = relogio.agora();
+            ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
             Materia m = obter(r, materiaId);
             m.cancelar(m0, agora);
             VersaoDaMateria v = m.vigente();

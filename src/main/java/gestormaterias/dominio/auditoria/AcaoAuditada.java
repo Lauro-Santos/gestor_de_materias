@@ -42,7 +42,10 @@ public enum AcaoAuditada {
     POLITICA_DE_BACKUP_CONFIGURADA("regra de backup configurada"),
     BACKUP_COM_PROBLEMA("backup com problema na verificação"),
     COPIAS_PREVENTIVAS_REMOVIDAS("cópias preventivas antigas do banco removidas"),
-    LIMIAR_DE_SEMELHANCA_CONFIGURADO("nota mínima do alerta de ementas semelhantes configurada");
+    LIMIAR_DE_SEMELHANCA_CONFIGURADO("nota mínima do alerta de ementas semelhantes configurada"),
+    EXERCICIO_CONFIRMADO("data e hora do computador confirmadas para o primeiro protocolo do exercício"),
+    FUSO_INSTITUCIONAL_CONFIGURADO("fuso horário da Câmara configurado"),
+    ACERTO_DO_RELOGIO_RECONHECIDO("acerto do relógio do computador reconhecido");
 
     private final String descricao;
 

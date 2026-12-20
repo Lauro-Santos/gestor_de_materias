@@ -440,7 +440,9 @@ class IdentidadeSqliteTest {
 
         @Test
         void configuracaoInicialEhRegistradaComoAcaoDoSistema() {
-            List<EventoDeAuditoria> todos = auditoria(new FiltroDeAuditoria(ObjetoAuditado.SISTEMA, null, null, 10));
+            // (o ambiente de teste também confirma o exercício, outra ação do sistema registrada)
+            List<EventoDeAuditoria> todos = auditoria(new FiltroDeAuditoria(ObjetoAuditado.SISTEMA, null, null, 10))
+                    .stream().filter(e -> e.acao() != AcaoAuditada.EXERCICIO_CONFIRMADO).toList();
             assertEquals(1, todos.size());
             assertEquals(AcaoAuditada.CONFIGURACAO_INICIAL, todos.get(0).acao());
             assertTrue(todos.get(0).usuario().isEmpty());

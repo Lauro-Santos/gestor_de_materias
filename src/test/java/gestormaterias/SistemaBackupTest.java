@@ -43,7 +43,9 @@ class SistemaBackupTest {
     Sessao primeiroAcesso(Servicos s) {
         s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte", SENHA),
                 new NovaConta("admin", "Administradora", SENHA));
-        return s.identidade().entrar("admin", SENHA);
+        Sessao adm = s.identidade().entrar("admin", SENHA);
+        s.materias().confirmarExercicio(adm, s.materias().exercicioAtual()); // primeiro protocolo do ano (§2)
+        return adm;
     }
 
     Materia protocolar(Servicos s, Sessao adm, String tipo, String autor, String nome, String ementa) {

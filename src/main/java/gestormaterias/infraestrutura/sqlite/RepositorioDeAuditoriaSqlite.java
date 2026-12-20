@@ -22,6 +22,31 @@ final class RepositorioDeAuditoriaSqlite implements RepositorioDeAuditoria {
     }
 
     @Override
+    public java.util.Optional<java.time.Instant> maiorData(long depoisDaOrdem) {
+        // Datas gravadas com largura fixa (Jdbc.formatar): a ordem do texto é a ordem do tempo.
+        try (PreparedStatement ps = c.prepareStatement("SELECT max(ocorrido_em) FROM auditoria WHERE seq > ?")) {
+            ps.setLong(1, depoisDaOrdem);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? java.util.Optional.ofNullable(Jdbc.instante(rs.getString(1)))
+                        : java.util.Optional.empty();
+            }
+        } catch (java.sql.SQLException e) {
+            throw new ErroDePersistencia("falha ao ler a data mais recente da auditoria", e);
+        }
+    }
+
+    @Override
+    public long ultimaOrdem() {
+        try (PreparedStatement ps = c.prepareStatement("SELECT IFNULL(max(seq), 0) FROM auditoria");
+                java.sql.ResultSet rs = ps.executeQuery()) {
+            rs.next();
+            return rs.getLong(1);
+        } catch (java.sql.SQLException e) {
+            throw new ErroDePersistencia("falha ao ler a auditoria", e);
+        }
+    }
+
+    @Override
     public void registrar(EventoDeAuditoria e) {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO auditoria (id, ocorrido_em, usuario_id, usuario_login, acao, objeto, objeto_id,

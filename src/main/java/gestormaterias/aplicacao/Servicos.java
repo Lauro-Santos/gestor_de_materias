@@ -92,7 +92,7 @@ public record Servicos(
                 new ServicoDeRascunhos(uow, relogio, calendario, acesso, recepcao),
                 new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia, semelhanca),
                 copia,
-                new ServicoDeInstituicao(uow, relogio, acesso),
+                new ServicoDeInstituicao(uow, relogio, acesso, calendario),
                 pesquisa,
                 new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador),
                 new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias, PoliticaDeBackup.PADRAO),

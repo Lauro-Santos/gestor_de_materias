@@ -2,6 +2,7 @@ package gestormaterias;
 
 import gestormaterias.aplicacao.Servicos;
 import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
+import gestormaterias.aplicacao.instituicao.ServicoDeInstituicao;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.infraestrutura.TravaDeInstancia;
@@ -65,8 +66,12 @@ public final class Sistema implements AutoCloseable {
             BancoSqlite banco = BancoSqlite.abrir(pastaDeDados.resolve(ARQUIVO_DO_BANCO));
             ArmazemEmPasta armazem = new ArmazemEmPasta(pastaDeDados.resolve(PASTA_DE_DOCUMENTOS), TAMANHO_MAXIMO_DO_PDF);
             armazem.limparTemporarios(); // cópias de importações interrompidas
-            return new Sistema(trava, Servicos.montar(new UnidadeDeTrabalhoSqlite(banco), Relogio.sistema(),
-                    CalendarioInstitucional.padrao(), new Argon2idSenhas(), armazem, new AnalisadorPdfBox(),
+            UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
+            // Fuso da Câmara guardado no banco (§2): fixo durante toda a abertura.
+            CalendarioInstitucional calendario =
+                    new CalendarioInstitucional(uow.ler(ServicoDeInstituicao::fusoGuardado));
+            return new Sistema(trava, Servicos.montar(uow, Relogio.sistema(),
+                    calendario, new Argon2idSenhas(), armazem, new AnalisadorPdfBox(),
                     new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                     new ExportadorDeRelatoriosEmArquivo(), new BackupEmZip(banco, pastaDeDados),
                     new gestormaterias.infraestrutura.texto.RadicalRslp()),

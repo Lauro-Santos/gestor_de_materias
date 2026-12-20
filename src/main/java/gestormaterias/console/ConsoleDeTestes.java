@@ -35,6 +35,7 @@ import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.externa.SituacaoDaCopia;
 import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
+import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.instituicao.CampoDoSelo;
@@ -55,6 +56,8 @@ import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.FormaDeEntrega;
 import gestormaterias.dominio.semelhanca.Semelhanca;
 import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
+import gestormaterias.aplicacao.numeracao.ExercicioAConfirmar;
+import gestormaterias.aplicacao.materias.AutoresDeOutroExercicio;
 import gestormaterias.aplicacao.semelhanca.ServicoDeSemelhanca;
 import gestormaterias.dominio.selo.LeitorDeSvg;
 import gestormaterias.dominio.selo.LogoDoSelo;
@@ -353,23 +356,32 @@ public final class ConsoleDeTestes {
         }
     }
 
-    /** Executa uma ação mostrando erros de regra como mensagem, sem encerrar o console. */
-    private void tentar(Runnable acao) {
+    /**
+     * Executa uma ação mostrando erros de regra como mensagem, sem encerrar o console.
+     *
+     * @return se a ação terminou sem erro
+     */
+    private boolean tentar(Runnable acao) {
         try {
             acao.run();
+            return true;
         } catch (Terminal.FimDaEntrada e) {
             throw e;
         } catch (Desistencia e) {
             t.linha("Operação cancelada; nada foi alterado.");
+            return false;
         } catch (ContaBloqueada e) {
             t.linha(">> " + e.getMessage() + " (bloqueio termina em " + dataHora(e.ate()) + ")");
+            return false;
         } catch (ErroDeDominio e) {
             t.linha(">> Não foi possível: " + e.getMessage());
+            return false;
         } catch (RuntimeException e) {
             t.linha(">> ERRO INESPERADO (anote e me envie): " + e);
             for (Throwable c = e.getCause(); c != null; c = c.getCause()) {
                 t.linha("   causa: " + c);
             }
+            return false;
         }
     }
 
@@ -668,6 +680,25 @@ public final class ConsoleDeTestes {
                                 t.linha("Protocolo não feito; nenhum número foi consumido. O rascunho continua aberto.");
                                 break;
                             }
+                        } catch (ExercicioAConfirmar e) {
+                            t.linha();
+                            t.linha("Primeiro protocolo de " + e.exercicio() + ". Data e hora do computador: "
+                                    + dataHora(e.agora()) + ".");
+                            t.linha("Confira no relógio: se estiverem erradas, o número e a data oficial sairão errados.");
+                            if (!confirmar()) {
+                                t.linha("Protocolo não feito. Acerte a data e a hora do computador e tente de novo.");
+                                break;
+                            }
+                            if (!tentar(() -> s.materias().confirmarExercicio(sessao, e.exercicio()))) {
+                                break;
+                            }
+                        } catch (AutoresDeOutroExercicio e) {
+                            Rascunho trocado = trocarAutores(r, e);
+                            if (trocado == null) {
+                                t.linha("Protocolo não feito; nenhum número foi consumido. O rascunho continua aberto.");
+                                break;
+                            }
+                            r = trocado;
                         } catch (ErroDeDominio e) {
                             t.linha(">> Não foi possível: " + e.getMessage() + " (nenhum número foi consumido)");
                             break;
@@ -1449,6 +1480,37 @@ public final class ConsoleDeTestes {
         t.linha("  (a nota vai de 0 a 100 e não é probabilidade; a decisão é sua)");
     }
 
+    /** Mostra os autores do ano novo sugeridos e, confirmados, grava-os no rascunho (§2, §3). */
+    private Rascunho trocarAutores(Rascunho r, AutoresDeOutroExercicio e) {
+        t.linha();
+        t.linha("Os autores são cadastrados por ano e este protocolo é de " + e.exercicio() + ":");
+        for (AutoresDeOutroExercicio.Troca tr : e.trocas()) {
+            if (tr.exercicioDoAutor() == e.exercicio()) {
+                t.linha("  " + tr.nome() + " (já é de " + e.exercicio() + ")");
+            } else {
+                t.linha("  " + tr.nome() + " (" + tr.exercicioDoAutor() + ") -> "
+                        + tr.sugeridoNome().map(n -> n + " (" + e.exercicio() + ")")
+                                .orElse("não há autor com esse nome em " + e.exercicio()));
+            }
+        }
+        Optional<List<String>> ids = e.autoresSugeridos();
+        if (ids.isEmpty()) {
+            t.linha("Cadastre ou copie os autores para " + e.exercicio() + " (menu de autores) e escolha-os no rascunho.");
+            return null;
+        }
+        t.linha("Trocar pelos autores de " + e.exercicio() + " indicados acima?");
+        if (!confirmar()) {
+            return null;
+        }
+        Rascunho[] novo = new Rascunho[1];
+        if (!tentar(() -> novo[0] = s.rascunhos().salvar(sessao, r.id(), r.tipoId().orElse(null),
+                r.ementa().orElse(null), ids.get()))) {
+            return null;
+        }
+        t.linha("Autores do rascunho trocados.");
+        return novo[0];
+    }
+
     /** Mostra o alerta e pergunta se a pessoa segue. Devolve os ids conferidos, ou null se desistir. */
     private Set<String> conferirSemelhancas(SemelhancasAConfirmar e) {
         t.linha();
@@ -1761,9 +1823,17 @@ public final class ConsoleDeTestes {
             } else {
                 mostrarDadosDaCamara(atual.get());
             }
+            t.linha("Fuso horário: " + s.instituicao().fusoEmUso().getId() + " ("
+                    + CalendarioInstitucional.FUSOS_DO_BRASIL.getOrDefault(s.instituicao().fusoEmUso().getId(), "")
+                    + ")" + (s.instituicao().fusoConfigurado(sessao).equals(s.instituicao().fusoEmUso()) ? ""
+                            : "; passa a " + s.instituicao().fusoConfigurado(sessao).getId() + " na próxima abertura"));
             if (sessao.papel().gestor()) {
                 t.linha(" A  Alterar os dados e os campos do selo");
                 t.linha(" H  Histórico de alterações");
+                t.linha(" R  Registrar acerto do relógio do computador (se esteve adiantado)");
+            }
+            if (sessao.papel() == Papel.SUPORTE) {
+                t.linha(" F  Fuso horário da Câmara (só suporte)");
             }
             t.linha(" 0  Voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
@@ -1783,6 +1853,28 @@ public final class ConsoleDeTestes {
                     }
                     s.instituicao().alterar(sessao, novos);
                     t.linha("Dados da Câmara gravados. Valem a partir do próximo protocolo e das prévias.");
+                });
+                case "r" -> tentar(() -> {
+                    t.linha("Use só se o relógio do computador esteve adiantado e já foi acertado: registros");
+                    t.linha("gravados com a data adiantada deixam de bloquear o protocolo. Hora do computador agora: "
+                            + dataHora(Instant.now()) + ".");
+                    String motivo = ler("Motivo (obrigatório; - desiste): ");
+                    String senha = t.perguntarSenha("Confirme com a sua senha: ");
+                    s.materias().reconhecerAcertoDoRelogio(sessao, senha, motivo);
+                    t.linha("Acerto do relógio registrado na auditoria.");
+                });
+                case "f" -> tentar(() -> {
+                    List<String> ids = List.copyOf(CalendarioInstitucional.FUSOS_DO_BRASIL.keySet());
+                    for (int i = 0; i < ids.size(); i++) {
+                        t.linha(String.format(" %2d  %-22s %s", i + 1, ids.get(i),
+                                CalendarioInstitucional.FUSOS_DO_BRASIL.get(ids.get(i))));
+                    }
+                    int n = lerInteiro("Número do fuso: ", 0);
+                    if (n < 1 || n > ids.size()) {
+                        throw new Desistencia();
+                    }
+                    s.instituicao().configurarFuso(sessao, ids.get(n - 1));
+                    t.linha("Fuso gravado. Vale a partir da próxima abertura do aplicativo.");
                 });
                 case "h" -> tentar(() -> {
                     List<RegistroInstitucional> h = s.instituicao().historico(sessao);

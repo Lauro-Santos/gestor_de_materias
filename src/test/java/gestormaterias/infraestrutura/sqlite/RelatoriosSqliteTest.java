@@ -65,6 +65,7 @@ class RelatoriosSqliteTest {
         poda = protocolar(req, "Requer a poda das árvores da praça", ana);
         amb.s.materias().cancelar(adm, Ambiente.SENHA, hortas.id(), "protocolada em duplicidade");
         agora.set(Instant.parse("2027-01-10T12:00:00Z"));
+        amb.s.materias().confirmarExercicio(adm, 2027); // primeiro protocolo do ano (§2)
         String ana2027 = amb.s.autores().cadastrar(adm, 2027, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
         lei2027 = protocolar(pl, "Altera a lei que denominou a praça", ana2027);
     }

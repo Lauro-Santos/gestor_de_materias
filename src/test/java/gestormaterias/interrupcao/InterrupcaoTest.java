@@ -133,6 +133,7 @@ class InterrupcaoTest {
                 new NovaConta(ADMIN, "Administradora", SENHA));
         Sessao adm = s.identidade().entrar(ADMIN, SENHA);
         int exercicio = s.materias().exercicioAtual();
+        s.materias().confirmarExercicio(adm, exercicio);
         String pl = s.tipos().cadastrar(adm, "Projeto de Lei", "PL", null).id();
         s.tipos().cadastrar(adm, "Requerimento", "REQ", null);
         String ana = s.autores().cadastrar(adm, exercicio, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();

@@ -69,8 +69,13 @@ final class Ambiente {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
         }
-        return new Ambiente(banco, uow, s, s.identidade().entrar("suporte", SENHA),
-                s.identidade().entrar("admin", SENHA), armazem);
+        Sessao adm = s.identidade().entrar("admin", SENHA);
+        // Primeiro protocolo do exercício (§2): confirma a data do relógio de teste, como a pessoa
+        // faria; os testes da virada do ano e do relógio fazem a confirmação eles mesmos.
+        if (s.materias().precisaConfirmarExercicio(adm)) {
+            s.materias().confirmarExercicio(adm, s.materias().exercicioAtual());
+        }
+        return new Ambiente(banco, uow, s, s.identidade().entrar("suporte", SENHA), adm, armazem);
     }
 
     static ArmazemEmPasta armazem(Path pasta) {
