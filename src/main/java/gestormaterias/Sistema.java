@@ -10,6 +10,7 @@ import gestormaterias.infraestrutura.backup.BackupEmZip;
 import gestormaterias.infraestrutura.backup.RestauracaoAgendada;
 import gestormaterias.infraestrutura.arquivos.ArmazemEmPasta;
 import gestormaterias.infraestrutura.arquivos.PastaExternaEmDisco;
+import gestormaterias.infraestrutura.ocr.OcrTesseract;
 import gestormaterias.infraestrutura.pdf.AnalisadorPdfBox;
 import gestormaterias.infraestrutura.pdf.GeradorDeSeloPdfBox;
 import gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo;
@@ -34,6 +35,8 @@ import java.util.Optional;
 public final class Sistema implements AutoCloseable {
     public static final String ARQUIVO_DO_BANCO = "gestor-materias.db";
     public static final String PASTA_DE_DOCUMENTOS = "documentos";
+    /** Modelo de idioma do OCR, copiado do aplicativo na primeira vez (§3). */
+    public static final String PASTA_DO_OCR = "ocr";
     /** REFERÊNCIA: limite de tamanho de um PDF importado, a confirmar com o uso real. */
     public static final long TAMANHO_MAXIMO_DO_PDF = 100L * 1024 * 1024;
 
@@ -74,7 +77,8 @@ public final class Sistema implements AutoCloseable {
                     calendario, new Argon2idSenhas(), armazem, new AnalisadorPdfBox(),
                     new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                     new ExportadorDeRelatoriosEmArquivo(), new BackupEmZip(banco, pastaDeDados),
-                    new gestormaterias.infraestrutura.texto.RadicalRslp()),
+                    new gestormaterias.infraestrutura.texto.RadicalRslp(), null,
+                    new OcrTesseract(pastaDeDados.resolve(PASTA_DO_OCR))),
                     pastaDeDados, restauracao);
         } catch (RuntimeException e) {
             trava.close();

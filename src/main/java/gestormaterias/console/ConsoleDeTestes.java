@@ -1521,12 +1521,28 @@ public final class ConsoleDeTestes {
             }
             st = s.pesquisa().situacaoDosTextos(sessao);
         }
+        if (st.aguardandoOcr() > 0) {
+            if (st.ocrIndisponivel().isPresent()) {
+                t.linha(st.aguardandoOcr() + " PDF(s) digitalizado(s) aguardam OCR, mas o OCR está indisponível: "
+                        + st.ocrIndisponivel().get() + ".");
+            } else if (t.perguntar(st.aguardandoOcr() + " PDF(s) digitalizado(s) aguardam o OCR (reconhecimento do texto"
+                    + " da imagem, feito neste computador; leva alguns segundos por página). Fazer agora? (S/N): ")
+                    .equalsIgnoreCase("s")) {
+                int[] feitos = {0};
+                int total = st.aguardandoOcr();
+                while (s.pesquisa().fazerOcr(sessao, 5, x -> t.linha("  OCR " + (++feitos[0]) + " de " + total + ": "
+                        + x.descricao())) > 0) {
+                    // segue até não restar nenhum
+                }
+                st = s.pesquisa().situacaoDosTextos(sessao);
+            }
+        }
         int digitalizadas = st.materias(TextoDoPdf.Situacao.SEM_TEXTO);
         int parciais = st.materias(TextoDoPdf.Situacao.PARCIAL);
         int falhas = st.materias(TextoDoPdf.Situacao.FALHOU);
         t.linha("Matérias protocoladas com texto pesquisável: " + st.materias(TextoDoPdf.Situacao.COM_TEXTO)
                 + (parciais > 0 ? "; com páginas digitalizadas: " + parciais : "")
-                + (digitalizadas > 0 ? "; digitalizadas, sem texto (dependem de OCR, ainda não disponível): " + digitalizadas : "")
+                + (digitalizadas > 0 ? "; digitalizadas, sem texto: " + digitalizadas : "")
                 + (falhas > 0 ? "; leitura falhou: " + falhas : "") + ".");
         t.linha("(palavras sem diferenciar acentos e maiúsculas; o começo da palavra basta; todas precisam aparecer)");
     }

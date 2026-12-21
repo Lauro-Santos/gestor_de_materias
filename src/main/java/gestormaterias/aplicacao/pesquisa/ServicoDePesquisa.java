@@ -99,7 +99,8 @@ public final class ServicoDePesquisa {
      * matérias vigentes têm o PDF com texto, parcialmente digitalizado, digitalizado (sem texto,
      * depende de OCR) ou com leitura que falhou.
      */
-    public record SituacaoDosTextos(int pendentes, Map<TextoDoPdf.Situacao, Integer> materias) {
+    public record SituacaoDosTextos(int pendentes, Map<TextoDoPdf.Situacao, Integer> materias, int aguardandoOcr,
+            Optional<String> ocrIndisponivel) {
         public SituacaoDosTextos {
             materias = Map.copyOf(materias);
         }
@@ -112,7 +113,8 @@ public final class ServicoDePesquisa {
     public SituacaoDosTextos situacaoDosTextos(Sessao sessao) {
         return uow.ler(r -> {
             acesso.exigir(r, sessao, Permissao.CONSULTAR);
-            return new SituacaoDosTextos(r.textos().contarPendentes(), r.textos().resumo());
+            return new SituacaoDosTextos(r.textos().contarPendentes(), r.textos().resumo(),
+                    r.textos().contarAguardandoOcr(), recepcao.ocrIndisponivel());
         });
     }
 
@@ -151,6 +153,42 @@ public final class ServicoDePesquisa {
             });
         }
         return pendentes.size();
+    }
+
+    /**
+     * Faz o OCR das páginas sem texto dos PDFs que aguardam, até {@code limite} PDFs, um de cada
+     * vez (segundos por página). Cada PDF é gravado na sua própria transação; uma interrupção não
+     * perde os já feitos. Não altera matéria nenhuma, por isso não vai para a auditoria.
+     *
+     * @param aoTerminar chamado depois de cada PDF (para mostrar o andamento); pode ser nulo
+     * @return quantos PDFs foram processados
+     */
+    public int fazerOcr(Sessao sessao, int limite, java.util.function.Consumer<TextoDoPdf> aoTerminar) {
+        if (limite < 1) {
+            throw new ErroDeDominio("limite inválido");
+        }
+        List<Documento> fila = uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.CONSULTAR);
+            return r.textos().aguardandoOcr(limite).stream()
+                    .map(h -> r.documentos().buscar(h).orElseThrow()).toList();
+        });
+        if (fila.isEmpty()) {
+            return 0;
+        }
+        recepcao.ocrIndisponivel().ifPresent(motivo -> {
+            throw new ErroDeDominio("OCR indisponível neste computador: " + motivo);
+        });
+        for (Documento d : fila) {
+            TextoDoPdf texto = recepcao.fazerOcr(d);
+            uow.executar(r -> {
+                r.textos().registrar(texto);
+                return null;
+            });
+            if (aoTerminar != null) {
+                aoTerminar.accept(texto);
+            }
+        }
+        return fila.size();
     }
 
     /**

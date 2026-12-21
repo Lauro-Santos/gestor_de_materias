@@ -1,0 +1,9 @@
+por.traineddata - modelo de português do Tesseract OCR (versão "fast", LSTM inteiro).
+
+Origem: https://github.com/tesseract-ocr/tessdata_fast (arquivo por.traineddata, ramo main),
+obtido em 2026-12-21.
+SHA-256: c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb
+Licença: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), dos autores do Tesseract.
+
+Usado pelo OCR local (infraestrutura/ocr/OcrTesseract): copiado para <pasta de dados>/ocr/tessdata
+na primeira vez e conferido pelo SHA-256 acima.

@@ -23,6 +23,14 @@ public interface RepositorioDeTextos {
     int contarPendentes();
 
     /**
+     * PDFs originais (como em {@link #pendentes}) já lidos, com páginas sem texto, em que o OCR na
+     * versão atual ainda não foi tentado.
+     */
+    List<String> aguardandoOcr(int limite);
+
+    int contarAguardandoOcr();
+
+    /**
      * Matérias protocoladas (não canceladas) pela situação do texto do PDF original vigente.
      * PDFs ainda não lidos não entram.
      */

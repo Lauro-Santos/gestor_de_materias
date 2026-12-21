@@ -21,6 +21,7 @@ import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
 import gestormaterias.aplicacao.portas.ExportadorDeRelatorios;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
 import gestormaterias.aplicacao.portas.ModeloDeVetores;
+import gestormaterias.aplicacao.portas.ReconhecedorDeTexto;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
@@ -71,6 +72,16 @@ public record Servicos(
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
             GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
             ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo) {
+        return montar(uow, relogio, calendario, senhas, armazem, analisador, gerador, validador, externos, exportador,
+                copias, radical, modelo, ReconhecedorDeTexto.AUSENTE);
+    }
+
+    /** @param ocr OCR das páginas digitalizadas para a pesquisa no texto (§3, §11) */
+    public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
+            ReconhecedorDeTexto ocr) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         PreparadorDeTexto preparador = new PreparadorDeTexto(radical);
         List<MetodoDeComparacao> metodos = new ArrayList<>(List.of(new ComparacaoLexica(preparador)));
@@ -79,7 +90,7 @@ public record Servicos(
         }
         ServicoDeSemelhanca semelhanca = new ServicoDeSemelhanca(uow, relogio, calendario, acesso, metodos,
                 CombinacaoDeNotas.PESOS_IGUAIS);
-        RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario);
+        RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario, ocr);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
         ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso, recepcao);
         return new Servicos(

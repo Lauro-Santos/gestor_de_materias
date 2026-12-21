@@ -5,6 +5,7 @@ import gestormaterias.aplicacao.identidade.NovaConta;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
 import gestormaterias.aplicacao.portas.CopiasDeSeguranca;
+import gestormaterias.aplicacao.portas.ReconhecedorDeTexto;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
 import gestormaterias.dominio.CalendarioInstitucional;
@@ -63,22 +64,27 @@ final class Ambiente {
 
     /** Com um modelo de IA (falso, nos testes) para a comparação semântica das ementas. */
     static Ambiente abrir(Path arquivo, Relogio relogio, gestormaterias.aplicacao.portas.ModeloDeVetores modelo) {
-        return abrir(arquivo, relogio, modelo, true);
+        return abrir(arquivo, relogio, modelo, true, ReconhecedorDeTexto.AUSENTE);
+    }
+
+    /** Com OCR (o real, ou um falso). */
+    static Ambiente abrirComOcr(Path arquivo, Relogio relogio, ReconhecedorDeTexto ocr) {
+        return abrir(arquivo, relogio, null, true, ocr);
     }
 
     /** Sem os Dados da Câmara, para os testes do próprio cadastro (protocolo recusado até preenchê-los). */
     static Ambiente abrirSemDadosDaCamara(Path arquivo, Relogio relogio) {
-        return abrir(arquivo, relogio, null, false);
+        return abrir(arquivo, relogio, null, false, ReconhecedorDeTexto.AUSENTE);
     }
 
     private static Ambiente abrir(Path arquivo, Relogio relogio, gestormaterias.aplicacao.portas.ModeloDeVetores modelo,
-            boolean comDadosDaCamara) {
+            boolean comDadosDaCamara, ReconhecedorDeTexto ocr) {
         BancoSqlite banco = BancoSqlite.abrir(arquivo);
         UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
         ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
         Servicos s = servicos(uow, relogio, armazem,
                 new BackupEmZip(banco, arquivo.toAbsolutePath().getParent(), new Argon2idSenhas.Parametros(64, 1, 1)),
-                modelo);
+                modelo, ocr);
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
@@ -121,10 +127,15 @@ final class Ambiente {
 
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
             CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo) {
+        return servicos(uow, relogio, armazem, copias, modelo, ReconhecedorDeTexto.AUSENTE);
+    }
+
+    static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
+            CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo, ReconhecedorDeTexto ocr) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
                 new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                 new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias,
-                new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo);
+                new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo, ocr);
     }
 
     /** Para testes que não usam backup: qualquer chamada falha. */

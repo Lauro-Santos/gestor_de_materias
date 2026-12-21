@@ -16,9 +16,19 @@ import java.util.regex.Pattern;
  * @param truncado o texto passou de {@link #MAXIMO_DE_CARACTERES} e foi cortado
  * @param detalhe motivo da falha, quando {@link Situacao#FALHOU}
  * @param versao versão do leitor que produziu este resultado
+ * @param paginasPorOcr páginas cujo texto veio do OCR (entre as com texto)
+ * @param confiancaDoOcr confiança média do OCR nessas páginas (0 a 100), nula se nenhuma
+ * @param versaoDoOcr versão do OCR já tentado neste PDF; nula se ainda não tentado
  */
 public record TextoDoPdf(String documento, Situacao situacao, String texto, int paginas, int paginasComTexto,
-        boolean truncado, String detalhe, int versao, Instant lidoEm) {
+        boolean truncado, String detalhe, int versao, Instant lidoEm, int paginasPorOcr, Integer confiancaDoOcr,
+        Integer versaoDoOcr) {
+
+    /** Versão atual do OCR. Aumentar quando o OCR mudar (idioma, motor), para refazer o dos PDFs digitalizados. */
+    public static final int VERSAO_DO_OCR = 1;
+
+    /** Páginas sem texto reconhecidas por PDF, no máximo (REFERÊNCIA); as demais ficam sem texto. */
+    public static final int MAXIMO_DE_PAGINAS_DO_OCR = 300;
 
     /** Versão atual do leitor. Aumentar quando a leitura mudar, para reler os PDFs já lidos. */
     public static final int VERSAO_DO_LEITOR = 1;
@@ -58,7 +68,9 @@ public record TextoDoPdf(String documento, Situacao situacao, String texto, int 
         Objects.requireNonNull(situacao);
         texto = Objects.requireNonNullElse(texto, "");
         Objects.requireNonNull(lidoEm);
-        if (paginas <= 0 || paginasComTexto < 0 || paginasComTexto > paginas || versao <= 0) {
+        if (paginas <= 0 || paginasComTexto < 0 || paginasComTexto > paginas || versao <= 0
+                || paginasPorOcr < 0 || paginasPorOcr > paginasComTexto
+                || (confiancaDoOcr != null && (confiancaDoOcr < 0 || confiancaDoOcr > 100))) {
             throw new IllegalArgumentException("leitura de texto inválida");
         }
     }
@@ -72,15 +84,59 @@ public record TextoDoPdf(String documento, Situacao situacao, String texto, int 
 
     /** Resultado da leitura: o texto de cada página, na ordem, como o PDF o traz. */
     public static TextoDoPdf lido(String documento, List<String> paginas, Instant agora) {
+        return montar(documento, paginas, List.of(), agora, null, null);
+    }
+
+    /**
+     * Páginas que o OCR deve tentar: as sem texto próprio, até {@link #MAXIMO_DE_PAGINAS_DO_OCR}.
+     *
+     * @return números das páginas, a partir de 1
+     */
+    public static List<Integer> paginasParaOcr(List<String> paginas) {
+        List<Integer> r = new java.util.ArrayList<>();
+        for (int i = 0; i < paginas.size() && r.size() < MAXIMO_DE_PAGINAS_DO_OCR; i++) {
+            if (!temTexto(normalizar(paginas.get(i)))) {
+                r.add(i + 1);
+            }
+        }
+        return r;
+    }
+
+    /**
+     * Resultado com OCR: páginas com texto próprio ficam como estão; as demais recebem o texto
+     * reconhecido, quando houver. Registra que o OCR foi tentado (versão atual).
+     *
+     * @param detalheDoOcr motivo, se o OCR falhou (as páginas ficam como estavam)
+     */
+    public static TextoDoPdf comOcr(String documento, List<String> paginas, List<PaginaReconhecida> reconhecidas,
+            Instant agora, String detalheDoOcr) {
+        return montar(documento, paginas, reconhecidas, agora, VERSAO_DO_OCR,
+                detalheDoOcr == null ? null : "OCR falhou: " + detalheDoOcr.strip());
+    }
+
+    private static TextoDoPdf montar(String documento, List<String> paginas, List<PaginaReconhecida> reconhecidas,
+            Instant agora, Integer versaoDoOcr, String detalhe) {
         if (paginas.isEmpty()) {
             throw new IllegalArgumentException("PDF sem páginas");
         }
+        java.util.Map<Integer, PaginaReconhecida> porPagina = new java.util.HashMap<>();
+        for (PaginaReconhecida r : reconhecidas) {
+            porPagina.put(r.pagina(), r);
+        }
         StringBuilder sb = new StringBuilder();
         int comTexto = 0;
+        int porOcr = 0;
+        long somaDaConfianca = 0;
         boolean truncado = false;
-        for (String p : paginas) {
-            String t = normalizar(p);
-            if (contarLetras(t) >= MINIMO_POR_PAGINA) {
+        for (int i = 0; i < paginas.size(); i++) {
+            String t = normalizar(paginas.get(i));
+            PaginaReconhecida ocr = porPagina.get(i + 1);
+            if (!temTexto(t) && ocr != null && temTexto(normalizar(ocr.texto()))) {
+                t = normalizar(ocr.texto());
+                porOcr++;
+                somaDaConfianca += ocr.confianca();
+            }
+            if (temTexto(t)) {
                 comTexto++;
             }
             if (t.isEmpty() || truncado) {
@@ -98,14 +154,20 @@ public record TextoDoPdf(String documento, Situacao situacao, String texto, int 
         }
         Situacao s = comTexto == paginas.size() ? Situacao.COM_TEXTO
                 : comTexto == 0 ? Situacao.SEM_TEXTO : Situacao.PARCIAL;
-        return new TextoDoPdf(documento, s, sb.toString(), paginas.size(), comTexto, truncado, null,
-                VERSAO_DO_LEITOR, agora);
+        return new TextoDoPdf(documento, s, sb.toString(), paginas.size(), comTexto, truncado, detalhe,
+                VERSAO_DO_LEITOR, agora, porOcr, porOcr == 0 ? null : (int) Math.round((double) somaDaConfianca / porOcr),
+                versaoDoOcr);
+    }
+
+    private static boolean temTexto(String normalizado) {
+        return contarLetras(normalizado) >= MINIMO_POR_PAGINA;
     }
 
     /** A leitura falhou; o PDF continua guardado e protocolável, só não entra na pesquisa documental. */
     public static TextoDoPdf falhou(String documento, int paginas, String motivo, Instant agora) {
         return new TextoDoPdf(documento, Situacao.FALHOU, "", paginas, 0, false,
-                motivo == null || motivo.isBlank() ? "motivo desconhecido" : motivo.strip(), VERSAO_DO_LEITOR, agora);
+                motivo == null || motivo.isBlank() ? "motivo desconhecido" : motivo.strip(), VERSAO_DO_LEITOR, agora,
+                0, null, null);
     }
 
     /**
@@ -142,11 +204,24 @@ public record TextoDoPdf(String documento, Situacao situacao, String texto, int 
         return versao >= VERSAO_DO_LEITOR;
     }
 
+    /** PDF com páginas sem texto em que o OCR (na versão atual) ainda não foi tentado. */
+    public boolean aguardaOcr() {
+        return (situacao == Situacao.SEM_TEXTO || situacao == Situacao.PARCIAL)
+                && (versaoDoOcr == null || versaoDoOcr < VERSAO_DO_OCR);
+    }
+
     public String descricao() {
+        String ocr = paginasPorOcr == 0 ? ""
+                : " (" + paginasPorOcr + (paginasPorOcr == 1 ? " página" : " páginas") + " por OCR, confiança média "
+                        + confiancaDoOcr + "%)";
+        String corte = truncado ? " (cortado no limite)" : "";
+        String falhaDoOcr = detalhe != null && situacao != Situacao.FALHOU ? "; " + detalhe : "";
         return switch (situacao) {
-            case COM_TEXTO -> "com texto" + (truncado ? " (cortado no limite)" : "");
-            case PARCIAL -> paginasComTexto + " de " + paginas + " páginas com texto" + (truncado ? " (cortado no limite)" : "");
-            case SEM_TEXTO -> "sem texto: PDF digitalizado (a pesquisa no texto dele depende de OCR)";
+            case COM_TEXTO -> "com texto" + ocr + corte;
+            case PARCIAL -> paginasComTexto + " de " + paginas + " páginas com texto" + ocr + corte
+                    + (aguardaOcr() ? "; OCR das demais ainda não feito" : "") + falhaDoOcr;
+            case SEM_TEXTO -> (aguardaOcr() ? "sem texto: PDF digitalizado, aguardando OCR"
+                    : "sem texto: o OCR não reconheceu texto") + falhaDoOcr;
             case FALHOU -> "leitura do texto falhou: " + detalhe;
         };
     }

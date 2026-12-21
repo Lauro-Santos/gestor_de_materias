@@ -4,6 +4,7 @@ import gestormaterias.aplicacao.portas.AnalisadorDePdf;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos;
 import gestormaterias.aplicacao.portas.ArmazemDeDocumentos.Recebido;
 import gestormaterias.aplicacao.portas.GeradorDeSelo;
+import gestormaterias.aplicacao.portas.ReconhecedorDeTexto;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho.Repositorios;
 import gestormaterias.aplicacao.portas.ValidadorDeAssinaturas;
@@ -12,6 +13,7 @@ import gestormaterias.dominio.selo.AvaliacaoDoSelo;
 import gestormaterias.dominio.documentos.AnaliseDePdf;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.documentos.DocumentoDuplicado;
+import gestormaterias.dominio.documentos.PaginaReconhecida;
 import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.instituicao.DadosInstitucionais;
@@ -43,9 +45,17 @@ public final class RecepcaoDePdf {
     private final GeradorDeSelo gerador;
     private final CalendarioInstitucional calendario;
     private final ValidadorDeAssinaturas validador;
+    private final ReconhecedorDeTexto ocr;
 
     public RecepcaoDePdf(ArmazemDeDocumentos armazem, AnalisadorDePdf analisador, GeradorDeSelo gerador,
             ValidadorDeAssinaturas validador, Relogio relogio, CalendarioInstitucional calendario) {
+        this(armazem, analisador, gerador, validador, relogio, calendario, ReconhecedorDeTexto.AUSENTE);
+    }
+
+    public RecepcaoDePdf(ArmazemDeDocumentos armazem, AnalisadorDePdf analisador, GeradorDeSelo gerador,
+            ValidadorDeAssinaturas validador, Relogio relogio, CalendarioInstitucional calendario,
+            ReconhecedorDeTexto ocr) {
+        this.ocr = Objects.requireNonNull(ocr);
         this.validador = Objects.requireNonNull(validador);
         this.armazem = Objects.requireNonNull(armazem);
         this.analisador = Objects.requireNonNull(analisador);
@@ -203,6 +213,33 @@ public final class RecepcaoDePdf {
             return TextoDoPdf.lido(d.hash(), analisador.textoPorPagina(armazem.caminho(d.hash())), relogio.agora());
         } catch (ErroDeDominio | IllegalArgumentException e) {
             return TextoDoPdf.falhou(d.hash(), d.paginas(), e.getMessage(), relogio.agora());
+        }
+    }
+
+    /** Vazio se o OCR pode ser usado; senão, o motivo. */
+    public Optional<String> ocrIndisponivel() {
+        return ocr.indisponivel();
+    }
+
+    /**
+     * OCR das páginas sem texto do PDF (§3, §11). Lento (segundos por página): nunca é feito
+     * dentro de uma transação nem no caminho do protocolo. Falha do OCR fica registrada no
+     * resultado, sem impedir nada; o PDF não volta a aguardar até a versão do OCR mudar.
+     */
+    public TextoDoPdf fazerOcr(Documento d) {
+        Path arquivo = armazem.caminho(d.hash());
+        List<String> paginas;
+        try {
+            paginas = analisador.textoPorPagina(arquivo);
+        } catch (ErroDeDominio e) {
+            return TextoDoPdf.falhou(d.hash(), d.paginas(), e.getMessage(), relogio.agora());
+        }
+        try {
+            List<Integer> alvo = TextoDoPdf.paginasParaOcr(paginas);
+            List<PaginaReconhecida> lidas = alvo.isEmpty() ? List.of() : ocr.reconhecer(arquivo, alvo);
+            return TextoDoPdf.comOcr(d.hash(), paginas, lidas, relogio.agora(), null);
+        } catch (ErroDeDominio | IllegalArgumentException e) {
+            return TextoDoPdf.comOcr(d.hash(), paginas, List.of(), relogio.agora(), e.getMessage());
         }
     }
 

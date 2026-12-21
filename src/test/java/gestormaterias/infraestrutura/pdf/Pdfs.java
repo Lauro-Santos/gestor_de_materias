@@ -308,6 +308,47 @@ public final class Pdfs {
         }
     }
 
+    /**
+     * PDF "digitalizado": cada página é só uma imagem (300 dpi, tons de cinza) com o texto
+     * desenhado, sem texto no PDF, como sai de um escâner. Item {@code null}: página em branco.
+     * Linhas separadas por \n.
+     */
+    public static Path digitalizado(Path arquivo, String... paginas) {
+        try (PDDocument doc = new PDDocument()) {
+            int w = 2480;
+            int h = 3508; // A4 a 300 dpi
+            for (String texto : paginas) {
+                java.awt.image.BufferedImage img =
+                        new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_BYTE_GRAY);
+                java.awt.Graphics2D g = img.createGraphics();
+                g.setColor(java.awt.Color.WHITE);
+                g.fillRect(0, 0, w, h);
+                if (texto != null) {
+                    g.setColor(java.awt.Color.BLACK);
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                            java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                    g.setFont(new java.awt.Font(java.awt.Font.SERIF, java.awt.Font.PLAIN, 50)); // 12 pt a 300 dpi
+                    int y = 400;
+                    for (String linha : texto.split("\n")) {
+                        g.drawString(linha, 300, y);
+                        y += 75;
+                    }
+                }
+                g.dispose();
+                PDPage p = new PDPage(PDRectangle.A4);
+                doc.addPage(p);
+                var imagem = org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, img);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, p)) {
+                    cs.drawImage(imagem, 0, 0, PDRectangle.A4.getWidth(), PDRectangle.A4.getHeight());
+                }
+            }
+            doc.save(arquivo.toFile());
+            return arquivo;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     public static Path escrever(Path arquivo, byte[] conteudo) {
         try {
             Files.write(arquivo, conteudo);
