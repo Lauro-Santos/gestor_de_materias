@@ -14,6 +14,7 @@ import gestormaterias.aplicacao.portas.RepositorioDeRelatorios;
 import gestormaterias.aplicacao.portas.RepositorioDeSequencias;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.RepositorioDeUsuarios;
+import gestormaterias.aplicacao.portas.RepositorioDeRecuperacao;
 import gestormaterias.aplicacao.portas.RepositorioDeTextos;
 import gestormaterias.aplicacao.portas.RepositorioDeVetores;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
@@ -82,6 +83,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeRelatorios relatorios;
         private RepositorioDeVetores vetores;
         private RepositorioDeTextos textos;
+        private RepositorioDeRecuperacao recuperacao;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -213,6 +215,14 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 textos = new RepositorioDeTextosSqlite(c);
             }
             return textos;
+        }
+
+        @Override
+        public RepositorioDeRecuperacao recuperacao() {
+            if (recuperacao == null) {
+                recuperacao = new RepositorioDeRecuperacaoSqlite(c);
+            }
+            return recuperacao;
         }
     }
 

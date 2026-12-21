@@ -50,5 +50,7 @@ public interface UnidadeDeTrabalho {
         RepositorioDeVetores vetores();
 
         RepositorioDeTextos textos();
+
+        RepositorioDeRecuperacao recuperacao();
     }
 }

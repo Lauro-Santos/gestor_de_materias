@@ -272,7 +272,7 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Reautenticação (RF084):* correção, cancelamento e redefinição de senha de outro usuário pedem a senha de quem faz. A permissão é conferida antes de pedir a senha.
 - *Verificação:* permissões e situação da conta são lidas do banco a cada operação, dentro da transação; revogar permissão ou desativar conta vale imediatamente, mesmo com a sessão aberta (AC15 atendido no caso de uso).
 - *Auditoria (RF083):* gravada na mesma transação da operação, imutável no banco. Registra data real, usuário (login da época), ação, registro afetado, valores anteriores e novos (só os campos alterados) e motivo. Registra entradas, entradas recusadas (inclusive com o login digitado), senha de confirmação incorreta, gestão de usuários, cadastros, protocolo, correção, cancelamento, configuração inicial e recuperação de reservas na abertura. Consultas não são registradas. Consulta à auditoria reservada a administrador e suporte.
-- *PENDENTE:* recuperação de acesso se todas as senhas de gestor forem perdidas; chave digital de suporte (adiada pelo §7); se o login digitado em tentativa recusada deve continuar na auditoria (pode conter senha digitada por engano no campo de login); relatório de auditoria com filtros por período (§11).
+- *PENDENTE:* ~~recuperação de acesso se todas as senhas de gestor forem perdidas~~ (APROVADO em 2026-12-21: códigos de recuperação, ver "Recuperação de acesso"); chave digital de suporte (adiada pelo §7); se o login digitado em tentativa recusada deve continuar na auditoria (pode conter senha digitada por engano no campo de login); relatório de auditoria com filtros por período (§11).
 
 **2026-12-16 — Bloqueio por senhas erradas (§7) — REFERÊNCIA, implementado a pedido do usuário:** 5 senhas erradas seguidas bloqueiam a conta por 15 minutos. Contam as senhas erradas ao entrar e ao confirmar operação sensível (correção, cancelamento, redefinição de senha, troca da própria senha). Durante o bloqueio a senha nem é conferida (nem a certa entra) e novas tentativas não prolongam o prazo. Senha certa zera a contagem; vencido o bloqueio, a contagem recomeça do zero. O bloqueio é temporário de propósito, para que ninguém consiga trancar de vez a conta do único administrador errando a senha. Administrador desbloqueia antes do prazo (a conta de suporte, só o suporte); redefinir a senha também desbloqueia. Bloqueio e desbloqueio ficam na auditoria. Login inexistente não tem contagem (não há conta a bloquear). Migração `V5__bloqueio_de_senha.sql`.
 
@@ -507,3 +507,29 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Página digitalizada de lado: sem detecção de orientação, porque falta o modelo `osd`.
   - OCR em segundo plano na interface definitiva.
   - Uso do texto reconhecido na extração assistida (§3).
+
+**2026-12-21 — Recuperação de acesso (§7, RF085) — APROVADO, salvo indicação:**
+- *Decisões do usuário (2026-12-21):*
+  1. Recuperar com **código de recuperação**.
+  2. **Dois códigos:** um do suporte e outro da Câmara, guardado pelo administrador, para que a Câmara não dependa do suporte para voltar a entrar.
+- *O código:*
+  - 24 caracteres aleatórios (120 bits) do alfabeto de Crockford, em seis grupos de quatro (REFERÊNCIA). Não usa I, L, O e U, que se confundem.
+  - Na digitação, hífens, espaços e maiúsculas não importam, e O, I e L valem 0, 1 e 1.
+  - É mostrado **uma única vez**, ao ser gerado, para anotar ou imprimir. Só o resumo Argon2id fica no banco; o código nunca vai para a auditoria.
+  - Gerar um código novo invalida o anterior do mesmo tipo.
+- *Quem gera:* o do suporte, só o suporte; o da Câmara, o administrador ou o suporte. Exige a senha de quem gera e fica na auditoria.
+- *Uso:*
+  - Na tela de entrada (no console, "?" no login), sem entrar no sistema: tipo do código, código, login e senha nova.
+  - O código do suporte vale só para conta de suporte; o da Câmara, só para administrador. A conta precisa estar ativa.
+  - A senha nova segue as regras de senha e é definitiva. A conta é desbloqueada.
+  - **O código vale uma vez:** depois do uso deixa de valer, e o gestor é avisado ao entrar até gerar outro.
+- *Tentativas erradas:* contam como senha errada. Cinco seguidas bloqueiam a recuperação daquele tipo por 15 minutos (a mesma política da senha), e cada uma fica na auditoria com o login informado. Erro no login ou na senha nova não consome o código.
+- *Aviso:* ao entrar, o administrador é avisado se não houver código da Câmara vigente; o suporte, se faltar qualquer dos dois.
+- *Banco:* migração `V20` (`codigos_de_recuperacao`).
+- *Restauração de backup (REFERÊNCIA):* o backup leva o estado dos códigos. Restaurar um backup anterior ao uso de um código faz esse código voltar a valer. Recomenda-se gerar códigos novos depois de uma restauração.
+- *Verificado:*
+  - Testes automáticos (`CodigoDeRecuperacaoTest`, `RecuperacaoDeAcessoSqliteTest`) do formato e da digitação, de quem pode gerar, dos avisos e de que o código não vai para a auditoria.
+  - Também: recuperação do administrador bloqueado e do suporte, uso único, código de um papel recusado no outro, código substituído, conta desativada, regras da senha nova e bloqueio de 15 minutos por tipo.
+  - Suíte completa: 404 testes, nenhuma falha.
+  - Console, com os dados fictícios: aviso ao entrar, geração do código da Câmara, recuperação com ele, segundo uso recusado e aviso de novo.
+- *Pendentes:* imprimir o código numa folha pronta, na interface definitiva; a chave digital de suporte continua adiada (§7).

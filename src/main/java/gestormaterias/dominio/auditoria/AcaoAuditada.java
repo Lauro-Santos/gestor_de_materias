@@ -47,7 +47,10 @@ public enum AcaoAuditada {
     LIMIAR_DE_SEMELHANCA_CONFIGURADO("nota mínima do alerta de ementas semelhantes configurada"),
     EXERCICIO_CONFIRMADO("data e hora do computador confirmadas para o primeiro protocolo do exercício"),
     FUSO_INSTITUCIONAL_CONFIGURADO("fuso horário da Câmara configurado"),
-    ACERTO_DO_RELOGIO_RECONHECIDO("acerto do relógio do computador reconhecido");
+    ACERTO_DO_RELOGIO_RECONHECIDO("acerto do relógio do computador reconhecido"),
+    CODIGO_DE_RECUPERACAO_GERADO("código de recuperação de acesso gerado"),
+    ACESSO_RECUPERADO("acesso recuperado com o código de recuperação"),
+    RECUPERACAO_RECUSADA("recuperação de acesso recusada");
 
     private final String descricao;
 

@@ -34,6 +34,7 @@ import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.externa.SituacaoDaCopia;
+import gestormaterias.dominio.identidade.CodigoDeRecuperacao;
 import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.CalendarioInstitucional;
@@ -257,10 +258,14 @@ public final class ConsoleDeTestes {
     private boolean entrar() {
         while (true) {
             t.linha();
-            t.linha("=== ENTRAR === (login vazio fecha o console)");
+            t.linha("=== ENTRAR === (login vazio fecha o console; ? recupera o acesso com o código de recuperação)");
             String login = t.perguntar("Login: ");
             if (login.isEmpty()) {
                 return false;
+            }
+            if (login.equals("?")) {
+                recuperarAcesso();
+                continue;
             }
             String senha = t.perguntarSenha("Senha: ");
             try {
@@ -282,9 +287,60 @@ public final class ConsoleDeTestes {
             }
             if (sessao.papel().gestor()) {
                 avisosDeBackup();
+                for (CodigoDeRecuperacao.Tipo tipo : s.identidade().codigosDeRecuperacaoAusentes(sessao)) {
+                    t.linha("AVISO: não há código de recuperação " + tipo.descricao() + " guardado. Sem ele, se as senhas"
+                            + " se perderem, não há como voltar a entrar. Gere em Usuários (9), opção K.");
+                }
             }
             return true;
         }
+    }
+
+    /** Tela de recuperação: código, login e senha nova, sem entrar no sistema (§7). */
+    private void recuperarAcesso() {
+        t.linha();
+        t.linha("=== RECUPERAR O ACESSO ===");
+        t.linha("Use o código de recuperação impresso ou anotado quando foi gerado. Ele vale uma vez só.");
+        String qual = t.perguntar("S = código do suporte, C = código da Câmara (administrador), vazio = voltar: ")
+                .toLowerCase();
+        CodigoDeRecuperacao.Tipo tipo = switch (qual) {
+            case "s" -> CodigoDeRecuperacao.Tipo.SUPORTE;
+            case "c" -> CodigoDeRecuperacao.Tipo.CAMARA;
+            default -> null;
+        };
+        if (tipo == null) {
+            return;
+        }
+        String codigo = t.perguntarSenha("Código de recuperação (com ou sem os hífens): ");
+        String login = t.perguntar("Login da conta " + (tipo == CodigoDeRecuperacao.Tipo.SUPORTE ? "de suporte" : "de administrador")
+                + " que vai receber a senha nova: ");
+        String nova = lerSenhaNova("Senha nova: ");
+        try {
+            s.identidade().recuperarAcesso(tipo, codigo, login, nova);
+            t.linha("Senha definida. O código usado deixou de valer: depois de entrar, gere outro (Usuários, opção K).");
+        } catch (ContaBloqueada e) {
+            t.linha(">> Recuperação bloqueada por códigos errados até " + dataHora(e.ate()) + ".");
+        } catch (ErroDeDominio e) {
+            t.linha(">> Não foi possível: " + e.getMessage());
+        }
+    }
+
+    private void gerarCodigoDeRecuperacao() {
+        CodigoDeRecuperacao.Tipo tipo = CodigoDeRecuperacao.Tipo.CAMARA;
+        if (sessao.papel() == Papel.SUPORTE) {
+            String qual = ler("S = código do suporte, C = código da Câmara: ").toLowerCase();
+            tipo = qual.equals("s") ? CodigoDeRecuperacao.Tipo.SUPORTE : CodigoDeRecuperacao.Tipo.CAMARA;
+        }
+        t.linha("O código " + tipo.descricao() + " permite definir uma senha nova para "
+                + (tipo == CodigoDeRecuperacao.Tipo.SUPORTE ? "uma conta de suporte" : "um administrador")
+                + " sem saber a senha atual. Um código novo substitui o anterior.");
+        String senha = t.perguntarSenha("Sua senha, para confirmar: ");
+        String codigo = s.identidade().gerarCodigoDeRecuperacao(sessao, senha, tipo);
+        t.linha();
+        t.linha("   CÓDIGO DE RECUPERAÇÃO " + tipo.descricao().toUpperCase(java.util.Locale.ROOT) + ":  " + codigo);
+        t.linha();
+        t.linha("Anote ou imprima e guarde em lugar seguro, longe do computador. Ele não será mostrado de novo.");
+        t.linha("Quem tiver o código consegue trocar a senha; vale uma única vez.");
     }
 
     /** @param atual senha atual já conhecida (primeiro acesso), ou {@code null} para perguntar */
@@ -2224,13 +2280,15 @@ public final class ConsoleDeTestes {
                 t.linha(String.format("  %2d) %s", i + 1, descreverUsuario(usuarios.get(i))));
             }
             t.linha(" c  criar   a  alterar nome/papel/permissões   d  ativar/desativar");
-            t.linha(" r  redefinir senha   b  desbloquear   h  histórico (auditoria) do usuário   0  voltar");
+            t.linha(" r  redefinir senha   b  desbloquear   h  histórico (auditoria) do usuário");
+            t.linha(" k  gerar código de recuperação de acesso   0  voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             if (op.equals("0") || op.isEmpty()) {
                 return;
             }
             tentar(() -> {
                 switch (op) {
+                    case "k" -> gerarCodigoDeRecuperacao();
                     case "c" -> {
                         t.linha("(digite - em qualquer pergunta para desistir)");
                         String login = ler("Login: ");

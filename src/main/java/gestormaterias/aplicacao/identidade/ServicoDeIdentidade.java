@@ -14,6 +14,8 @@ import gestormaterias.dominio.Textos;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.identidade.AcessoNegado;
+import gestormaterias.dominio.identidade.CodigoDeRecuperacao;
+import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.PoliticaDeSenha;
@@ -268,6 +270,121 @@ public final class ServicoDeIdentidade {
             auditor.registrar(r, ator, AcaoAuditada.CONTA_DESBLOQUEADA, ObjetoAuditado.USUARIO, alvo.id(), null,
                     campos("login", alvo.login()), null);
             return alvo;
+        });
+    }
+
+    // ------------------------------------------------------------------ recuperação de acesso (§7)
+
+    private static final java.security.SecureRandom ALEATORIO = new java.security.SecureRandom();
+
+    /**
+     * Gera o código de recuperação (APROVADO em 2026-12-21) e o devolve: é a única vez que ele
+     * aparece. O código anterior do mesmo tipo deixa de valer. O do suporte só o suporte gera;
+     * o da Câmara, o administrador ou o suporte. Exige a senha de quem gera.
+     */
+    public String gerarCodigoDeRecuperacao(Sessao sessao, String senha, CodigoDeRecuperacao.Tipo tipo) {
+        Objects.requireNonNull(tipo, "tipo");
+        uow.ler(r -> exigirPodeGerar(r, sessao, tipo));
+        acesso.confirmarSenha(sessao, senha);
+        String codigo = CodigoDeRecuperacao.gerar(ALEATORIO);
+        String resumo = senhas.codificar(CodigoDeRecuperacao.normalizar(codigo).orElseThrow());
+        uow.executar(r -> {
+            Usuario ator = exigirPodeGerar(r, sessao, tipo);
+            boolean substitui = r.recuperacao().buscar(tipo).map(CodigoDeRecuperacao.Estado::vigente).orElse(false);
+            r.recuperacao().salvar(CodigoDeRecuperacao.Estado.gerado(tipo, resumo, relogio.agora(), ator.id()));
+            auditor.registrar(r, ator, AcaoAuditada.CODIGO_DE_RECUPERACAO_GERADO, ObjetoAuditado.SISTEMA,
+                    "codigo_de_recuperacao_" + tipo.name().toLowerCase(java.util.Locale.ROOT), null,
+                    campos("código", tipo.descricao(), "substitui o anterior", substitui ? "sim" : "não"), null);
+            return null;
+        });
+        return codigo;
+    }
+
+    private Usuario exigirPodeGerar(Repositorios r, Sessao sessao, CodigoDeRecuperacao.Tipo tipo) {
+        Usuario ator = acesso.exigirGestor(r, sessao);
+        if (tipo == CodigoDeRecuperacao.Tipo.SUPORTE && ator.papel() != Papel.SUPORTE) {
+            throw new AcessoNegado("só o suporte gera o código de recuperação do suporte");
+        }
+        return ator;
+    }
+
+    /** Códigos que esta pessoa deveria ter guardado e que não valem (nunca gerados ou já usados). */
+    public List<CodigoDeRecuperacao.Tipo> codigosDeRecuperacaoAusentes(Sessao sessao) {
+        return uow.ler(r -> {
+            Usuario u = acesso.exigirGestor(r, sessao);
+            return java.util.Arrays.stream(CodigoDeRecuperacao.Tipo.values())
+                    .filter(t -> t == CodigoDeRecuperacao.Tipo.CAMARA || u.papel() == Papel.SUPORTE)
+                    .filter(t -> r.recuperacao().buscar(t).map(e -> !e.vigente()).orElse(true))
+                    .toList();
+        });
+    }
+
+    /**
+     * Define uma senha nova para a conta indicada usando o código de recuperação, sem entrar no
+     * sistema. O código do suporte vale para conta de suporte; o da Câmara, para administrador. A
+     * conta precisa estar ativa. A senha nova é definitiva, a conta é desbloqueada e o código deixa
+     * de valer (é preciso gerar outro). Código errado conta como senha errada: cinco seguidos
+     * bloqueiam a recuperação daquele tipo por 15 minutos. Tudo fica na auditoria.
+     */
+    public void recuperarAcesso(CodigoDeRecuperacao.Tipo tipo, String codigoDigitado, String login, String novaSenha) {
+        Objects.requireNonNull(tipo, "tipo");
+        Instant agora0 = relogio.agora();
+        CodigoDeRecuperacao.Estado estado = uow.ler(r -> r.recuperacao().buscar(tipo))
+                .filter(CodigoDeRecuperacao.Estado::vigente)
+                .orElseThrow(() -> {
+                    recusarRecuperacao(tipo, login, "não há código vigente");
+                    return new ErroDeDominio("não há código de recuperação " + tipo.descricao()
+                            + " vigente (nunca foi gerado ou já foi usado)");
+                });
+        if (estado.bloqueado(agora0)) {
+            throw new ContaBloqueada(estado.bloqueadoAte());
+        }
+        Optional<String> codigo = CodigoDeRecuperacao.normalizar(codigoDigitado);
+        if (codigo.isEmpty() || !senhas.confere(codigo.get(), estado.resumo())) {
+            uow.executar(r -> {
+                CodigoDeRecuperacao.Estado atual = r.recuperacao().buscar(tipo).orElseThrow();
+                r.recuperacao().salvar(atual.comTentativaErrada(relogio.agora()));
+                auditor.registrar(r, null, AcaoAuditada.RECUPERACAO_RECUSADA, ObjetoAuditado.SISTEMA,
+                        "codigo_de_recuperacao_" + tipo.name().toLowerCase(java.util.Locale.ROOT), null,
+                        campos("código", tipo.descricao(), "login informado", loginRegistrado(login),
+                                "motivo", "código incorreto"), null);
+                return null;
+            });
+            throw new SenhaIncorreta("código de recuperação incorreto");
+        }
+        Usuario alvo0 = uow.ler(r -> r.usuarios().porLogin(login == null ? "" : login))
+                .filter(u -> u.papel() == tipo.papel())
+                .orElseThrow(() -> new ErroDeDominio("o login informado não é de uma conta de "
+                        + tipo.papel().descricao().toLowerCase(java.util.Locale.ROOT)));
+        if (!alvo0.ativo()) {
+            throw new AcessoNegado("a conta \"" + alvo0.login() + "\" está desativada");
+        }
+        PoliticaDeSenha.validar(novaSenha, alvo0.login());
+        String codificada = senhas.codificar(novaSenha);
+        uow.executar(r -> {
+            CodigoDeRecuperacao.Estado atual = r.recuperacao().buscar(tipo).orElseThrow();
+            if (!estado.resumo().equals(atual.resumo())) {
+                throw new ErroDeDominio("o código de recuperação mudou enquanto isso; tente de novo");
+            }
+            Usuario alvo = obter(r, alvo0.id());
+            Instant agora = relogio.agora();
+            alvo.definirSenha(codificada, false, agora);
+            alvo.desbloquear(agora);
+            r.usuarios().salvar(alvo);
+            r.recuperacao().salvar(atual.usado());
+            auditor.registrar(r, alvo, AcaoAuditada.ACESSO_RECUPERADO, ObjetoAuditado.USUARIO, alvo.id(), null,
+                    campos("código", tipo.descricao(), "login", alvo.login()), null);
+            return null;
+        });
+    }
+
+    private void recusarRecuperacao(CodigoDeRecuperacao.Tipo tipo, String login, String motivo) {
+        uow.executar(r -> {
+            auditor.registrar(r, null, AcaoAuditada.RECUPERACAO_RECUSADA, ObjetoAuditado.SISTEMA,
+                    "codigo_de_recuperacao_" + tipo.name().toLowerCase(java.util.Locale.ROOT), null,
+                    campos("código", tipo.descricao(), "login informado", loginRegistrado(login), "motivo", motivo),
+                    null);
+            return null;
         });
     }
 
