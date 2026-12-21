@@ -695,3 +695,11 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Pasta de dados padrão de cada sistema e as permissões dela (protege o `backup.chave`).
   - Versões mínimas de cada sistema e máquinas de referência de Linux e macOS para as metas de §13.
   - Interface definitiva (§11, depende de autorização): precisa rodar nos três; em Java (JavaFX ou Swing) isso é natural.
+
+**2026-12-21 — Testes automáticos nos três sistemas (GitHub Actions) — REFERÊNCIA:**
+- *Pedido do usuário (2026-12-21):* "Sim, configure o GitHub Actions".
+- `.github/workflows/testes.yml`: a cada envio ao GitHub (e à mão, pela aba Actions), a suíte roda em Windows, Linux (Ubuntu) e macOS, com Java 25. Um sistema com falha não interrompe os outros.
+- OCR: no Windows, o Tesseract do Tess4J; no Linux, `libtesseract5`; no macOS, o do Homebrew, cujo caminho vai ao JNA pela variável `JNA_LIBRARY_PATH` (`build.gradle`). Sem Tesseract, os testes de OCR real são pulados e aparecem como pulados.
+- Cada execução mostra um resumo (testes, falhas e pulados por sistema) e guarda o relatório por 14 dias.
+- `.gitattributes`: quebras de linha LF em todos os sistemas (CRLF só nos `.bat`), para que a cópia no Windows não altere arquivos.
+- Limites: são máquinas virtuais do GitHub, sem tela; não substituem o teste no computador da Câmara, as medições de §13 nem o teste dos instaladores.

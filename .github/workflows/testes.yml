@@ -1,0 +1,87 @@
+# Testes automáticos nos três sistemas do alvo (documento mestre, §13 RNF022: Windows, Linux e macOS).
+# Roda a cada envio e pode ser disparado à mão (aba Actions > Testes > Run workflow).
+name: Testes
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes (${{ matrix.os }})
+    strategy:
+      fail-fast: false # um sistema com falha não interrompe os outros
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # OCR: no Windows o Tesseract vem no Tess4J; no Linux e no macOS vem do sistema.
+      # Sem ele, os testes de OCR real são pulados (e aparecem como pulados no resumo).
+      - name: Tesseract (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libtesseract5
+
+      - name: Tesseract (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install tesseract
+          echo "JNA_LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+
+      - name: Testes
+        shell: bash
+        run: ./gradlew test --no-daemon
+
+      - name: Resumo
+        if: always()
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" - <<'PYEOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob, os, xml.etree.ElementTree as E
+          n = f = s = 0
+          falhas, pulados = [], []
+          for p in sorted(glob.glob('build/test-results/test/*.xml')):
+              r = E.parse(p).getroot()
+              n += int(r.get('tests')); s += int(r.get('skipped'))
+              f += int(r.get('failures')) + int(r.get('errors'))
+              for t in r.iter('testcase'):
+                  for x in t:
+                      if x.tag in ('failure', 'error'):
+                          falhas.append(f"{t.get('classname')} — {t.get('name')}: {(x.get('message') or '')[:300]}")
+                      elif x.tag == 'skipped':
+                          pulados.append(f"{t.get('classname')} — {t.get('name')}: {(x.get('message') or '')[:200]}")
+          print(f"### {os.environ.get('RUNNER_OS')}: {n} testes, {f} falhas, {s} pulados")
+          for titulo, lista in (("Falhas", falhas), ("Pulados", pulados)):
+              if lista:
+                  print(f"\n**{titulo}**\n")
+                  for l in lista:
+                      print("- " + l.replace("\n", " "))
+          PYEOF
+
+      - name: Relatório dos testes
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: testes-${{ matrix.os }}
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+          retention-days: 14

@@ -59,6 +59,10 @@ test {
     useJUnitPlatform()
     // O sqlite-jdbc carrega uma biblioteca nativa; o Java 25 exige permissão explícita para isso.
     jvmArgs '--enable-native-access=ALL-UNNAMED'
+    // OCR no macOS: o Tesseract do Homebrew fica fora das pastas que o JNA procura (ex.: /opt/homebrew/lib).
+    if (System.getenv('JNA_LIBRARY_PATH')) {
+        systemProperty 'jna.library.path', System.getenv('JNA_LIBRARY_PATH')
+    }
     testLogging {
         events = ['failed']
         exceptionFormat = 'full'

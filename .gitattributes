@@ -1,0 +1,12 @@
+# Quebras de linha iguais em Windows, Linux e macOS (§13 RNF022): LF no repositório e na cópia
+# de trabalho, para que o checkout no Windows não altere migrações, recursos e testes.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.pdf binary
+*.traineddata binary
+*.png binary
+*.jpg binary
+*.zip binary
+*.jar binary
+*.db binary
+*.xlsx binary
