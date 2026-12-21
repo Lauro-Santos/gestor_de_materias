@@ -703,3 +703,4 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - Cada execução mostra um resumo (testes, falhas e pulados por sistema) e guarda o relatório por 14 dias.
 - `.gitattributes`: quebras de linha LF em todos os sistemas (CRLF só nos `.bat`), para que a cópia no Windows não altere arquivos.
 - Limites: são máquinas virtuais do GitHub, sem tela; não substituem o teste no computador da Câmara, as medições de §13 nem o teste dos instaladores.
+- *Primeira execução (commit f2d7c4d):* Linux e macOS sem falha. Windows: 438 testes, 2 falhas, ambas dos testes (não do aplicativo). Os testes apagavam um PDF da guarda para simular a perda, e no Windows um arquivo somente leitura não pode ser apagado. Os testes passaram a liberar a escrita antes de apagar. O aplicativo não apaga PDFs da guarda; as cópias preventivas guardam só o banco.

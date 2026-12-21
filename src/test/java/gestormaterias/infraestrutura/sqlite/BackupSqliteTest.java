@@ -182,6 +182,7 @@ class BackupSqliteTest {
         assertEquals(TipoDeBackup.COMPLETO, backup.executarAgora(adm, TipoDeBackup.INCREMENTAL).manifesto().tipo());
         // Um PDF some da guarda e volta pela restauração do backup antigo.
         Path perdido = amb.armazem.caminho(docs.getFirst().hash());
+        perdido.toFile().setWritable(true); // a guarda é somente leitura; no Windows isso impede apagar
         Files.delete(perdido);
         assertEquals(1, backup.prepararRestauracao(adm, Ambiente.SENHA, null, id).pdfsRecuperados());
         assertTrue(Files.exists(perdido));

@@ -81,6 +81,7 @@ class SistemaBackupTest {
 
             // Um PDF da guarda some (disco com defeito, exclusão acidental).
             Path perdido = dados.resolve("documentos").resolve(hashPerdido.substring(0, 2)).resolve(hashPerdido + ".pdf");
+            perdido.toFile().setWritable(true); // a guarda é somente leitura; no Windows isso impede apagar
             Files.delete(perdido);
 
             var p = s.backup().prepararRestauracao(adm, SENHA, null, m.id());
