@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" - <<'PYEOF' >> "$GITHUB_STEP_SUMMARY"
+          "$PY" - <<'PYEOF' | tee -a "$GITHUB_STEP_SUMMARY"
           import glob, os, xml.etree.ElementTree as E
           n = f = s = 0
           falhas, pulados = [], []
