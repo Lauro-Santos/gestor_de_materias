@@ -704,3 +704,9 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - `.gitattributes`: quebras de linha LF em todos os sistemas (CRLF só nos `.bat`), para que a cópia no Windows não altere arquivos.
 - Limites: são máquinas virtuais do GitHub, sem tela; não substituem o teste no computador da Câmara, as medições de §13 nem o teste dos instaladores.
 - *Primeira execução (commit f2d7c4d):* Linux e macOS sem falha. Windows: 438 testes, 2 falhas, ambas dos testes (não do aplicativo). Os testes apagavam um PDF da guarda para simular a perda, e no Windows um arquivo somente leitura não pode ser apagado. Os testes passaram a liberar a escrita antes de apagar. O aplicativo não apaga PDFs da guarda; as cópias preventivas guardam só o banco.
+- *Segunda execução (commit 39fa8c1):* **438 testes, nenhuma falha e nenhum pulado** no Windows, no Linux e no macOS. Como nada foi pulado, os testes de OCR real rodaram nos três:
+  - no Windows, com o Tesseract que vem no Tess4J;
+  - no macOS, com o do Homebrew.
+- *O que isso ainda não prova:*
+  - Se o Visual C++ Redistributable é necessário no Windows: as máquinas do GitHub já o têm instalado.
+  - O OCR no Mac de quem usa: ele não terá o Homebrew. O Tesseract precisa ir no instalador (continua PENDENTE).
