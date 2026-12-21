@@ -615,3 +615,35 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Número de lei com letra; tipos normativos adicionais, se a Câmara usar.
   - Relatório do acervo; exportar o acervo.
   - Comparação semântica, quando houver o modelo local (a mesma interface já serve às leis).
+
+**2026-12-21 — Diagnóstico técnico do suporte (§7 RF091, §12 configurações técnicas) — REFERÊNCIA, salvo indicação:**
+- *Pedido do usuário (2026-12-21):* "Vamos fazer o diagnóstico".
+- *Quem usa:* só a conta de suporte (§7: diagnóstico exclusivo do suporte). O administrador e o operador são recusados, mesmo com todas as permissões. No console, a opção 16 só aparece para o suporte.
+- *O que faz:* só lê e aponta. **Nada é corrigido automaticamente**; a reparação continua sendo decisão do suporte.
+- *Dois modos:*
+  - **Rápido:** conferência rápida do banco (`quick_check`); PDFs pela existência e pelo tamanho.
+  - **Completo:** estrutura inteira do banco (`integrity_check`) e o SHA-256 de cada PDF guardado, com progresso. Pode demorar com muitos PDFs.
+- *Áreas conferidas (cada item é ok, informação, aviso ou problema):*
+  - Computador: versão do aplicativo, Java, sistema, pasta de dados. Espaço livre em disco: aviso abaixo de 1 GB, problema abaixo de 200 MB.
+  - Banco de dados: versão do esquema e do SQLite, tamanho do banco e do diário; estrutura; referências entre registros (`foreign_key_check`); integridade dos três índices de pesquisa (matérias, textos dos PDFs, leis); contagens; reservas de número pendentes.
+  - PDFs guardados: registrados, ausentes e alterados fora do sistema (problema); arquivos sem registro e temporários deixados por interrupção (informação; os PDFs órfãos continuam guardados, conforme decidido antes).
+  - Relógio e exercício: relógio do computador antes do último registro é problema; data e hora no fuso da Câmara; situação do exercício.
+  - Câmara: dados não preenchidos (aviso).
+  - Contas: contas bloqueadas, nenhum administrador ativo, códigos de recuperação do suporte ou da Câmara não emitidos (aviso).
+  - Backup: último backup concluído e os alertas da situação do backup.
+  - Pasta externa: cópias com problema (aviso).
+  - Texto dos PDFs: leitura e OCR pendentes; OCR indisponível (aviso).
+  - Área que não pôde ser conferida vira aviso "não foi possível conferir", e as demais continuam.
+- *Relatório:*
+  - Pode ser gravado em `<pasta de dados>/diagnosticos/diagnostico <data hora>.txt`, sem sobrescrever outro.
+  - **Não contém nomes, logins, ementas nem dados da Câmara**: só contagens, versões, caminhos técnicos e o começo do SHA-256 dos PDFs com problema. Serve para mandar ao suporte (§13 RNF030).
+- *Auditoria:* cada execução fica registrada ("diagnóstico executado"), com o modo e o resultado.
+- *Versão do aplicativo:* vem do manifesto do JAR (`build.gradle`); fora do JAR aparece "em desenvolvimento".
+- *Verificado:*
+  - Testes automáticos (`DiagnosticoSqliteTest`): só o suporte; ambiente em ordem sem problema e com todas as áreas; relatório sem dados pessoais, gravado sem sobrescrever; auditoria; PDF apagado (rápido e completo), PDF alterado com o mesmo tamanho (só o completo acusa), arquivo sem registro, progresso; índice de pesquisa inconsistente; relógio atrasado.
+  - Suíte completa: 428 testes, nenhuma falha.
+  - Console, numa pasta nova com contas fictícias: diagnóstico completo como suporte, com os avisos esperados (dados da Câmara, códigos de recuperação, backup), e relatório gravado.
+- *Pendentes:*
+  - Logs técnicos (§13 RNF029): o diagnóstico mostra o estado atual, não guarda um histórico de erros.
+  - Reparações assistidas pelo suporte (ex.: reconstruir um índice de pesquisa), se forem aprovadas.
+  - Medir o tempo do modo completo com o volume real, no computador de referência com Windows.

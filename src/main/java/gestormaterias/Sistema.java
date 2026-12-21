@@ -79,7 +79,10 @@ public final class Sistema implements AutoCloseable {
                     new ExportadorDeRelatoriosEmArquivo(), new BackupEmZip(banco, pastaDeDados),
                     new gestormaterias.infraestrutura.texto.RadicalRslp(), null,
                     new OcrTesseract(pastaDeDados.resolve(PASTA_DO_OCR)),
-                    new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi()),
+                    new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi(),
+                    new gestormaterias.infraestrutura.sqlite.InspecaoTecnicaSqlite(banco,
+                            pastaDeDados.resolve(ARQUIVO_DO_BANCO), pastaDeDados.resolve(PASTA_DE_DOCUMENTOS),
+                            armazem)),
                     pastaDeDados, restauracao);
         } catch (RuntimeException e) {
             trava.close();

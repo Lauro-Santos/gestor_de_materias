@@ -84,7 +84,8 @@ final class Ambiente {
         ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
         Servicos s = servicos(uow, relogio, armazem,
                 new BackupEmZip(banco, arquivo.toAbsolutePath().getParent(), new Argon2idSenhas.Parametros(64, 1, 1)),
-                modelo, ocr);
+                modelo, ocr, new InspecaoTecnicaSqlite(banco, arquivo,
+                        arquivo.toAbsolutePath().getParent().resolve("documentos"), armazem));
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
@@ -132,11 +133,18 @@ final class Ambiente {
 
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
             CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo, ReconhecedorDeTexto ocr) {
+        return servicos(uow, relogio, armazem, copias, modelo, ocr,
+                gestormaterias.aplicacao.portas.InspecaoTecnica.AUSENTE);
+    }
+
+    static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
+            CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo, ReconhecedorDeTexto ocr,
+            gestormaterias.aplicacao.portas.InspecaoTecnica inspecao) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
                 new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                 new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias,
                 new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo, ocr,
-                new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi());
+                new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi(), inspecao);
     }
 
     /** Para testes que não usam backup: qualquer chamada falha. */

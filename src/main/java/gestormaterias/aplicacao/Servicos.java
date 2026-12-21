@@ -55,7 +55,8 @@ public record Servicos(
         ServicoDeRelatorios relatorios,
         ServicoDeBackup backup,
         ServicoDeSemelhanca semelhanca,
-        gestormaterias.aplicacao.acervo.ServicoDeAcervo acervo) {
+        gestormaterias.aplicacao.acervo.ServicoDeAcervo acervo,
+        gestormaterias.aplicacao.diagnostico.ServicoDeDiagnostico diagnostico) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
@@ -93,6 +94,17 @@ public record Servicos(
             GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
             ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
             ReconhecedorDeTexto ocr, gestormaterias.aplicacao.portas.LeitorDePlanilhas planilhas) {
+        return montar(uow, relogio, calendario, senhas, armazem, analisador, gerador, validador, externos, exportador,
+                copias, radical, modelo, ocr, planilhas, gestormaterias.aplicacao.portas.InspecaoTecnica.AUSENTE);
+    }
+
+    /** @param inspecao leituras técnicas para o diagnóstico do suporte (§7, RF091) */
+    public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
+            ReconhecedorDeTexto ocr, gestormaterias.aplicacao.portas.LeitorDePlanilhas planilhas,
+            gestormaterias.aplicacao.portas.InspecaoTecnica inspecao) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         PreparadorDeTexto preparador = new PreparadorDeTexto(radical);
         List<MetodoDeComparacao> metodos = new ArrayList<>(List.of(new ComparacaoLexica(preparador)));
@@ -104,21 +116,28 @@ public record Servicos(
         RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario, ocr);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
         ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso, recepcao);
+        ServicoDeIdentidade identidade = new ServicoDeIdentidade(uow, relogio, senhas, acesso);
+        ServicoDeInstituicao instituicao = new ServicoDeInstituicao(uow, relogio, acesso, calendario);
+        ServicoDeMaterias materias = new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia, semelhanca);
+        ServicoDeBackup backup = new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias,
+                PoliticaDeBackup.PADRAO);
         return new Servicos(
                 calendario,
-                new ServicoDeIdentidade(uow, relogio, senhas, acesso),
+                identidade,
                 new ServicoDeAuditoria(uow, acesso),
                 new ServicoDeTipos(uow, relogio, acesso),
                 new ServicoDeAutores(uow, relogio, acesso),
                 new ServicoDeNumeracao(uow, relogio, calendario, acesso),
                 new ServicoDeRascunhos(uow, relogio, calendario, acesso, recepcao),
-                new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia, semelhanca),
+                materias,
                 copia,
-                new ServicoDeInstituicao(uow, relogio, acesso, calendario),
+                instituicao,
                 pesquisa,
                 new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador),
-                new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias, PoliticaDeBackup.PADRAO),
+                backup,
                 semelhanca,
-                new gestormaterias.aplicacao.acervo.ServicoDeAcervo(uow, relogio, acesso, recepcao, planilhas));
+                new gestormaterias.aplicacao.acervo.ServicoDeAcervo(uow, relogio, acesso, recepcao, planilhas),
+                new gestormaterias.aplicacao.diagnostico.ServicoDeDiagnostico(uow, relogio, calendario, acesso,
+                        inspecao, identidade, instituicao, materias, backup, copia, pesquisa));
     }
 }

@@ -55,7 +55,8 @@ public enum AcaoAuditada {
     LEI_ALTERADA("lei do acervo alterada"),
     LEI_EXCLUIDA("lei excluída do acervo"),
     LEIS_IMPORTADAS("leis importadas de planilha para o acervo"),
-    TIPO_COMPARA_COM_LEIS("comparação do tipo com as leis do acervo alterada");
+    TIPO_COMPARA_COM_LEIS("comparação do tipo com as leis do acervo alterada"),
+    DIAGNOSTICO_EXECUTADO("diagnóstico técnico executado");
 
     private final String descricao;
 

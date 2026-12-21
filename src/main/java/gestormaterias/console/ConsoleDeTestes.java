@@ -60,6 +60,7 @@ import gestormaterias.dominio.selo.FormaDeEntrega;
 import gestormaterias.dominio.semelhanca.Semelhanca;
 import gestormaterias.dominio.semelhanca.LeiSemelhante;
 import gestormaterias.aplicacao.acervo.ServicoDeAcervo;
+import gestormaterias.aplicacao.diagnostico.ServicoDeDiagnostico;
 import gestormaterias.dominio.acervo.DadosDaLei;
 import gestormaterias.dominio.acervo.FiltroDeLeis;
 import gestormaterias.dominio.acervo.Lei;
@@ -391,6 +392,9 @@ public final class ConsoleDeTestes {
                 t.linha(" 10 Auditoria");
                 t.linha(" 14 Backup e restauração");
             }
+            if (sessao.papel() == Papel.SUPORTE) {
+                t.linha(" 16 Diagnóstico técnico (suporte)");
+            }
             t.linha(" S  Trocar minha senha");
             t.linha(" 0  Sair da conta");
             String op = t.perguntar("Opção: ").toLowerCase();
@@ -415,6 +419,7 @@ public final class ConsoleDeTestes {
                     case "13" -> menuPesquisa();
                     case "14" -> menuBackup();
                     case "15" -> menuAcervo();
+                    case "16" -> diagnostico();
                     default -> t.linha("Opção inválida.");
                 }
             });
@@ -2103,6 +2108,38 @@ public final class ConsoleDeTestes {
     }
 
     // ------------------------------------------------------------------ dados da Câmara
+
+    // ------------------------------------------------------------------ diagnóstico (suporte)
+
+    private void diagnostico() {
+        t.linha();
+        t.linha("--- DIAGNÓSTICO TÉCNICO --- (só lê e aponta; nada é corrigido automaticamente)");
+        t.linha(" R  Rápido: banco (conferência rápida), PDFs (existência e tamanho), relógio, backup, contas...");
+        t.linha(" C  Completo: também a estrutura inteira do banco e o SHA-256 de cada PDF (pode demorar)");
+        String op = t.perguntar("Opção [R]: ").toLowerCase();
+        if (op.equals("0") || op.equals("-")) {
+            return;
+        }
+        boolean completo = op.equals("c");
+        t.linha(completo ? "Conferindo tudo; com muitos PDFs, isto leva alguns minutos..." : "Conferindo...");
+        ServicoDeDiagnostico.Diagnostico d = s.diagnostico().executar(sessao, completo,
+                n -> { if (n % 500 == 0) { t.linha("  " + n + " PDFs conferidos..."); } });
+        String area = null;
+        for (ServicoDeDiagnostico.Item i : d.itens()) {
+            if (!i.area().equals(area)) {
+                area = i.area();
+                t.linha();
+                t.linha(area);
+            }
+            t.linha(String.format("  [%-10s] %s: %s", i.gravidade().descricao(), i.titulo(), i.detalhe()));
+        }
+        t.linha();
+        t.linha("Resultado: " + d.resumo() + ".");
+        if (t.perguntar("Gravar o relatório em arquivo de texto (sem nomes, logins nem ementas)? (S/N): ")
+                .equalsIgnoreCase("s")) {
+            t.linha("Relatório gravado em: " + s.diagnostico().gravar(sessao, d));
+        }
+    }
 
     // ------------------------------------------------------------------ acervo de leis (§9)
 

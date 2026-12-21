@@ -69,6 +69,12 @@ test {
 // Ferramenta provisória para o usuário experimentar as regras já implementadas.
 // NÃO é a interface definitiva (documento mestre, §11).
 
+jar {
+    manifest {
+        attributes('Implementation-Title': 'Gestor de Matérias', 'Implementation-Version': project.version)
+    }
+}
+
 application {
     mainClass = 'gestormaterias.console.ConsoleDeTestes'
     applicationDefaultJvmArgs = ['--enable-native-access=ALL-UNNAMED']
