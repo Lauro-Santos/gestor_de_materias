@@ -15,7 +15,7 @@ import java.util.Optional;
  *   <li>Relógio que voltou no tempo: se a hora atual for anterior ao registro de data mais alta
  *       da auditoria (com {@link #TOLERANCIA} para pequenos acertos automáticos do relógio), o
  *       protocolo, a correção e o cancelamento são bloqueados. Se o relógio esteve adiantado e já
- *       foi acertado, um gestor reconhece o acerto (com senha e motivo, na auditoria) e os
+ *       foi acertado, o suporte reconhece o acerto (com senha e motivo, na auditoria) e os
  *       registros anteriores deixam de contar.
  *   <li>Primeiro protocolo do exercício: enquanto o exercício atual não tiver nenhum protocolo,
  *       alguém com permissão de protocolar precisa confirmar a data e a hora do computador (fica
@@ -27,7 +27,7 @@ public final class ConferenciaDoRelogio {
     public static final Duration TOLERANCIA = Duration.ofMinutes(5);
     /**
      * Configuração: ordem do último registro da auditoria antes do acerto do relógio reconhecido
-     * por um gestor; registros até ela não contam na conferência.
+     * pelo suporte; registros até ela não contam na conferência.
      */
     public static final String CHAVE_ACERTO_DO_RELOGIO = "relogio_acertado_apos";
     /** Configuração: último exercício cuja data e hora foram confirmadas. */

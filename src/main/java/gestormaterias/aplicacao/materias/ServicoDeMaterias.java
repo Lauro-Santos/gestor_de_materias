@@ -29,6 +29,8 @@ import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.identidade.AcessoNegado;
+import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.materias.AutorDaVersao;
@@ -287,16 +289,16 @@ public final class ServicoDeMaterias {
 
     /**
      * Reconhece que o relógio do computador esteve adiantado e foi acertado (ver {@link
-     * ConferenciaDoRelogio}): só administrador ou suporte, com senha e motivo, na auditoria. Os
+     * ConferenciaDoRelogio}): só o suporte (APROVADO em 2026-12-21), com senha e motivo, na auditoria. Os
      * registros gravados até aqui deixam de contar na conferência do relógio; eles mesmos não
      * mudam (a auditoria é imutável) e continuam com a data com que foram gravados.
      */
     public void reconhecerAcertoDoRelogio(Sessao sessao, String senha, String motivo) {
         String m0 = MotivoObrigatorio.exigir(motivo);
-        uow.ler(r -> acesso.exigirGestor(r, sessao)); // antes de pedir a senha
+        uow.ler(r -> exigirSuporte(r, sessao)); // antes de pedir a senha
         acesso.confirmarSenha(sessao, senha);
         uow.executar(r -> {
-            Usuario ator = acesso.exigirGestor(r, sessao);
+            Usuario ator = exigirSuporte(r, sessao);
             Instant agora = relogio.agora();
             long ate = r.auditoria().ultimaOrdem();
             Optional<Instant> maior = r.auditoria().maiorData(0);
@@ -307,6 +309,14 @@ public final class ServicoDeMaterias {
                     campos("data e hora do computador", calendario.textoParaRegistro(agora)), m0);
             return null;
         });
+    }
+
+    private Usuario exigirSuporte(Repositorios r, Sessao sessao) {
+        Usuario u = acesso.operante(r, sessao);
+        if (u.papel() != Papel.SUPORTE) {
+            throw new AcessoNegado("somente o suporte pode registrar o acerto do relógio");
+        }
+        return u;
     }
 
     /** Se o primeiro protocolo do exercício atual ainda precisa da confirmação da data e da hora. */

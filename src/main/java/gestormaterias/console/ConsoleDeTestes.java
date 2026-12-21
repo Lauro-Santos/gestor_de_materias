@@ -1830,9 +1830,9 @@ public final class ConsoleDeTestes {
             if (sessao.papel().gestor()) {
                 t.linha(" A  Alterar os dados e os campos do selo");
                 t.linha(" H  Histórico de alterações");
-                t.linha(" R  Registrar acerto do relógio do computador (se esteve adiantado)");
             }
             if (sessao.papel() == Papel.SUPORTE) {
+                t.linha(" R  Registrar acerto do relógio do computador (se esteve adiantado; só suporte)");
                 t.linha(" F  Fuso horário da Câmara (só suporte)");
             }
             t.linha(" 0  Voltar");

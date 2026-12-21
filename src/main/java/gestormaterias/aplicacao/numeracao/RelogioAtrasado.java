@@ -12,6 +12,6 @@ public final class RelogioAtrasado extends ErroDeDominio {
         super("o relógio do computador marca " + calendario.textoParaRegistro(agora)
                 + ", antes de um registro já gravado (" + calendario.textoParaRegistro(ultimo)
                 + "); confira a data e a hora do computador. Se o relógio esteve adiantado e agora está certo, "
-                + "o administrador ou o suporte pode registrar o acerto do relógio");
+                + "o suporte pode registrar o acerto do relógio");
     }
 }

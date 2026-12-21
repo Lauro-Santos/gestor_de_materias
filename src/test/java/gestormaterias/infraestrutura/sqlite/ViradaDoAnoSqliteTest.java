@@ -144,7 +144,7 @@ class ViradaDoAnoSqliteTest {
     }
 
     @Test
-    @DisplayName("relógio que esteve adiantado: um gestor reconhece o acerto, com senha e motivo")
+    @DisplayName("relógio que esteve adiantado: só o suporte reconhece o acerto, com senha e motivo")
     void relogioAdiantado() throws Exception {
         Instant certo = agora.get();
         agora.set(Instant.parse("2030-06-01T12:00:00Z")); // relógio adiantado por engano
@@ -153,13 +153,16 @@ class ViradaDoAnoSqliteTest {
         assertThrows(RelogioAtrasado.class, () -> protocolar(ana));
 
         Sessao op = amb.operador("op-protocolo", Permissao.PROTOCOLAR);
+        Sessao suporte = amb.suporte;
         assertThrows(AcessoNegado.class, () -> amb.s.materias().reconhecerAcertoDoRelogio(op, Ambiente.SENHA, "acerto"));
-        assertThrows(ErroDeDominio.class, () -> amb.s.materias().reconhecerAcertoDoRelogio(adm, Ambiente.SENHA, " "));
+        assertThrows(AcessoNegado.class, () -> amb.s.materias().reconhecerAcertoDoRelogio(adm, Ambiente.SENHA, "acerto"),
+                "só o suporte (APROVADO em 2026-12-21)");
+        assertThrows(ErroDeDominio.class, () -> amb.s.materias().reconhecerAcertoDoRelogio(suporte, Ambiente.SENHA, " "));
         assertThrows(ErroDeDominio.class,
-                () -> amb.s.materias().reconhecerAcertoDoRelogio(adm, "senha errada", "relógio acertado"));
+                () -> amb.s.materias().reconhecerAcertoDoRelogio(suporte, "senha errada", "relógio acertado"));
         assertThrows(RelogioAtrasado.class, () -> protocolar(ana));
 
-        amb.s.materias().reconhecerAcertoDoRelogio(adm, Ambiente.SENHA, "relógio estava em 2030; acertado pelo suporte");
+        amb.s.materias().reconhecerAcertoDoRelogio(suporte, Ambiente.SENHA, "relógio estava em 2030; acertado pelo suporte");
         EventoDeAuditoria ev = eventos(AcaoAuditada.ACERTO_DO_RELOGIO_RECONHECIDO).getFirst();
         assertEquals("2030-06-01T09:00-03:00", ev.antes().get("data mais alta registrada"));
         assertEquals("relógio estava em 2030; acertado pelo suporte", ev.motivo());
