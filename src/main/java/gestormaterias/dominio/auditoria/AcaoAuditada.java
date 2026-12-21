@@ -50,7 +50,12 @@ public enum AcaoAuditada {
     ACERTO_DO_RELOGIO_RECONHECIDO("acerto do relógio do computador reconhecido"),
     CODIGO_DE_RECUPERACAO_GERADO("código de recuperação de acesso gerado"),
     ACESSO_RECUPERADO("acesso recuperado com o código de recuperação"),
-    RECUPERACAO_RECUSADA("recuperação de acesso recusada");
+    RECUPERACAO_RECUSADA("recuperação de acesso recusada"),
+    LEI_CADASTRADA("lei cadastrada no acervo"),
+    LEI_ALTERADA("lei do acervo alterada"),
+    LEI_EXCLUIDA("lei excluída do acervo"),
+    LEIS_IMPORTADAS("leis importadas de planilha para o acervo"),
+    TIPO_COMPARA_COM_LEIS("comparação do tipo com as leis do acervo alterada");
 
     private final String descricao;
 

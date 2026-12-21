@@ -81,7 +81,7 @@ RF126–136: hash, bloqueio, normalização, similaridade lexical e semântica, 
 
 ## 9. Acervo legislativo híbrido
 
-**APROVADO:** consultar acervo local e site oficial. RF142–152: acervo local, cadastro manual, importação PDF/CSV/Excel, consulta portal, conectores por fornecedor, modos local/online/híbrido, deduplicação, origem, sincronização, avisos de falha, protocolação offline. Não importar protocolos antigos por esse mecanismo. Lei: número, ano, tipo normativo, ementa, publicação, situação (vigente/revogada/parcial/desconhecida), texto integral, PDF/link, fonte, última coleta. Identidade deve incluir jurisdição e tipo normativo. Não inferir vigência sem evidência. Preservar divergências de fontes e permitir consulta oficial. API oficial preferida; HTML, PDFs e automação de navegação como alternativas. Respeitar condições do portal e limites de acesso. Falha online não bloqueia protocolo; mostrar cobertura incompleta. Não enviar documentos inéditos a serviços externos. **PENDENTE:** identificar portal real, validar conector e política de atualização.
+**APROVADO:** consultar acervo local e site oficial. RF142–152: acervo local, cadastro manual, importação PDF/CSV/Excel, consulta portal, conectores por fornecedor, modos local/online/híbrido, deduplicação, origem, sincronização, avisos de falha, protocolação offline. Não importar protocolos antigos por esse mecanismo. Lei: número, ano, tipo normativo, ementa, publicação, situação (vigente/revogada/parcial/desconhecida), texto integral, PDF/link, fonte, última coleta. Identidade deve incluir jurisdição e tipo normativo. Não inferir vigência sem evidência. Preservar divergências de fontes e permitir consulta oficial. API oficial preferida; HTML, PDFs e automação de navegação como alternativas. Respeitar condições do portal e limites de acesso. Falha online não bloqueia protocolo; mostrar cobertura incompleta. Não enviar documentos inéditos a serviços externos. **APROVADO (2026-12-21):** por enquanto o acervo é colocado manualmente pelo usuário (uma a uma ou por planilha, PDF opcional), ver §19, "Acervo de leis". **PENDENTE:** identificar portal real, validar conector e política de atualização.
 
 ## 10. Backup e restauração
 
@@ -437,11 +437,11 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Comparação por palavras:* TF-IDF com cosseno sobre as raízes (palavras raras entre as ementas comparadas pesam mais) e trigramas de letras (coeficiente de Dice, tolera erro de digitação); nota = 70% + 30%, de 0 a 100. A tela mostra as palavras em comum, das mais raras às mais comuns.
 - *Preparado para IA local:* cada método implementa a mesma interface (`MetodoDeComparacao`) e as notas são combinadas por média ponderada (pesos iguais até haver calibração). A comparação semântica já está escrita (`ComparacaoSemantica`): pede o vetor de cada ementa ao modelo (porta `ModeloDeVetores`), lendo a frase sem as fórmulas, guarda os vetores no banco por modelo e SHA-256 do texto (migração V15, `vetores_de_texto`, dados derivados) e compara pelo cosseno. Falta só o adaptador do modelo (ONNX Runtime, modelo candidato do §15) e a calibração; enquanto não houver modelo, só a comparação por palavras é usada e nada é guardado.
 - *Onde entra:* no protocolo, antes de reservar os números, e na correção que muda a ementa, antes de pedir a senha. Havendo matéria semelhante não conferida, a operação para e mostra a lista; quem protocola decide seguir, e as matérias conferidas, com a nota, ficam na auditoria do protocolo ou da correção ("ementas semelhantes conferidas"). O PDF repetido (bloqueio) é conferido antes do alerta. O rascunho e a pesquisa também permitem analisar uma ementa a qualquer momento.
-- *Escopo:* matérias protocoladas do mesmo exercício (§8, APROVADO), de todos os tipos; canceladas e a própria matéria (na correção) não entram; até 10 alertas, da maior nota para a menor. **PENDENTE:** a exceção dos Projetos de Lei (comparar com as leis existentes) depende do acervo legislativo (§9); configuração por tipo (RF138); o caminho provisório de protocolo sem PDF, só usado em testes, não confere semelhança.
+- *Escopo:* matérias protocoladas do mesmo exercício (§8, APROVADO), de todos os tipos; canceladas e a própria matéria (na correção) não entram; até 10 alertas, da maior nota para a menor. **PENDENTE:** ~~a exceção dos Projetos de Lei (comparar com as leis existentes) depende do acervo legislativo (§9)~~ (feita em 2026-12-21, com o acervo colocado à mão; ver "Acervo de leis"); configuração por tipo (RF138), hoje só a comparação com as leis; o caminho provisório de protocolo sem PDF, só usado em testes, não confere semelhança.
 - *Sensibilidade (RF131):* nota mínima configurável pelo administrador ou suporte, de 30 a 100, na auditoria. Padrão 75, a sugestão do §8, **ainda não calibrada**.
 - *Medição com ementas fictícias (não é calibração):* a mesma ementa sem acentos e com a fórmula final: 100; pedido de informação sobre iluminação pública em outro bairro: 83; denominação de outra rua projetada no mesmo bairro: 63; título de cidadão a outra pessoa: 65; "câmeras de segurança nas escolas" contra "câmeras de videomonitoramento nas escolas": 57; proibição de fogos com outras palavras: 53; "monitoramento por vídeo nas unidades escolares" contra "câmeras de videomonitoramento nas escolas": 25 (sinônimos: só a comparação semântica alcança); assunto sem relação: 6. Com 75, só quase-repetições e pedidos iguais para lugares diferentes dão alerta; mesmo assunto com outras palavras fica entre 50 e 65. A nota mínima deve ser escolhida com ementas reais rotuladas da Câmara.
 - *Verificado:* testes automáticos da preparação, da comparação, da combinação, do RSLP e da integração: análise no exercício (canceladas, outro exercício e a própria matéria fora), protocolo que para no alerta sem reservar número e segue com a confirmação auditada, PDF repetido antes do alerta, correção da ementa, sensibilidade (permissão, limites, auditoria) e permissão de análise; com um modelo de IA falso, a comparação semântica entra junto da por palavras (paráfrase sem palavras em comum vira alerta), o modelo lê a frase sem fórmulas e os vetores ficam guardados (a segunda análise não chama o modelo). No console, com os dados de demonstração: análise pela pesquisa, nota mínima alterada para 60, alerta no rascunho e no protocolo, recusa sem consumir número e protocolo confirmado com a auditoria.
-- *Pendentes:* adaptador do modelo de IA local (ONNX) e sua calibração; calibração da nota mínima e dos pesos com ementas reais; acervo de leis para os Projetos de Lei; abrir a matéria semelhante direto do alerta na interface definitiva.
+- *Pendentes:* adaptador do modelo de IA local (ONNX) e sua calibração; calibração da nota mínima e dos pesos com ementas reais; ~~acervo de leis para os Projetos de Lei~~ (feito, ver "Acervo de leis"); abrir a matéria semelhante direto do alerta na interface definitiva.
 
 **2026-12-18 — Testes de interrupção do protocolo, da correção, do cancelamento, da importação e das migrações (§5, AC12, AC13, AC19, RNF010) — REFERÊNCIA, salvo indicação:**
 - *Como a queda é simulada:* a operação roda num processo à parte, com os mesmos adaptadores do aplicativo (SQLite, pasta de documentos, PDFBox, pasta externa), e o processo é encerrado à força (`Runtime.halt`) num ponto escolhido: nenhum tratamento de erro, `finally` ou encerramento roda, como num encerramento forçado pelo sistema operacional. Pontos: antes e depois de cada chamada às portas de arquivos e PDFs (guardar, selar, conferir, copiar para a pasta externa, apagar) e, em cada transação, antes e depois do commit. Para cada operação o teste derruba o processo no 1º ponto, depois no 2º, e assim até a operação terminar sem queda; cada rodada começa de uma pasta nova. Depois de cada queda abre o `Sistema`, que faz a recuperação de abertura. Testes em `src/test/java/gestormaterias/interrupcao/`.
@@ -563,3 +563,55 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Calibração com PDFs reais da Câmara (cabeçalhos, ementas sem verbo inicial, autores em tabela ou em assinatura digital). As regras foram testadas só com textos fictícios.
   - Lista de verbos e de paradas a ajustar com o uso.
   - Mostrar o trecho destacado sobre a página, na interface definitiva.
+
+**2026-12-21 — Acervo de leis colocado à mão e alerta de leis nos Projetos de Lei (§8, §9, AC06) — APROVADO, salvo indicação:**
+- *Decisões do usuário (2026-12-21):*
+  1. "O acervo tem que ser colocado manualmente pelo usuário por enquanto": sem consulta a portal.
+  2. Entrada **uma a uma e por planilha** (CSV ou XLSX).
+  3. **PDF da lei opcional**.
+  4. Ao protocolar um Projeto de Lei, as leis semelhantes aparecem num **alerta separado**.
+- *A lei (REFERÊNCIA):*
+  - Identidade: jurisdição, tipo normativo, número e ano. A jurisdição não diferencia acentos nem maiúsculas. Lei repetida é recusada.
+  - Jurisdição sugerida: o município dos Dados da Câmara, como "Município de X (UF)".
+  - Tipos normativos: Lei Orgânica, Emenda à Lei Orgânica, Lei Complementar, Lei Ordinária, Decreto Legislativo, Resolução e Decreto. É a lista usual de um município; pode crescer quando a Câmara precisar.
+  - Outros dados: ementa, data de publicação (opcional), situação, observação da situação (ex.: "revogada pela Lei nº 50/2020"), link no portal (só http ou https) e fonte ("cadastro manual" ou "planilha <arquivo>").
+  - Situação: vigente, revogada, revogada em parte ou **situação não informada**, o padrão. O sistema nunca deduz a vigência (§9).
+  - Número só com algarismos. Lei com letra no número ("1.234-A") ainda não é aceita.
+- *PDF da lei:*
+  - Guardado como os demais, pelo SHA-256, sem alterar o arquivo. Um mesmo PDF não pode ser o texto de duas leis.
+  - O texto é lido no computador para a pesquisa. PDF digitalizado entra na fila do OCR (menu 13 > T).
+  - Dá para anexar, trocar ou retirar o PDF. O arquivo continua na guarda interna. Fica registrado entre os PDFs guardados, que o backup leva; não há teste específico do backup com leis.
+- *Planilha:*
+  - A primeira linha tem os nomes das colunas, em qualquer ordem. Obrigatórias: tipo, número e ano (ou "12/2020" no número) e ementa. Opcionais: publicação, situação, observação, link e jurisdição.
+  - Tipo e situação são reconhecidos pelo nome ou pela sigla, sem diferenciar acentos. "Lei" vale Lei Ordinária.
+  - CSV em UTF-8 ou no padrão do Excel (Windows-1252), separado por ponto e vírgula, vírgula ou tabulação. XLSX: a primeira aba. XLS antigo é recusado, com a orientação de salvar como .xlsx. Limites (REFERÊNCIA): 50 MB e 20.000 linhas.
+  - **Prévia antes de gravar**: cada linha aparece como nova, já cadastrada igual, já cadastrada com outros dados (mostra as diferenças), repetida na planilha ou com erro (diz o motivo).
+  - Só as novas são gravadas, numa única transação. A lei já cadastrada **não é alterada pela planilha**: a divergência é mostrada para a pessoa conferir e alterar à mão, preservando o registro anterior (§9).
+  - Nada é adivinhado: valor que não se entende vira erro na linha.
+- *Pesquisa:*
+  - Por palavras na identificação (inclusive a sigla, ex.: "LO 12/2020"), na ementa e, se pedido, no texto do PDF, com trecho do texto.
+  - Filtros: tipo, número, intervalo de anos e situação. Ordem: das mais novas para as mais antigas.
+  - Sem diferenciar acentos. O texto digitado nunca vira sintaxe da busca.
+- *Permissões e auditoria:*
+  - Nova permissão "gerir acervo" para cadastrar, importar, alterar e excluir. Pesquisar exige "consultar" ou "gerir acervo".
+  - Cadastro, alteração (só o que mudou), exclusão (com os dados apagados) e importação (com as contagens) ficam na auditoria.
+- *Alerta nos Projetos de Lei:*
+  - Cada tipo de matéria tem a opção "comparar com as leis do acervo" (menu de tipos, "l"), na auditoria.
+  - REFERÊNCIA: a opção vem ligada nos tipos cujo nome começa por "Projeto de Lei", inclusive os que já existiam (migração `V21`). O gestor muda.
+  - Nesses tipos, a ementa é comparada também com **todas as leis do acervo**, de qualquer ano e situação, pelos mesmos métodos e com a mesma nota mínima do alerta de ementas.
+  - As leis aparecem numa lista à parte, como lei e não como matéria, com situação, jurisdição e fonte (AC06). No máximo 10.
+  - No protocolo, como no alerta de ementas: para antes de reservar números e segue com a confirmação. As leis conferidas, com a nota, ficam na auditoria ("leis do acervo semelhantes conferidas").
+  - Na correção, a comparação com as leis acontece quando a ementa muda, pelo tipo novo se ele também mudar. Mudar só o tipo não refaz a análise (REFERÊNCIA).
+- *Banco:* migração `V21` (`leis`, índice `pesquisa_leis` e coluna `compara_com_leis` nos tipos).
+- *Verificado:*
+  - Testes automáticos (`PlanilhaDeLeisTest`, `LeitorDePlanilhasPoiTest`, `AcervoSqliteTest`).
+  - Cobrem: colunas, erros por linha, CSV UTF-8 com BOM e Windows-1252, aspas e quebra de linha, XLSX com data, formatos recusados; cadastro, lei repetida, alteração e exclusão auditadas, permissões; PDF lido para a pesquisa, PDF repetido recusado, filtros, retirar e anexar; prévia com os cinco destinos, importação só das novas, sem duplicar ao repetir; alerta separado no Projeto de Lei, nada reservado antes da confirmação, auditoria, requerimento sem leis, desligar a opção; PDF digitalizado da lei na fila do OCR.
+  - Suíte completa: 424 testes, nenhuma falha.
+  - Console, com a cópia da demonstração e dados fictícios: planilha com 3 leis novas e 1 linha com erro; lei cadastrada à mão com PDF, achada por uma palavra do texto do PDF; Projeto de Lei com a extração assistida; alerta da lei semelhante (nota 94), confirmado, e protocolo feito.
+  - Migração num banco antigo da demonstração: o "Projeto de Lei" existente ficou marcado e o "Requerimento", não.
+- *Pendentes:*
+  - Conector do portal oficial (§9 PENDENTE).
+  - Calibrar a nota mínima entre ementas de projetos e de leis reais: a redação das leis difere da dos projetos.
+  - Número de lei com letra; tipos normativos adicionais, se a Câmara usar.
+  - Relatório do acervo; exportar o acervo.
+  - Comparação semântica, quando houver o modelo local (a mesma interface já serve às leis).

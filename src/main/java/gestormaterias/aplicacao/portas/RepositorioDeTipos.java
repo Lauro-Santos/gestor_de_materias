@@ -21,6 +21,11 @@ public interface RepositorioDeTipos {
     /** @param selo {@code null} volta ao padrão geral */
     void definirSeloPadrao(String tipoId, gestormaterias.dominio.selo.ConfiguracaoDoSelo selo, java.time.Instant em);
 
+    /** Se a ementa das matérias do tipo é comparada com as leis do acervo (§8, Projetos de Lei). */
+    boolean comparaComLeis(String tipoId);
+
+    void definirComparaComLeis(String tipoId, boolean compara, java.time.Instant em);
+
     /** Se o tipo já foi usado em rascunho (mesmo descartado), versão de matéria ou numeração. */
     boolean usado(String tipoId);
 

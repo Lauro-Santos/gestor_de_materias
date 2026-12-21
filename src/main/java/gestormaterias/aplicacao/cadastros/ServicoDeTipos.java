@@ -47,8 +47,13 @@ public final class ServicoDeTipos {
             TipoDeMateria t = TipoDeMateria.novo(nome, sigla, descricao, relogio.agora());
             verificarDuplicidade(r.tipos(), t);
             r.tipos().salvar(t);
+            Map<String, String> depois = descrever(t);
+            if (sugereComparacaoComLeis(t.nome())) {
+                r.tipos().definirComparaComLeis(t.id(), true, relogio.agora());
+                depois.put("compara com as leis do acervo", "sim");
+            }
             auditor.registrar(r, ator, AcaoAuditada.TIPO_CADASTRADO, ObjetoAuditado.TIPO_DE_MATERIA, t.id(),
-                    null, descrever(t), null);
+                    null, depois, null);
             return t;
         });
     }
@@ -83,6 +88,41 @@ public final class ServicoDeTipos {
             auditor.registrar(r, ator, ativo ? AcaoAuditada.TIPO_ATIVADO : AcaoAuditada.TIPO_DESATIVADO,
                     ObjetoAuditado.TIPO_DE_MATERIA, t.id(), null, campos("nome", t.nome()), null);
             return t;
+        });
+    }
+
+    /**
+     * REFERÊNCIA (§8, exceção dos Projetos de Lei): tipo novo cujo nome começa por "Projeto de Lei"
+     * já nasce comparando a ementa com as leis do acervo; o gestor muda depois.
+     */
+    static boolean sugereComparacaoComLeis(String nome) {
+        String k = gestormaterias.dominio.Textos.chave(nome);
+        return k != null && k.startsWith("projeto de lei");
+    }
+
+    /** Se a ementa das matérias do tipo é comparada com as leis do acervo (§8). */
+    public boolean comparaComLeis(Sessao sessao, String id) {
+        return uow.ler(r -> {
+            acesso.operante(r, sessao);
+            obter(r.tipos(), id);
+            return r.tipos().comparaComLeis(id);
+        });
+    }
+
+    /** Liga ou desliga a comparação do tipo com as leis do acervo; fica na auditoria. */
+    public void definirComparaComLeis(Sessao sessao, String id, boolean compara) {
+        uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
+            TipoDeMateria t = obter(r.tipos(), id);
+            boolean antes = r.tipos().comparaComLeis(id);
+            if (antes == compara) {
+                return null;
+            }
+            r.tipos().definirComparaComLeis(id, compara, relogio.agora());
+            auditor.registrar(r, ator, AcaoAuditada.TIPO_COMPARA_COM_LEIS, ObjetoAuditado.TIPO_DE_MATERIA, t.id(),
+                    campos("compara com as leis do acervo", antes ? "sim" : "não"),
+                    campos("compara com as leis do acervo", compara ? "sim" : "não"), null);
+            return null;
         });
     }
 

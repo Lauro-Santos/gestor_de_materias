@@ -9,5 +9,6 @@ public enum ObjetoAuditado {
     MATERIA,
     RASCUNHO,
     NUMERACAO,
-    BACKUP
+    BACKUP,
+    LEI
 }

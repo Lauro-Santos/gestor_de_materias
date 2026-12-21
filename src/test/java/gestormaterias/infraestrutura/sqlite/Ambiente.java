@@ -135,7 +135,8 @@ final class Ambiente {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
                 new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                 new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias,
-                new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo, ocr);
+                new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo, ocr,
+                new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi());
     }
 
     /** Para testes que não usam backup: qualquer chamada falha. */

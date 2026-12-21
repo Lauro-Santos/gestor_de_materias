@@ -17,6 +17,7 @@ final class RepositorioDeTextosSqlite implements RepositorioDeTextos {
     private static final String ORIGINAIS = """
             SELECT documento_original AS d FROM materia_versoes WHERE documento_original IS NOT NULL
             UNION SELECT documento FROM rascunhos WHERE estado = 'ABERTO'
+            UNION SELECT documento FROM leis WHERE documento IS NOT NULL
             """;
     private static final String PENDENTES = "FROM (" + ORIGINAIS + ") u WHERE NOT EXISTS"
             + " (SELECT 1 FROM textos_documentos t WHERE t.documento = u.d AND t.versao >= "

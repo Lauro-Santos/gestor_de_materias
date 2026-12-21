@@ -509,6 +509,7 @@ public final class ServicoDeRelatorios {
             case TIPO_DE_MATERIA -> r.tipos().buscar(id).map(t -> "tipo " + t.nome());
             case AUTOR -> r.autores().buscar(id).map(a -> "autor " + a.nome() + " (" + a.exercicio() + ")");
             case RASCUNHO -> Optional.of("rascunho");
+            case LEI -> r.leis().buscar(id).map(l -> l.identificacao());
             case SISTEMA -> Optional.of(switch (id) {
                 case "dados_institucionais" -> "dados da Câmara";
                 case "pasta_externa" -> "pasta externa";
@@ -531,6 +532,7 @@ public final class ServicoDeRelatorios {
             case RASCUNHO -> "rascunho";
             case NUMERACAO -> "numeração";
             case BACKUP -> "backup";
+            case LEI -> "lei do acervo";
         };
     }
 

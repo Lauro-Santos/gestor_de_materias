@@ -64,6 +64,26 @@ final class RepositorioDeTiposSqlite implements RepositorioDeTipos {
     }
 
     @Override
+    public boolean comparaComLeis(String tipoId) {
+        return Jdbc.existe(c, "SELECT 1 FROM tipos_materia WHERE id = ? AND compara_com_leis = 1", tipoId);
+    }
+
+    @Override
+    public void definirComparaComLeis(String tipoId, boolean compara, java.time.Instant em) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE tipos_materia SET compara_com_leis = ?, alterado_em = ? WHERE id = ?")) {
+            ps.setInt(1, compara ? 1 : 0);
+            Jdbc.instante(ps, 2, em);
+            ps.setString(3, tipoId);
+            if (ps.executeUpdate() != 1) {
+                throw new ErroDePersistencia("tipo de matéria não encontrado: " + tipoId, null);
+            }
+        } catch (SQLException e) {
+            throw new ErroDePersistencia("falha ao gravar a comparação com as leis do tipo", e);
+        }
+    }
+
+    @Override
     public void definirSeloPadrao(String tipoId, gestormaterias.dominio.selo.ConfiguracaoDoSelo selo,
             java.time.Instant em) {
         try (PreparedStatement ps = c.prepareStatement(

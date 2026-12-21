@@ -121,6 +121,15 @@ public record FiltroDeMaterias(
         return consulta(textoIntegral);
     }
 
+    /**
+     * Consulta FTS5 das palavras digitadas: cada palavra entre aspas e como começo de palavra; o
+     * texto nunca é interpretado como sintaxe. Vazio se não houver palavra.
+     */
+    public static Optional<String> consultaPorPalavras(String palavras) {
+        Optional<String> c = consulta(palavras);
+        return c.filter(q -> !q.isEmpty());
+    }
+
     private static Optional<String> consulta(String palavras) {
         if (palavras == null) {
             return Optional.empty();

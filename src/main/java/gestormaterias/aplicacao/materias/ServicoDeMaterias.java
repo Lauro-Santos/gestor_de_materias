@@ -156,8 +156,13 @@ public final class ServicoDeMaterias {
             });
         }
         // §8: antes de reservar números; a análise lê o banco e pode ser lenta (modelo de IA)
-        List<Semelhanca> vistas = confirmadas == null ? List.of() : ServicoDeSemelhanca.exigirConfirmadas(
-                semelhanca.analisar(ementa, calendario.exercicioDe(relogio.agora()), null), confirmadas);
+        ServicoDeSemelhanca.Conferidas vistas = ServicoDeSemelhanca.Conferidas.NENHUMA;
+        if (confirmadas != null) {
+            boolean comLeis = tipoId != null && uow.ler(r -> r.tipos().comparaComLeis(tipoId));
+            vistas = ServicoDeSemelhanca.exigirConfirmadas(
+                    semelhanca.analisar(ementa, calendario.exercicioDe(relogio.agora()), null, comLeis), confirmadas);
+        }
+        ServicoDeSemelhanca.Conferidas conferidas = vistas;
         String materiaId = UUID.randomUUID().toString();
         record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original,
                 RegistroInstitucional instituicao) {}
@@ -238,9 +243,7 @@ public final class ServicoDeMaterias {
                 if (ra != null) {
                     depois.put("rascunho", ra.id());
                 }
-                if (!vistas.isEmpty()) {
-                    depois.put(SEMELHANCAS_CONFERIDAS, ServicoDeSemelhanca.resumo(vistas));
-                }
+                registrarConferidas(depois, conferidas);
                 auditor.registrar(r, ator, AcaoAuditada.MATERIA_PROTOCOLADA, ObjetoAuditado.MATERIA, m.id(), null,
                         depois, null);
                 copiaExterna.marcarPendente(r, m.id());
@@ -379,10 +382,10 @@ public final class ServicoDeMaterias {
             ConferenciaDoRelogio.exigirRelogioCoerente(r, relogio.agora(), calendario);
             return obter(r, materiaId).vigente().ementa();
         });
-        List<Semelhanca> vistas = List.of();
+        ServicoDeSemelhanca.Conferidas vistas = ServicoDeSemelhanca.Conferidas.NENHUMA;
         if (c.ementa() != null && !Textos.limpar(c.ementa()).equals(ementaAtual)) {
             vistas = ServicoDeSemelhanca.exigirConfirmadas(
-                    semelhanca.analisar(sessao, c.ementa(), materiaId), c.semelhancasConfirmadas());
+                    semelhanca.analisar(sessao, c.ementa(), materiaId, c.tipoId()), c.semelhancasConfirmadas());
         }
         acesso.confirmarSenha(sessao, senha);
         if (c.pdfOriginal() == null) {
@@ -405,7 +408,7 @@ public final class ServicoDeMaterias {
     }
 
     private Materia corrigir(Sessao sessao, String materiaId, Correcao c, String motivo, Documento novoPdf,
-            TextoDoPdf textoDoNovoPdf, String nomeDoNovoPdf, List<Semelhanca> vistas) {
+            TextoDoPdf textoDoNovoPdf, String nomeDoNovoPdf, ServicoDeSemelhanca.Conferidas vistas) {
         Materia corrigida = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CORRIGIR);
             if (c.numeroGeral() != null || c.numeroMateria() != null) {
@@ -542,9 +545,7 @@ public final class ServicoDeMaterias {
             if (motivoDoComprovante != null) {
                 depois.put(MOTIVO_COMPROVANTE, motivoDoComprovante);
             }
-            if (!vistas.isEmpty()) {
-                depois.put(SEMELHANCAS_CONFERIDAS, ServicoDeSemelhanca.resumo(vistas));
-            }
+            registrarConferidas(depois, vistas);
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CORRIGIDA, ObjetoAuditado.MATERIA, m.id(), antes, depois,
                     motivo);
             copiaExterna.marcarPendente(r, m.id());
@@ -675,6 +676,16 @@ public final class ServicoDeMaterias {
     private static final String MOTIVO_COMPROVANTE = "selo não aplicado";
     /** Na auditoria do protocolo e da correção: matérias semelhantes que a pessoa conferiu (§8). */
     static final String SEMELHANCAS_CONFERIDAS = "ementas semelhantes conferidas";
+    static final String LEIS_CONFERIDAS = "leis do acervo semelhantes conferidas";
+
+    private static void registrarConferidas(Map<String, String> depois, ServicoDeSemelhanca.Conferidas c) {
+        if (!c.materias().isEmpty()) {
+            depois.put(SEMELHANCAS_CONFERIDAS, ServicoDeSemelhanca.resumo(c.materias()));
+        }
+        if (!c.leis().isEmpty()) {
+            depois.put(LEIS_CONFERIDAS, ServicoDeSemelhanca.resumoDasLeis(c.leis()));
+        }
+    }
 
     private static String protocolado(VersaoDaMateria v) {
         return v.documentoProtocolado() == null ? null

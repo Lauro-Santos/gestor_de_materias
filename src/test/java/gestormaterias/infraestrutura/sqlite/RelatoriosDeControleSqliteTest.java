@@ -137,7 +137,8 @@ class RelatoriosDeControleSqliteTest {
         List<Object> tipo = tudo.linhas().stream().filter(l -> l.get(2).equals("tipo de matéria cadastrado")).findFirst()
                 .orElseThrow();
         assertEquals("tipo Projeto de Lei", tipo.get(3));
-        assertEquals("nome: Projeto de Lei | sigla: PL | descrição: -", tipo.get(4), "campo vazio aparece como -");
+        assertEquals("nome: Projeto de Lei | sigla: PL | descrição: - | compara com as leis do acervo: sim", tipo.get(4),
+                "campo vazio aparece como -");
 
         Relatorio cancel = rel.montarAuditoria(adm, new FiltroDoRelatorioDeAuditoria(
                 new Periodo(LocalDate.of(2026, 12, 5), LocalDate.of(2026, 12, 5)), null, Set.of(AcaoAuditada.MATERIA_CANCELADA)));

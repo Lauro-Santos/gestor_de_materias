@@ -58,6 +58,14 @@ import gestormaterias.dominio.rascunhos.Rascunho;
 import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.FormaDeEntrega;
 import gestormaterias.dominio.semelhanca.Semelhanca;
+import gestormaterias.dominio.semelhanca.LeiSemelhante;
+import gestormaterias.aplicacao.acervo.ServicoDeAcervo;
+import gestormaterias.dominio.acervo.DadosDaLei;
+import gestormaterias.dominio.acervo.FiltroDeLeis;
+import gestormaterias.dominio.acervo.Lei;
+import gestormaterias.dominio.acervo.PlanilhaDeLeis;
+import gestormaterias.dominio.acervo.SituacaoDaLei;
+import gestormaterias.dominio.acervo.TipoNormativo;
 import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
 import gestormaterias.aplicacao.numeracao.ExercicioAConfirmar;
 import gestormaterias.aplicacao.materias.AutoresDeOutroExercicio;
@@ -375,6 +383,7 @@ public final class ConsoleDeTestes {
             t.linha(" 8  Situação da numeração");
             t.linha(" 11 Pasta externa (cópias para o site e a tramitação)");
             t.linha(" 13 Pesquisar e relatórios (PDF, CSV, XLSX)");
+            t.linha(" 15 Acervo de leis (cadastro, planilha, pesquisa)");
             t.linha(" 12 Dados da Câmara (selo e comprovante)"
                     + (s.instituicao().vigente(sessao).isEmpty() ? "  << ainda não preenchidos" : ""));
             if (sessao.papel().gestor()) {
@@ -405,6 +414,7 @@ public final class ConsoleDeTestes {
                     case "12" -> menuDadosDaCamara();
                     case "13" -> menuPesquisa();
                     case "14" -> menuBackup();
+                    case "15" -> menuAcervo();
                     default -> t.linha("Opção inválida.");
                 }
             });
@@ -456,7 +466,8 @@ public final class ConsoleDeTestes {
             t.linha("--- TIPOS DE MATÉRIA ---");
             List<TipoDeMateria> tipos = s.tipos().listar(sessao, true);
             mostrarTipos(tipos);
-            t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   s  selo padrão");
+            t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   s  selo padrão"
+                    + "   l  comparar com as leis do acervo");
             t.linha(" x  excluir (só nunca usado; administrador ou suporte)   0  voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             if (op.equals("0") || op.isEmpty()) {
@@ -499,6 +510,17 @@ public final class ConsoleDeTestes {
                         ConfiguracaoDoSelo novo = resp.equalsIgnoreCase("g") ? null : lerSeloPadrao(atual);
                         s.tipos().definirSeloPadrao(sessao, tipo.id(), novo);
                         t.linha("Selo padrão salvo.");
+                    }
+                    case "l" -> {
+                        TipoDeMateria tipo = escolher(tipos, "Número do tipo: ");
+                        boolean atual = s.tipos().comparaComLeis(sessao, tipo.id());
+                        t.linha(tipo.nome() + (atual ? " compara" : " não compara")
+                                + " a ementa com as leis do acervo ao protocolar (como nos Projetos de Lei).");
+                        String r = ler((atual ? "Desligar" : "Ligar") + " a comparação? (S/N): ");
+                        if (r.equalsIgnoreCase("s")) {
+                            s.tipos().definirComparaComLeis(sessao, tipo.id(), !atual);
+                            t.linha("Comparação com as leis " + (atual ? "desligada." : "ligada."));
+                        }
                     }
                     case "x" -> {
                         TipoDeMateria tipo = escolher(tipos, "Número do tipo: ");
@@ -831,7 +853,8 @@ public final class ConsoleDeTestes {
                         continue;
                     }
                     String ementa = r.ementa().get();
-                    tentar(() -> mostrarAnalise(s.semelhanca().analisar(sessao, ementa, null)));
+                    String tipoDoRascunho = r.tipoId().orElse(null);
+                    tentar(() -> mostrarAnalise(s.semelhanca().analisar(sessao, ementa, null, tipoDoRascunho)));
                 }
                 case "p" -> {
                     Materia m = null;
@@ -1687,6 +1710,28 @@ public final class ConsoleDeTestes {
         } else {
             mostrarSemelhancas(a.semelhancas());
         }
+        if (a.comparouLeis()) {
+            t.linha("Comparada também com " + a.leisComparadas() + (a.leisComparadas() == 1 ? " lei" : " leis")
+                    + " do acervo.");
+            if (a.leis().isEmpty()) {
+                t.linha("Nenhuma lei semelhante.");
+            } else {
+                mostrarLeisSemelhantes(a.leis());
+            }
+        }
+    }
+
+    private void mostrarLeisSemelhantes(List<LeiSemelhante> lista) {
+        t.linha("  LEIS DO ACERVO (não são matérias protocoladas):");
+        for (LeiSemelhante x : lista) {
+            t.linha(String.format("  %3d  %s - %s (%s; fonte: %s)", x.nota(), x.identificacao(), x.situacao(),
+                    x.jurisdicao(), x.fonte()));
+            t.linha("       " + x.ementa());
+            if (!x.emComum().isEmpty()) {
+                t.linha("       em comum: " + String.join(", ", x.emComum()));
+            }
+        }
+        t.linha("  (lei semelhante não significa que o projeto seja repetido; a análise é sua)");
     }
 
     private void mostrarSemelhancas(List<Semelhanca> lista) {
@@ -1740,11 +1785,19 @@ public final class ConsoleDeTestes {
     private Set<String> conferirSemelhancas(SemelhancasAConfirmar e) {
         t.linha();
         t.linha("ATENÇÃO: " + e.getMessage() + ".");
-        mostrarSemelhancas(e.semelhancas());
+        if (!e.semelhancas().isEmpty()) {
+            mostrarSemelhancas(e.semelhancas());
+        }
+        if (!e.leis().isEmpty()) {
+            mostrarLeisSemelhantes(e.leis());
+        }
         if (!t.perguntar("Você conferiu e quer seguir mesmo assim? (S/N): ").equalsIgnoreCase("s")) {
             return null;
         }
-        return e.semelhancas().stream().map(Semelhanca::materiaId).collect(Collectors.toSet());
+        Set<String> ids = new java.util.HashSet<>();
+        e.semelhancas().forEach(x -> ids.add(x.materiaId()));
+        e.leis().forEach(x -> ids.add(x.leiId()));
+        return ids;
     }
 
     private void resultado(FiltroDeMaterias filtro) {
@@ -2050,6 +2103,315 @@ public final class ConsoleDeTestes {
     }
 
     // ------------------------------------------------------------------ dados da Câmara
+
+    // ------------------------------------------------------------------ acervo de leis (§9)
+
+    private void menuAcervo() {
+        while (true) {
+            t.linha();
+            t.linha("--- ACERVO DE LEIS --- (local, colocado à mão; " + s.acervo().quantidade(sessao) + " leis)");
+            t.linha(" P  Pesquisar (palavras na ementa e no texto do PDF, tipo, ano, situação)");
+            t.linha(" L  Listar todas (mais novas primeiro)");
+            t.linha(" N  Cadastrar uma lei");
+            t.linha(" I  Importar planilha (CSV ou XLSX)");
+            t.linha(" M  Como montar a planilha");
+            t.linha(" 0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            if (op.equals("0") || op.isEmpty() || op.equals("-")) {
+                return;
+            }
+            tentar(() -> {
+                switch (op) {
+                    case "p" -> listarLeis(lerFiltroDeLeis());
+                    case "l" -> listarLeis(FiltroDeLeis.TODAS);
+                    case "n" -> cadastrarLei();
+                    case "i" -> importarPlanilhaDeLeis();
+                    case "m" -> modeloDePlanilha();
+                    default -> t.linha("Opção inválida.");
+                }
+            });
+        }
+    }
+
+    private FiltroDeLeis lerFiltroDeLeis() {
+        t.linha("(Enter deixa o filtro em branco; - desiste)");
+        String palavras = ler("Palavras: ");
+        boolean noTexto = palavras.isBlank() || !t.perguntar("Procurar também no texto do PDF das leis? (S/N) [S]: ")
+                .equalsIgnoreCase("n");
+        TipoNormativo tipo = lerTipoNormativo(null, true);
+        Integer numero = lerInteiroOpcional("Número: ");
+        Integer anoDe = lerInteiroOpcional("Ano, a partir de: ");
+        Integer anoAte = lerInteiroOpcional("Ano, até: ");
+        SituacaoDaLei situacao = lerSituacaoDaLei(null, true);
+        return new FiltroDeLeis(palavras, noTexto, tipo, numero, anoDe, anoAte, situacao);
+    }
+
+    private void listarLeis(FiltroDeLeis filtro) {
+        int pagina = 1;
+        while (true) {
+            ServicoDeAcervo.Pagina p = s.acervo().pesquisar(sessao, filtro, pagina);
+            t.linha();
+            t.linha(p.total() + (p.total() == 1 ? " lei encontrada" : " leis encontradas")
+                    + (p.total() > 0 ? " - página " + p.pagina() + " de " + p.paginas() : ""));
+            for (int i = 0; i < p.leis().size(); i++) {
+                Lei l = p.leis().get(i);
+                t.linha(String.format("  %2d) %s - %s%s", i + 1, l.identificacao(), l.dados().situacao().descricao(),
+                        l.pdf().isPresent() ? " - com PDF" : ""));
+                t.linha("      " + resumir(l.dados().ementa(), 110));
+                p.trecho(l.id()).ifPresent(tr -> t.linha("      no texto: " + tr));
+            }
+            if (p.total() == 0) {
+                return;
+            }
+            String op = t.perguntar("Número abre a lei; + próxima página; < anterior; Enter volta: ").strip();
+            if (op.isEmpty() || op.equals("-") || op.equals("0")) {
+                return;
+            }
+            if (op.equals("+")) {
+                pagina = Math.min(p.paginas(), pagina + 1);
+            } else if (op.equals("<")) {
+                pagina = Math.max(1, pagina - 1);
+            } else {
+                Lei escolhida = item(p.leis(), op);
+                tentar(() -> verLei(escolhida.id()));
+            }
+        }
+    }
+
+    private void verLei(String id) {
+        while (true) {
+            Optional<Lei> achada = s.acervo().buscar(sessao, id);
+            if (achada.isEmpty()) {
+                t.linha("A lei não está mais no acervo.");
+                return;
+            }
+            Lei l = achada.get();
+            t.linha();
+            t.linha("=== " + l.identificacao() + " === (LEI do acervo, não é matéria protocolada)");
+            ServicoDeAcervo.descrever(l).forEach((k, v) -> {
+                if (!k.equals("lei")) {
+                    t.linha("  " + k + ": " + v);
+                }
+            });
+            s.acervo().textoDoPdf(sessao, id).ifPresent(tx -> t.linha("  texto do PDF para a pesquisa: "
+                    + tx.descricao()));
+            s.acervo().caminhoDoPdf(sessao, id).ifPresent(c -> t.linha("  arquivo guardado: " + c));
+            t.linha("  cadastrada em " + DATA_HORA.format(l.cadastradaEm().atZone(s.calendario().fuso()))
+                    + ", alterada em " + DATA_HORA.format(l.alteradaEm().atZone(s.calendario().fuso())));
+            t.linha(" A  Alterar os dados   F  Anexar ou trocar o PDF   R  Retirar o PDF   X  Excluir   0  Voltar");
+            String op = t.perguntar("Opção: ").toLowerCase();
+            if (op.equals("0") || op.isEmpty() || op.equals("-")) {
+                return;
+            }
+            boolean[] excluida = {false};
+            tentar(() -> {
+                switch (op) {
+                    case "a" -> {
+                        DadosDaLei novos = lerDadosDaLei(l.dados());
+                        s.acervo().alterar(sessao, id, novos);
+                        t.linha("Lei alterada.");
+                    }
+                    case "f" -> {
+                        Path pdf = lerCaminho("Caminho do PDF da lei: ");
+                        s.acervo().anexarPdf(sessao, id, pdf);
+                        t.linha("PDF anexado. O texto foi lido para a pesquisa"
+                                + " (PDF digitalizado: faça o OCR em 13 > T).");
+                    }
+                    case "r" -> {
+                        t.linha("Retirar o PDF da lei? O arquivo continua na guarda interna.");
+                        if (confirmar()) {
+                            s.acervo().removerPdf(sessao, id);
+                            t.linha("PDF retirado.");
+                        }
+                    }
+                    case "x" -> {
+                        t.linha("Excluir a " + l.identificacao() + " do acervo? Os dados ficam na auditoria.");
+                        if (confirmar()) {
+                            s.acervo().excluir(sessao, id);
+                            t.linha("Lei excluída.");
+                            excluida[0] = true;
+                        }
+                    }
+                    default -> t.linha("Opção inválida.");
+                }
+            });
+            if (excluida[0]) {
+                return;
+            }
+        }
+    }
+
+    private void cadastrarLei() {
+        t.linha("(digite - em qualquer pergunta para desistir)");
+        DadosDaLei dados = lerDadosDaLei(null);
+        String resp = ler("Caminho do PDF da lei (opcional; Enter = sem PDF): ");
+        Path pdf = resp.isBlank() ? null : caminho(resp);
+        Lei l = s.acervo().cadastrar(sessao, dados, pdf);
+        t.linha("Cadastrada: " + l.identificacao() + (pdf == null ? "" : ", com PDF"));
+    }
+
+    /** @param atual {@code null} para uma lei nova; senão, Enter mantém cada valor */
+    private DadosDaLei lerDadosDaLei(DadosDaLei atual) {
+        if (atual != null) {
+            t.linha("(Enter mantém o valor atual)");
+        }
+        String padrao = atual != null ? atual.jurisdicao() : s.acervo().jurisdicaoPadrao(sessao).orElse("");
+        String jurisdicao = lerOuManter("Jurisdição [" + padrao + "]: ", padrao);
+        TipoNormativo tipo = lerTipoNormativo(atual == null ? null : atual.tipo(), false);
+        int numero = atual == null ? lerInteiroObrigatorio("Número: ")
+                : lerInteiro("Número [" + atual.numero() + "]: ", atual.numero());
+        int ano = atual == null ? lerInteiroObrigatorio("Ano: ") : lerInteiro("Ano [" + atual.ano() + "]: ", atual.ano());
+        String ementa = atual == null ? ler("Ementa: ") : lerOuManter("Ementa [" + resumir(atual.ementa(), 60) + "]: ",
+                atual.ementa());
+        LocalDate publicacao = lerDataDaLei("Data de publicação (dd/mm/aaaa; . = sem data)",
+                atual == null ? null : atual.publicacao());
+        SituacaoDaLei situacao = lerSituacaoDaLei(atual == null ? SituacaoDaLei.DESCONHECIDA : atual.situacao(), false);
+        String nota = lerTextoOpcional("Observação da situação (ex.: revogada pela Lei nº 50/2020)",
+                atual == null ? null : atual.notaDaSituacao());
+        String link = lerTextoOpcional("Link no portal oficial (https://...)", atual == null ? null : atual.link());
+        return new DadosDaLei(jurisdicao, tipo, numero, ano, ementa, publicacao, situacao, nota, link);
+    }
+
+    private int lerInteiroObrigatorio(String pergunta) {
+        while (true) {
+            Integer n = lerInteiroOpcional(pergunta);
+            if (n != null) {
+                return n;
+            }
+            t.linha("Informe um número.");
+        }
+    }
+
+    /** Enter mantém; "." apaga. */
+    private String lerTextoOpcional(String rotulo, String atual) {
+        String r = ler(rotulo + " [" + (atual == null ? "" : atual) + "]" + (atual == null ? "" : " (. apaga)") + ": ");
+        if (r.isEmpty()) {
+            return atual;
+        }
+        return r.equals(".") ? null : r;
+    }
+
+    private LocalDate lerDataDaLei(String rotulo, LocalDate atual) {
+        while (true) {
+            String r = ler(rotulo + " [" + (atual == null ? "" : atual.format(DATA)) + "]: ");
+            if (r.isEmpty()) {
+                return atual;
+            }
+            if (r.equals(".")) {
+                return null;
+            }
+            try {
+                return PlanilhaDeLeis.data(r);
+            } catch (ErroDeDominio e) {
+                t.linha("Formato esperado: dd/mm/aaaa (ex.: 05/03/2020).");
+            }
+        }
+    }
+
+    /** @param vazioPermitido Enter = nenhum (filtro) */
+    private TipoNormativo lerTipoNormativo(TipoNormativo atual, boolean vazioPermitido) {
+        TipoNormativo[] tipos = TipoNormativo.values();
+        StringBuilder b = new StringBuilder("Tipo:");
+        for (int i = 0; i < tipos.length; i++) {
+            b.append(' ').append(i + 1).append('=').append(tipos[i].nome());
+        }
+        t.linha(b.toString());
+        while (true) {
+            String r = ler("Tipo [" + (atual != null ? atual.nome() : vazioPermitido ? "todos" : "") + "]: ").strip();
+            if (r.isEmpty()) {
+                if (atual != null || vazioPermitido) {
+                    return atual;
+                }
+                continue;
+            }
+            Optional<TipoNormativo> tp = itemOpcional(List.of(tipos), r).or(() -> TipoNormativo.reconhecer(r));
+            if (tp.isPresent()) {
+                return tp.get();
+            }
+            t.linha("Escolha um número de 1 a " + tipos.length + ".");
+        }
+    }
+
+    private SituacaoDaLei lerSituacaoDaLei(SituacaoDaLei atual, boolean vazioPermitido) {
+        SituacaoDaLei[] sit = SituacaoDaLei.values();
+        StringBuilder b = new StringBuilder("Situação:");
+        for (int i = 0; i < sit.length; i++) {
+            b.append(' ').append(i + 1).append('=').append(sit[i].descricao());
+        }
+        t.linha(b.toString());
+        while (true) {
+            String r = ler("Situação [" + (atual != null ? atual.descricao() : vazioPermitido ? "todas" : "") + "]: ")
+                    .strip();
+            if (r.isEmpty()) {
+                return atual;
+            }
+            Optional<SituacaoDaLei> sl = itemOpcional(List.of(sit), r);
+            if (sl.isPresent()) {
+                return sl.get();
+            }
+            t.linha("Escolha um número de 1 a " + sit.length + ".");
+        }
+    }
+
+    private void modeloDePlanilha() {
+        t.linha();
+        t.linha("A primeira linha da planilha tem os nomes das colunas, em qualquer ordem:");
+        t.linha("  obrigatórias: tipo | número | ano | ementa");
+        t.linha("  opcionais:    publicação | situação | observação | link | jurisdição");
+        t.linha("Tipo: Lei (ou Lei Ordinária), Lei Complementar, Lei Orgânica, Emenda à Lei Orgânica,");
+        t.linha("      Decreto Legislativo, Resolução, Decreto (ou as siglas LO, LC, LOM, ELOM, DL, RES, DEC).");
+        t.linha("Número: 12, 1.234 ou 12/2020 (aí a coluna ano pode faltar). Publicação: dd/mm/aaaa.");
+        t.linha("Situação: vigente, revogada, revogada em parte, ou vazio (= situação não informada).");
+        t.linha("Jurisdição vazia: vale o município dos Dados da Câmara ("
+                + s.acervo().jurisdicaoPadrao(sessao).orElse("ainda não informado") + ").");
+        t.linha("CSV: separado por ponto e vírgula, vírgula ou tabulação, em UTF-8 ou no padrão do Excel.");
+        t.linha("Exemplo (CSV):");
+        t.linha("  tipo;número;ano;ementa;publicação;situação");
+        t.linha("  Lei;12;2020;Dispõe sobre a coleta seletiva de lixo.;10/03/2020;vigente");
+        t.linha("Antes de gravar, o sistema mostra o que cada linha vai virar; leis já cadastradas não são alteradas.");
+    }
+
+    private void importarPlanilhaDeLeis() {
+        Path arquivo = lerCaminho("Caminho da planilha (.xlsx ou .csv): ");
+        ServicoDeAcervo.Previa p = s.acervo().prever(sessao, arquivo);
+        t.linha();
+        t.linha("Prévia de " + p.arquivo() + " (nada foi gravado ainda):");
+        for (ServicoDeAcervo.Destino d : ServicoDeAcervo.Destino.values()) {
+            long n = p.quantas(d);
+            if (n > 0) {
+                t.linha(String.format("  %5d  %s", n, d.descricao()));
+            }
+        }
+        if (!p.colunasIgnoradas().isEmpty()) {
+            t.linha("  Colunas não reconhecidas (ignoradas): " + String.join(", ", p.colunasIgnoradas()));
+        }
+        int mostradas = 0;
+        for (ServicoDeAcervo.LinhaDaPrevia l : p.linhas()) {
+            if (l.destino() == ServicoDeAcervo.Destino.ERRO || l.destino() == ServicoDeAcervo.Destino.DIVERGENTE) {
+                if (mostradas++ == 20) {
+                    t.linha("  ... (mais linhas com erro ou divergência)");
+                    break;
+                }
+                t.linha("  linha " + l.linha() + ": " + (l.destino() == ServicoDeAcervo.Destino.ERRO ? l.detalhe()
+                        : l.detalhe() + " já está no acervo com outros dados:"));
+                l.diferencas().forEach((campo, v) -> t.linha("      " + campo + ": no acervo \"" + v[0]
+                        + "\"; na planilha \"" + v[1] + "\""));
+            }
+        }
+        long novas = p.quantas(ServicoDeAcervo.Destino.NOVA);
+        if (novas == 0) {
+            t.linha("Nenhuma lei nova para cadastrar.");
+            return;
+        }
+        if (!t.perguntar("Cadastrar as " + novas + (novas == 1 ? " lei nova" : " leis novas") + "? (S/N): ")
+                .equalsIgnoreCase("s")) {
+            t.linha("Nada foi gravado.");
+            return;
+        }
+        int gravadas = s.acervo().importar(sessao, p);
+        t.linha(gravadas + (gravadas == 1 ? " lei cadastrada." : " leis cadastradas.")
+                + " A importação fica na auditoria.");
+    }
 
     private void menuDadosDaCamara() {
         while (true) {

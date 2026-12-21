@@ -84,6 +84,7 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
         private RepositorioDeVetores vetores;
         private RepositorioDeTextos textos;
         private RepositorioDeRecuperacao recuperacao;
+        private gestormaterias.aplicacao.portas.RepositorioDeLeis leis;
 
         RepositoriosSqlite(Connection c) {
             this.c = c;
@@ -215,6 +216,14 @@ public final class UnidadeDeTrabalhoSqlite implements UnidadeDeTrabalho {
                 textos = new RepositorioDeTextosSqlite(c);
             }
             return textos;
+        }
+
+        @Override
+        public gestormaterias.aplicacao.portas.RepositorioDeLeis leis() {
+            if (leis == null) {
+                leis = new RepositorioDeLeisSqlite(c);
+            }
+            return leis;
         }
 
         @Override

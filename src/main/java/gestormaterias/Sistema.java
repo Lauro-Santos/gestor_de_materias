@@ -78,7 +78,8 @@ public final class Sistema implements AutoCloseable {
                     new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                     new ExportadorDeRelatoriosEmArquivo(), new BackupEmZip(banco, pastaDeDados),
                     new gestormaterias.infraestrutura.texto.RadicalRslp(), null,
-                    new OcrTesseract(pastaDeDados.resolve(PASTA_DO_OCR))),
+                    new OcrTesseract(pastaDeDados.resolve(PASTA_DO_OCR)),
+                    new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi()),
                     pastaDeDados, restauracao);
         } catch (RuntimeException e) {
             trava.close();

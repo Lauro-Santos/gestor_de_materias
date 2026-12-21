@@ -52,5 +52,7 @@ public interface UnidadeDeTrabalho {
         RepositorioDeTextos textos();
 
         RepositorioDeRecuperacao recuperacao();
+
+        RepositorioDeLeis leis();
     }
 }

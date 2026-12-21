@@ -13,6 +13,8 @@ public enum Permissao {
     GERIR_CADASTROS("cadastrar e alterar tipos de matéria e autores"),
     /** Exportar relatórios; verificar e restaurar a pasta externa. */
     EXPORTAR("exportar relatórios; verificar e restaurar a pasta externa"),
+    /** Cadastrar, alterar, importar e excluir leis do acervo local (§9). */
+    GERIR_ACERVO("cadastrar, importar e alterar leis do acervo"),
     /** Ainda sem operação correspondente: entra com o módulo de selos. */
     CONFIGURAR_SELOS("configurar selos");
 

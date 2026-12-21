@@ -54,7 +54,8 @@ public record Servicos(
         ServicoDePesquisa pesquisa,
         ServicoDeRelatorios relatorios,
         ServicoDeBackup backup,
-        ServicoDeSemelhanca semelhanca) {
+        ServicoDeSemelhanca semelhanca,
+        gestormaterias.aplicacao.acervo.ServicoDeAcervo acervo) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
@@ -82,6 +83,16 @@ public record Servicos(
             GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
             ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
             ReconhecedorDeTexto ocr) {
+        return montar(uow, relogio, calendario, senhas, armazem, analisador, gerador, validador, externos, exportador,
+                copias, radical, modelo, ocr, gestormaterias.aplicacao.portas.LeitorDePlanilhas.AUSENTE);
+    }
+
+    /** @param planilhas leitor das planilhas de leis do acervo (§9) */
+    public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
+            ReconhecedorDeTexto ocr, gestormaterias.aplicacao.portas.LeitorDePlanilhas planilhas) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         PreparadorDeTexto preparador = new PreparadorDeTexto(radical);
         List<MetodoDeComparacao> metodos = new ArrayList<>(List.of(new ComparacaoLexica(preparador)));
@@ -107,6 +118,7 @@ public record Servicos(
                 pesquisa,
                 new ServicoDeRelatorios(uow, relogio, calendario, acesso, pesquisa, exportador),
                 new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias, PoliticaDeBackup.PADRAO),
-                semelhanca);
+                semelhanca,
+                new gestormaterias.aplicacao.acervo.ServicoDeAcervo(uow, relogio, acesso, recepcao, planilhas));
     }
 }
