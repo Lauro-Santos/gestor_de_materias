@@ -35,6 +35,30 @@ final class Jdbc {
         return valor == null ? null : INSTANTE.format(valor);
     }
 
+    /** Se a consulta (com um parâmetro, repetível como {@code ?1}) devolve alguma linha. */
+    static boolean existe(java.sql.Connection c, String sql, String parametro) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, parametro);
+            try (java.sql.ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new ErroDePersistencia("falha na consulta", e);
+        }
+    }
+
+    /** Exclui exatamente uma linha pelo id. */
+    static void excluir(java.sql.Connection c, String sql, String id) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, id);
+            if (ps.executeUpdate() != 1) {
+                throw new ErroDePersistencia("registro não encontrado: " + id, null);
+            }
+        } catch (SQLException e) {
+            throw new ErroDePersistencia("falha ao excluir", e);
+        }
+    }
+
     static Instant instante(String s) {
         return s == null ? null : Instant.parse(s);
     }

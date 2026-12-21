@@ -134,6 +134,8 @@ class InterrupcaoTest {
         Sessao adm = s.identidade().entrar(ADMIN, SENHA);
         int exercicio = s.materias().exercicioAtual();
         s.materias().confirmarExercicio(adm, exercicio);
+        s.instituicao().alterar(adm, new gestormaterias.dominio.instituicao.DadosInstitucionais(
+                "Câmara Municipal de Teste", null, null, null, null, null, java.util.Set.of()));
         String pl = s.tipos().cadastrar(adm, "Projeto de Lei", "PL", null).id();
         s.tipos().cadastrar(adm, "Requerimento", "REQ", null);
         String ana = s.autores().cadastrar(adm, exercicio, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();

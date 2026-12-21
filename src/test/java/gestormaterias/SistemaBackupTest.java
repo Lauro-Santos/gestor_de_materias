@@ -45,6 +45,8 @@ class SistemaBackupTest {
                 new NovaConta("admin", "Administradora", SENHA));
         Sessao adm = s.identidade().entrar("admin", SENHA);
         s.materias().confirmarExercicio(adm, s.materias().exercicioAtual()); // primeiro protocolo do ano (§2)
+        s.instituicao().alterar(adm, new gestormaterias.dominio.instituicao.DadosInstitucionais(
+                "Câmara Municipal de Teste", null, null, null, null, null, java.util.Set.of()));
         return adm;
     }
 

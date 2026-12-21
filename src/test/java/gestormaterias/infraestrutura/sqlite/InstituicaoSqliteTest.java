@@ -2,7 +2,6 @@ package gestormaterias.infraestrutura.sqlite;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -60,7 +59,7 @@ class InstituicaoSqliteTest {
     @BeforeEach
     void preparar() {
         banco = pasta.resolve("dados").resolve("protocolo.db");
-        amb = Ambiente.abrir(banco, agora::get);
+        amb = Ambiente.abrirSemDadosDaCamara(banco, agora::get);
         adm = amb.adm;
         inst = amb.s.instituicao();
         rascunhos = amb.s.rascunhos();
@@ -128,15 +127,16 @@ class InstituicaoSqliteTest {
 
     @Test
     void seloMostraOsCamposEscolhidos() throws Exception {
-        VersaoDaMateria antes = protocolar(Pdfs.criar(pasta.resolve("Antes.pdf"), 1, "antes")).vigente();
-        assertNull(antes.dadosInstitucionaisId());
-        assertFalse(textoProtocolado(antes).contains(CAMARA));
+        // Sem os Dados da Câmara o protocolo é recusado (§12, APROVADO em 2026-12-21), sem consumir número.
+        ErroDeDominio semDados = assertThrows(ErroDeDominio.class,
+                () -> protocolar(Pdfs.criar(pasta.resolve("Antes.pdf"), 1, "antes")));
+        assertTrue(semDados.getMessage().contains("Dados da Câmara"), semDados.getMessage());
 
         RegistroInstitucional reg = inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO, CampoDoSelo.CNPJ)));
         VersaoDaMateria v = protocolar(Pdfs.criar(pasta.resolve("Depois.pdf"), 2, "depois")).vigente();
         assertEquals(reg.id(), v.dadosInstitucionaisId());
         String t = textoProtocolado(v);
-        assertTrue(t.contains(CAMARA + " | CNPJ 11.222.333/0001-81 | PROTOCOLO GERAL Nº 002/2026 | PL 002/2026"), t);
+        assertTrue(t.contains(CAMARA + " | CNPJ 11.222.333/0001-81 | PROTOCOLO GERAL Nº 001/2026 | PL 001/2026"), t);
         assertFalse(t.contains("Secretaria Legislativa"), "departamento não escolhido para o selo");
     }
 
@@ -193,7 +193,7 @@ class InstituicaoSqliteTest {
         inst.alterar(adm, dados(CAMARA, Set.of(CampoDoSelo.INSTITUICAO)).comLogo(logo.com(LogoDoSelo.Cor.CINZA_CLARO, LogoDoSelo.Lado.DIREITA, 80)));
 
         // reaberto do disco, sem o cache do serviço
-        amb = Ambiente.abrir(banco, agora::get);
+        amb = Ambiente.abrirSemDadosDaCamara(banco, agora::get);
         assertEquals(LogoDoSelo.Cor.CINZA_CLARO, amb.s.instituicao().vigente(amb.adm).orElseThrow().dados().logo().cor());
 
         List<EventoDeAuditoria> ev = amb.s.auditoria().listar(amb.adm,

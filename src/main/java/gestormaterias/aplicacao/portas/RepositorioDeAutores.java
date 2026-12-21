@@ -14,4 +14,10 @@ public interface RepositorioDeAutores {
     Optional<Autor> homonimo(int exercicio, String nome, String ignorarId);
 
     void salvar(Autor autor);
+
+    /** Se o autor já foi usado em rascunho (mesmo descartado), versão de matéria ou cópia para outro exercício. */
+    boolean usado(String autorId);
+
+    /** Exclui um autor nunca usado (o banco recusa se tiver sido usado). */
+    void excluir(String autorId);
 }

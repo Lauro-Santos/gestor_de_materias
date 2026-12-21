@@ -14,4 +14,16 @@ public interface RepositorioDeTipos {
     Optional<TipoDeMateria> conflitante(String nome, String sigla, String ignorarId);
 
     void salvar(TipoDeMateria tipo);
+
+    /** Selo com que o rascunho do tipo começa; vazio: o padrão geral. */
+    Optional<gestormaterias.dominio.selo.ConfiguracaoDoSelo> seloPadrao(String tipoId);
+
+    /** @param selo {@code null} volta ao padrão geral */
+    void definirSeloPadrao(String tipoId, gestormaterias.dominio.selo.ConfiguracaoDoSelo selo, java.time.Instant em);
+
+    /** Se o tipo já foi usado em rascunho (mesmo descartado), versão de matéria ou numeração. */
+    boolean usado(String tipoId);
+
+    /** Exclui um tipo nunca usado (o banco recusa se tiver sido usado). */
+    void excluir(String tipoId);
 }

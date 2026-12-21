@@ -166,12 +166,15 @@ class CadastrosSqliteTest {
         }
 
         @Test
-        void naoExcluiNemMudaExercicio() {
-            tipos.cadastrar(adm, "Projeto de Lei", "PL", null);
-            autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA);
-            assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM tipos_materia"))
+        void naoExcluiUsadosNemMudaExercicio() {
+            // Desde a V17, só cadastro nunca usado pode ser excluído (APROVADO em 2026-12-21).
+            String pl = tipos.cadastrar(adm, "Projeto de Lei", "PL", null).id();
+            String a = autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA).id();
+            autores.copiar(adm, List.of(a), 2027); // o autor passa a ser usado
+            amb.s.materias().protocolar(adm, pl, "Dispõe sobre a praça", List.of(a)); // o tipo também
+            assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM tipos_materia WHERE id = '" + pl + "'"))
                     .getMessage().contains("desative"));
-            assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM autores"))
+            assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM autores WHERE id = '" + a + "'"))
                     .getMessage().contains("desative"));
             assertTrue(assertThrows(SQLException.class, () -> sql("UPDATE autores SET exercicio = 2027"))
                     .getMessage().contains("imutáveis"));

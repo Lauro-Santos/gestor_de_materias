@@ -126,6 +126,7 @@ public final class ServicoDeMaterias {
             Instant agora = relogio.agora();
             ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
             ConferenciaDoRelogio.exigirExercicioConfirmado(r, agora, calendario);
+            exigirDadosDaCamara(r);
             exigirAutoresDoExercicio(r, ra.autorIds(), calendario.exercicioDe(agora));
             return ra;
         });
@@ -164,6 +165,7 @@ public final class ServicoDeMaterias {
             Instant agora = relogio.agora();
             ConferenciaDoRelogio.exigirRelogioCoerente(r, agora, calendario);
             ConferenciaDoRelogio.exigirExercicioConfirmado(r, agora, calendario);
+            exigirDadosDaCamara(r);
             int exercicio = calendario.exercicioDe(agora);
             TipoDeMateria tipo = validarTipo(r, tipoId);
             List<AutorDaVersao> autores = validarAutores(r, autorIds, exercicio, List.of());
@@ -325,6 +327,17 @@ public final class ServicoDeMaterias {
             acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
             return ConferenciaDoRelogio.precisaConfirmar(r, calendario.exercicioDe(relogio.agora()));
         });
+    }
+
+    /**
+     * Dados da Câmara obrigatórios para protocolar (§12, APROVADO em 2026-12-21): sem eles, o selo
+     * e o comprovante sairiam sem o nome da instituição. Município, UF e CNPJ continuam opcionais.
+     */
+    private static void exigirDadosDaCamara(Repositorios r) {
+        if (r.instituicao().vigente().isEmpty()) {
+            throw new ErroDeDominio("preencha os Dados da Câmara (pelo menos o nome da instituição) antes de "
+                    + "protocolar; o administrador ou o suporte faz isso em Dados da Câmara");
+        }
     }
 
     /** @throws AutoresDeOutroExercicio se algum autor do rascunho não for do exercício atual */

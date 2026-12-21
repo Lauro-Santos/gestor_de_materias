@@ -71,6 +71,20 @@ final class RepositorioDeAutoresSqlite implements RepositorioDeAutores {
     }
 
     @Override
+    public boolean usado(String autorId) {
+        return Jdbc.existe(c, """
+                SELECT 1 WHERE EXISTS (SELECT 1 FROM versao_autores WHERE autor_id = ?1)
+                            OR EXISTS (SELECT 1 FROM rascunho_autores WHERE autor_id = ?1)
+                            OR EXISTS (SELECT 1 FROM autores WHERE copiado_de = ?1)
+                """, autorId);
+    }
+
+    @Override
+    public void excluir(String autorId) {
+        Jdbc.excluir(c, "DELETE FROM autores WHERE id = ?", autorId);
+    }
+
+    @Override
     public void salvar(Autor a) {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO autores (id, exercicio, nome, nome_chave, natureza, ativo, copiado_de, criado_em, alterado_em)

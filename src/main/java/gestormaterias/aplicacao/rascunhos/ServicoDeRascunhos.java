@@ -2,6 +2,7 @@ package gestormaterias.aplicacao.rascunhos;
 
 import static gestormaterias.aplicacao.auditoria.Auditor.campos;
 
+import gestormaterias.aplicacao.cadastros.ServicoDeTipos;
 import gestormaterias.aplicacao.auditoria.Auditor;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
@@ -21,6 +22,7 @@ import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.rascunhos.Rascunho;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -114,7 +116,19 @@ public final class ServicoDeRascunhos {
                     throw new RegistroInexistente("autor não encontrado");
                 }
             }
-            ra.atualizar(tipoId, ementa, autorIds, relogio.agora());
+            // Selo padrão por tipo (§4, APROVADO em 2026-12-21): ao escolher ou trocar o tipo, o
+            // rascunho passa ao selo padrão do novo tipo, se o selo ainda não foi ajustado (igual
+            // ao padrão do tipo anterior). Ajuste feito pela pessoa é mantido.
+            String novoTipo = tipoId == null || tipoId.isBlank() ? null : tipoId;
+            String tipoAnterior = ra.tipoId().orElse(null);
+            boolean trocaDoSelo = !Objects.equals(novoTipo, tipoAnterior)
+                    && ra.selo().equals(ServicoDeTipos.seloPadrao(r, tipoAnterior));
+            Instant agora = relogio.agora();
+            ra.atualizar(tipoId, ementa, autorIds, agora);
+            if (trocaDoSelo) {
+                int paginas = r.documentos().buscar(ra.documentoHash()).orElseThrow().paginas();
+                ra.definirSelo(ServicoDeTipos.seloPadrao(r, novoTipo), paginas, agora);
+            }
             r.rascunhos().salvar(ra);
             return ra;
         });

@@ -8,6 +8,8 @@ import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.Relogio;
 import gestormaterias.aplicacao.portas.RepositorioDeTipos;
 import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.aplicacao.portas.UnidadeDeTrabalho;
+import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.RegistroDuplicado;
 import gestormaterias.dominio.RegistroInexistente;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
@@ -15,6 +17,7 @@ import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
+import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -80,6 +83,70 @@ public final class ServicoDeTipos {
             auditor.registrar(r, ator, ativo ? AcaoAuditada.TIPO_ATIVADO : AcaoAuditada.TIPO_DESATIVADO,
                     ObjetoAuditado.TIPO_DE_MATERIA, t.id(), null, campos("nome", t.nome()), null);
             return t;
+        });
+    }
+
+    /**
+     * Selo com que os rascunhos do tipo começam (§4, APROVADO em 2026-12-21): o do tipo, se
+     * definido; senão, o padrão geral.
+     */
+    public ConfiguracaoDoSelo seloPadrao(Sessao sessao, String id) {
+        return uow.ler(r -> {
+            acesso.operante(r, sessao);
+            obter(r.tipos(), id);
+            return seloPadrao(r, id);
+        });
+    }
+
+    /** Selo padrão do tipo, ou o geral; {@code tipoId} nulo: o geral. */
+    public static ConfiguracaoDoSelo seloPadrao(UnidadeDeTrabalho.Repositorios r, String tipoId) {
+        return tipoId == null ? ConfiguracaoDoSelo.PADRAO : r.tipos().seloPadrao(tipoId).orElse(ConfiguracaoDoSelo.PADRAO);
+    }
+
+    /**
+     * Define o modelo, a posição e a escala com que os rascunhos do tipo começam. Sem ajustes por
+     * página: o número de páginas varia de um PDF para outro. {@code null} volta ao padrão geral.
+     * Não altera rascunhos já ajustados nem matérias protocoladas.
+     */
+    public void definirSeloPadrao(Sessao sessao, String id, ConfiguracaoDoSelo selo) {
+        if (selo != null && !selo.ajustes().isEmpty()) {
+            throw new ErroDeDominio("o selo padrão do tipo não pode ter ajustes por página");
+        }
+        uow.executar(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.GERIR_CADASTROS);
+            TipoDeMateria t = obter(r.tipos(), id);
+            ConfiguracaoDoSelo antes = seloPadrao(r, id);
+            ConfiguracaoDoSelo depois = selo == null ? ConfiguracaoDoSelo.PADRAO : selo;
+            if (antes.equals(depois) && r.tipos().seloPadrao(id).isPresent() == (selo != null)) {
+                return null;
+            }
+            r.tipos().definirSeloPadrao(id, selo, relogio.agora());
+            auditor.registrar(r, ator, AcaoAuditada.TIPO_ALTERADO, ObjetoAuditado.TIPO_DE_MATERIA, t.id(),
+                    campos("selo padrão", antes.descricao()),
+                    campos("selo padrão", selo == null ? "padrão geral: " + depois.descricao() : depois.descricao()),
+                    null);
+            return null;
+        });
+    }
+
+    /**
+     * Exclui um tipo cadastrado por engano e nunca usado (APROVADO em 2026-12-21): só administrador
+     * ou suporte; usado uma vez (rascunho, mesmo descartado, matéria ou numeração), só desativa. Os
+     * dados apagados ficam na auditoria.
+     */
+    public void excluir(Sessao sessao, String id) {
+        uow.executar(r -> {
+            Usuario ator = acesso.exigirGestor(r, sessao);
+            TipoDeMateria t = obter(r.tipos(), id);
+            if (r.tipos().usado(id)) {
+                throw new ErroDeDominio("o tipo \"" + t.nome() + "\" já foi usado e não pode ser excluído; desative-o");
+            }
+            Map<String, String> antes = descrever(t);
+            r.tipos().seloPadrao(id).ifPresent(s -> antes.put("selo padrão", s.descricao()));
+            r.tipos().excluir(id);
+            auditor.registrar(r, ator, AcaoAuditada.TIPO_EXCLUIDO, ObjetoAuditado.TIPO_DE_MATERIA, id, antes, null,
+                    null);
+            return null;
         });
     }
 

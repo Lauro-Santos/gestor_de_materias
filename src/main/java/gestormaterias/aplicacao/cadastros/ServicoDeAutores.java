@@ -123,6 +123,25 @@ public final class ServicoDeAutores {
         });
     }
 
+    /**
+     * Exclui um autor cadastrado por engano e nunca usado (APROVADO em 2026-12-21): só
+     * administrador ou suporte; usado uma vez (rascunho, mesmo descartado, matéria, ou copiado
+     * para outro exercício), só desativa. Os dados apagados ficam na auditoria.
+     */
+    public void excluir(Sessao sessao, String id) {
+        uow.executar(r -> {
+            Usuario ator = acesso.exigirGestor(r, sessao);
+            Autor a = obter(r.autores(), id);
+            if (r.autores().usado(id)) {
+                throw new ErroDeDominio("o autor \"" + a.nome() + "\" já foi usado e não pode ser excluído; desative-o");
+            }
+            Map<String, String> antes = descrever(a);
+            r.autores().excluir(id);
+            auditor.registrar(r, ator, AcaoAuditada.AUTOR_EXCLUIDO, ObjetoAuditado.AUTOR, id, antes, null, null);
+            return null;
+        });
+    }
+
     private static Map<String, String> descrever(Autor a) {
         return campos("nome", a.nome(), "natureza", a.natureza() == NaturezaAutor.PESSOA ? "pessoa" : "órgão",
                 "exercício", String.valueOf(a.exercicio()));

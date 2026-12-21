@@ -34,6 +34,10 @@ final class Ambiente {
     /** Senha de todas as contas criadas por este ambiente. */
     static final String SENHA = "senha-de-teste-1";
     static final String SENHA_TEMPORARIA = "temporaria-123";
+    /** Dados da Câmara fictícios gravados ao criar o ambiente. */
+    static final gestormaterias.dominio.instituicao.DadosInstitucionais DADOS_DE_TESTE =
+            new gestormaterias.dominio.instituicao.DadosInstitucionais("Câmara Municipal de Teste", null, null, null,
+                    null, null, java.util.Set.of());
 
     final BancoSqlite banco;
     final UnidadeDeTrabalhoSqlite uow;
@@ -59,6 +63,16 @@ final class Ambiente {
 
     /** Com um modelo de IA (falso, nos testes) para a comparação semântica das ementas. */
     static Ambiente abrir(Path arquivo, Relogio relogio, gestormaterias.aplicacao.portas.ModeloDeVetores modelo) {
+        return abrir(arquivo, relogio, modelo, true);
+    }
+
+    /** Sem os Dados da Câmara, para os testes do próprio cadastro (protocolo recusado até preenchê-los). */
+    static Ambiente abrirSemDadosDaCamara(Path arquivo, Relogio relogio) {
+        return abrir(arquivo, relogio, null, false);
+    }
+
+    private static Ambiente abrir(Path arquivo, Relogio relogio, gestormaterias.aplicacao.portas.ModeloDeVetores modelo,
+            boolean comDadosDaCamara) {
         BancoSqlite banco = BancoSqlite.abrir(arquivo);
         UnidadeDeTrabalhoSqlite uow = new UnidadeDeTrabalhoSqlite(banco);
         ArmazemEmPasta armazem = armazem(arquivo.toAbsolutePath().getParent().resolve("documentos"));
@@ -74,6 +88,11 @@ final class Ambiente {
         // faria; os testes da virada do ano e do relógio fazem a confirmação eles mesmos.
         if (s.materias().precisaConfirmarExercicio(adm)) {
             s.materias().confirmarExercicio(adm, s.materias().exercicioAtual());
+        }
+        // Dados da Câmara são obrigatórios para protocolar (§12); os testes da instituição
+        // conferem o próprio cadastro a partir deste.
+        if (comDadosDaCamara && s.instituicao().vigente(adm).isEmpty()) {
+            s.instituicao().alterar(adm, DADOS_DE_TESTE);
         }
         return new Ambiente(banco, uow, s, s.identidade().entrar("suporte", SENHA), adm, armazem);
     }

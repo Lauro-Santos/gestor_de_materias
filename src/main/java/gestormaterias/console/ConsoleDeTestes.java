@@ -398,7 +398,8 @@ public final class ConsoleDeTestes {
             t.linha("--- TIPOS DE MATÉRIA ---");
             List<TipoDeMateria> tipos = s.tipos().listar(sessao, true);
             mostrarTipos(tipos);
-            t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   0  voltar");
+            t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   s  selo padrão");
+            t.linha(" x  excluir (só nunca usado; administrador ou suporte)   0  voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             if (op.equals("0") || op.isEmpty()) {
                 return;
@@ -427,6 +428,28 @@ public final class ConsoleDeTestes {
                         TipoDeMateria tipo = escolher(tipos, "Número do tipo: ");
                         TipoDeMateria r = s.tipos().ativar(sessao, tipo.id(), !tipo.ativo());
                         t.linha((r.ativo() ? "Ativado: " : "Desativado: ") + r.nome());
+                    }
+                    case "s" -> {
+                        TipoDeMateria tipo = escolher(tipos, "Número do tipo: ");
+                        ConfiguracaoDoSelo atual = s.tipos().seloPadrao(sessao, tipo.id());
+                        t.linha("Selo padrão de " + tipo.nome() + ": " + atual.modelo().descricao()
+                                + ", posição " + atual.padrao().codigo());
+                        t.linha("(cada rascunho deste tipo começa com este selo; dá para ajustar no rascunho)");
+                        t.linha("Digite G para voltar ao selo geral (" + ConfiguracaoDoSelo.PADRAO.modelo().descricao()
+                                + ", " + ConfiguracaoDoSelo.PADRAO.padrao().codigo() + ") ou Enter para escolher.");
+                        String resp = ler("Opção: ");
+                        ConfiguracaoDoSelo novo = resp.equalsIgnoreCase("g") ? null : lerSeloPadrao(atual);
+                        s.tipos().definirSeloPadrao(sessao, tipo.id(), novo);
+                        t.linha("Selo padrão salvo.");
+                    }
+                    case "x" -> {
+                        TipoDeMateria tipo = escolher(tipos, "Número do tipo: ");
+                        t.linha("Excluir " + descreverTipo(tipo) + "? A exclusão fica registrada na auditoria.");
+                        if (!confirmar()) {
+                            throw new Desistencia();
+                        }
+                        s.tipos().excluir(sessao, tipo.id());
+                        t.linha("Excluído: " + tipo.nome());
                     }
                     default -> t.linha("Opção inválida.");
                 }
@@ -459,7 +482,7 @@ public final class ConsoleDeTestes {
             List<Autor> autores = s.autores().listar(sessao, exercicio, true);
             mostrarAutores(autores);
             t.linha(" c  cadastrar   a  alterar   d  ativar/desativar   p  copiar de outro exercício");
-            t.linha(" e  trocar o exercício exibido   0  voltar");
+            t.linha(" x  excluir (só nunca usado; administrador ou suporte)   e  trocar o exercício exibido   0  voltar");
             String op = t.perguntar("Opção: ").toLowerCase();
             if (op.equals("0") || op.isEmpty()) {
                 return;
@@ -492,6 +515,15 @@ public final class ConsoleDeTestes {
                         Autor autor = escolher(autores, "Número do autor: ");
                         Autor r = s.autores().ativar(sessao, autor.id(), !autor.ativo());
                         t.linha((r.ativo() ? "Ativado: " : "Desativado: ") + r.nome());
+                    }
+                    case "x" -> {
+                        Autor autor = escolher(autores, "Número do autor: ");
+                        t.linha("Excluir " + descreverAutor(autor) + "? A exclusão fica registrada na auditoria.");
+                        if (!confirmar()) {
+                            throw new Desistencia();
+                        }
+                        s.autores().excluir(sessao, autor.id());
+                        t.linha("Excluído: " + autor.nome());
                     }
                     case "p" -> copiarAutores(ex);
                     default -> t.linha("Opção inválida.");
@@ -755,6 +787,20 @@ public final class ConsoleDeTestes {
         Rascunho salvo = s.rascunhos().salvar(sessao, r.id(), tipoId, ementa, autorIds);
         t.linha("Rascunho salvo.");
         return salvo;
+    }
+
+    /** Modelo e posição do selo padrão de um tipo (sem ajustes por página, que dependem do PDF). */
+    private ConfiguracaoDoSelo lerSeloPadrao(ConfiguracaoDoSelo atual) {
+        t.linha("(Enter mantém o valor atual; digite - para desistir)");
+        ModeloDeSelo[] modelos = ModeloDeSelo.values();
+        for (int i = 0; i < modelos.length; i++) {
+            t.linha("   " + (i + 1) + ") " + modelos[i].descricao());
+        }
+        String respModelo = ler("Modelo [" + atual.modelo().descricao() + "]: ");
+        ConfiguracaoDoSelo cfg = respModelo.isEmpty() ? atual : atual.comModelo(item(List.of(modelos), respModelo));
+        t.linha("Posição célula:rotação:escala (1 2 3 topo, 4 5 6 meio, 7 8 9 base; ex.: 3, 4:90, 9:0:80)");
+        String respPos = ler("Posição [" + cfg.padrao().codigo() + "]: ");
+        return respPos.isEmpty() ? cfg : cfg.comPadrao(PosicaoDoSelo.ler(respPos));
     }
 
     /** Pergunta modelo, posição de todas as páginas e ajustes individuais; Enter mantém. */

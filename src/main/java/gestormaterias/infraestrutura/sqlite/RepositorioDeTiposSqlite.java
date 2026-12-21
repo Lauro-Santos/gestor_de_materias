@@ -51,6 +51,49 @@ final class RepositorioDeTiposSqlite implements RepositorioDeTipos {
     }
 
     @Override
+    public Optional<gestormaterias.dominio.selo.ConfiguracaoDoSelo> seloPadrao(String tipoId) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT selo_padrao FROM tipos_materia WHERE id = ?")) {
+            ps.setString(1, tipoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                String v = rs.next() ? rs.getString(1) : null;
+                return Optional.ofNullable(v).map(gestormaterias.dominio.selo.ConfiguracaoDoSelo::ler);
+            }
+        } catch (SQLException e) {
+            throw new ErroDePersistencia("falha ao ler o selo padrão do tipo", e);
+        }
+    }
+
+    @Override
+    public void definirSeloPadrao(String tipoId, gestormaterias.dominio.selo.ConfiguracaoDoSelo selo,
+            java.time.Instant em) {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE tipos_materia SET selo_padrao = ?, alterado_em = ? WHERE id = ?")) {
+            ps.setString(1, selo == null ? null : selo.codigo());
+            Jdbc.instante(ps, 2, em);
+            ps.setString(3, tipoId);
+            if (ps.executeUpdate() != 1) {
+                throw new ErroDePersistencia("tipo de matéria não encontrado: " + tipoId, null);
+            }
+        } catch (SQLException e) {
+            throw new ErroDePersistencia("falha ao gravar o selo padrão do tipo", e);
+        }
+    }
+
+    @Override
+    public boolean usado(String tipoId) {
+        return Jdbc.existe(c, """
+                SELECT 1 WHERE EXISTS (SELECT 1 FROM materia_versoes WHERE tipo_id = ?1)
+                            OR EXISTS (SELECT 1 FROM rascunhos WHERE tipo_id = ?1)
+                            OR EXISTS (SELECT 1 FROM sequencias WHERE tipo_id = ?1)
+                """, tipoId);
+    }
+
+    @Override
+    public void excluir(String tipoId) {
+        Jdbc.excluir(c, "DELETE FROM tipos_materia WHERE id = ?", tipoId);
+    }
+
+    @Override
     public void salvar(TipoDeMateria t) {
         try (PreparedStatement ps = c.prepareStatement("""
                 INSERT INTO tipos_materia (id, nome, nome_chave, sigla, sigla_chave, descricao, ativo, criado_em, alterado_em)
