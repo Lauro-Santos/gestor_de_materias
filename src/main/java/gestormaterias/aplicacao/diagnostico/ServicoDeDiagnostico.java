@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
  * suporte. A execução fica na auditoria, com o resumo.
  */
 public final class ServicoDeDiagnostico {
+    private final gestormaterias.aplicacao.portas.RegistroTecnico registro;
     /** Abaixo disso de espaço livre, aviso; abaixo de {@link #DISCO_CRITICO}, problema (REFERÊNCIA). */
     public static final long DISCO_BAIXO = 1024L * 1024 * 1024;
     public static final long DISCO_CRITICO = 200L * 1024 * 1024;
@@ -112,7 +113,8 @@ public final class ServicoDeDiagnostico {
     public ServicoDeDiagnostico(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             ControleDeAcesso acesso, InspecaoTecnica inspecao, ServicoDeIdentidade identidade,
             ServicoDeInstituicao instituicao, ServicoDeMaterias materias, ServicoDeBackup backup,
-            ServicoDeCopiaExterna copiaExterna, ServicoDePesquisa pesquisa) {
+            ServicoDeCopiaExterna copiaExterna, ServicoDePesquisa pesquisa, gestormaterias.aplicacao.portas.RegistroTecnico registro) {
+        this.registro = Objects.requireNonNull(registro);
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
         this.calendario = Objects.requireNonNull(calendario);
@@ -146,6 +148,7 @@ public final class ServicoDeDiagnostico {
     public Diagnostico executar(Sessao sessao, boolean completo, IntConsumer progresso) {
         Usuario ator = exigirSuporte(sessao);
         Instant agora = relogio.agora();
+        long inicio = System.nanoTime();
         List<Item> itens = new ArrayList<>();
         conferir(itens, "Computador", () -> computador(itens));
         conferir(itens, "Banco de dados", () -> bancoDeDados(itens, completo));
@@ -156,6 +159,7 @@ public final class ServicoDeDiagnostico {
         conferir(itens, "Backup", () -> backup(itens, sessao));
         conferir(itens, "Pasta externa", () -> pastaExterna(itens, sessao));
         conferir(itens, "Texto dos PDFs", () -> textos(itens, sessao));
+        conferir(itens, "Logs técnicos", () -> logs(itens, agora));
         Diagnostico d = new Diagnostico(agora, completo, itens);
         uow.executar(r -> {
             Map<String, String> depois = new LinkedHashMap<>();
@@ -165,6 +169,9 @@ public final class ServicoDeDiagnostico {
                     "diagnostico", null, depois, null);
             return null;
         });
+        registro.info("diagnostico.executado", gestormaterias.aplicacao.portas.RegistroTecnico.dados("modo", completo ? "completo" : "rapido",
+                "problemas", d.quantos(Gravidade.PROBLEMA), "avisos", d.quantos(Gravidade.AVISO),
+                "ms", (System.nanoTime() - inicio) / 1_000_000));
         return d;
     }
 
@@ -333,6 +340,30 @@ public final class ServicoDeDiagnostico {
         itens.add(problemas == 0 ? item(a, Gravidade.OK, "cópias", "em dia")
                 : item(a, Gravidade.AVISO, "cópias", problemas
                         + " matéria(s) com cópia pendente ou em conflito (menu 11, verificar)"));
+    }
+
+    /** REFERÊNCIA: erros dos últimos 7 dias nos logs técnicos. */
+    static final int DIAS_DOS_LOGS = 7;
+
+    private void logs(List<Item> itens, Instant agora) {
+        String a = "Logs técnicos";
+        Optional<gestormaterias.aplicacao.portas.RegistroTecnico.Resumo> resumo = registro.resumo(agora.minus(java.time.Duration.ofDays(DIAS_DOS_LOGS)));
+        if (resumo.isEmpty()) {
+            itens.add(item(a, Gravidade.INFORMACAO, "logs técnicos", "não são gravados nesta instalação"));
+            return;
+        }
+        gestormaterias.aplicacao.portas.RegistroTecnico.Resumo r = resumo.get();
+        itens.add(item(a, Gravidade.INFORMACAO, "pasta", r.pasta().toString()));
+        if (r.erros() == 0) {
+            itens.add(item(a, Gravidade.OK, "erros", "nenhum nos últimos " + DIAS_DOS_LOGS + " dias"
+                    + (r.avisos() == 0 ? "" : "; " + r.avisos() + " aviso(s)")));
+        } else {
+            itens.add(item(a, Gravidade.AVISO, "erros", r.erros() + " erro(s) e " + r.avisos()
+                    + " aviso(s) nos últimos " + DIAS_DOS_LOGS + " dias"
+                    + r.ultimoErro().map(l -> "; o último: " + l).orElse("")));
+        }
+        r.ultimoErro().filter(l -> r.erros() == 0).ifPresent(l ->
+                itens.add(item(a, Gravidade.AVISO, "leitura", l)));
     }
 
     private void textos(List<Item> itens, Sessao sessao) {

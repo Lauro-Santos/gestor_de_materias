@@ -44,6 +44,7 @@ import java.util.Optional;
  * (AC14). Nada é apagado sem ter sido gravado pelo sistema.
  */
 public final class ServicoDeCopiaExterna {
+    private final gestormaterias.aplicacao.portas.RegistroTecnico registro;
     /** Chave da configuração com o caminho completo da pasta externa. */
     public static final String CHAVE_PASTA = "pasta_externa";
     static final String SEM_PASTA = "pasta externa não configurada";
@@ -56,7 +57,8 @@ public final class ServicoDeCopiaExterna {
     private final ArquivosExternos arquivos;
 
     public ServicoDeCopiaExterna(UnidadeDeTrabalho uow, Relogio relogio, ControleDeAcesso acesso,
-            ArmazemDeDocumentos armazem, ArquivosExternos arquivos) {
+            ArmazemDeDocumentos armazem, ArquivosExternos arquivos, gestormaterias.aplicacao.portas.RegistroTecnico registro) {
+        this.registro = Objects.requireNonNull(registro);
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
         this.acesso = Objects.requireNonNull(acesso);
@@ -134,6 +136,7 @@ public final class ServicoDeCopiaExterna {
         try {
             return sincronizar(materiaId, false, new ArrayList<>());
         } catch (RuntimeException e) {
+            registro.erro("copia_externa.falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("materia", materiaId), e);
             SituacaoDaCopia s = new SituacaoDaCopia(materiaId, EstadoDaCopia.PENDENTE, falha(e), relogio.agora());
             try {
                 uow.executar(r -> {
@@ -199,6 +202,7 @@ public final class ServicoDeCopiaExterna {
         try {
             return sincronizar(materiaId, true, afastados);
         } catch (RuntimeException e) {
+            registro.erro("copia_externa.restauracao_falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("materia", materiaId), e);
             SituacaoDaCopia s = new SituacaoDaCopia(materiaId, EstadoDaCopia.PENDENTE, falha(e), relogio.agora());
             uow.executar(r -> {
                 r.copiasExternas().marcar(s);

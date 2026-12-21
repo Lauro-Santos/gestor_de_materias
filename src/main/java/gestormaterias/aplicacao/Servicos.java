@@ -56,7 +56,8 @@ public record Servicos(
         ServicoDeBackup backup,
         ServicoDeSemelhanca semelhanca,
         gestormaterias.aplicacao.acervo.ServicoDeAcervo acervo,
-        gestormaterias.aplicacao.diagnostico.ServicoDeDiagnostico diagnostico) {
+        gestormaterias.aplicacao.diagnostico.ServicoDeDiagnostico diagnostico,
+        gestormaterias.aplicacao.portas.RegistroTecnico registro) {
 
     public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
@@ -105,6 +106,17 @@ public record Servicos(
             ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
             ReconhecedorDeTexto ocr, gestormaterias.aplicacao.portas.LeitorDePlanilhas planilhas,
             gestormaterias.aplicacao.portas.InspecaoTecnica inspecao) {
+        return montar(uow, relogio, calendario, senhas, armazem, analisador, gerador, validador, externos, exportador,
+                copias, radical, modelo, ocr, planilhas, inspecao, gestormaterias.aplicacao.portas.RegistroTecnico.NENHUM);
+    }
+
+    /** @param registro logs técnicos (§13 RNF029) */
+    public static Servicos montar(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
+            CodificadorDeSenhas senhas, ArmazemDeDocumentos armazem, AnalisadorDePdf analisador,
+            GeradorDeSelo gerador, ValidadorDeAssinaturas validador, ArquivosExternos externos,
+            ExportadorDeRelatorios exportador, CopiasDeSeguranca copias, Radical radical, ModeloDeVetores modelo,
+            ReconhecedorDeTexto ocr, gestormaterias.aplicacao.portas.LeitorDePlanilhas planilhas,
+            gestormaterias.aplicacao.portas.InspecaoTecnica inspecao, gestormaterias.aplicacao.portas.RegistroTecnico registro) {
         ControleDeAcesso acesso = new ControleDeAcesso(uow, relogio, calendario, senhas, new Auditor(relogio));
         PreparadorDeTexto preparador = new PreparadorDeTexto(radical);
         List<MetodoDeComparacao> metodos = new ArrayList<>(List.of(new ComparacaoLexica(preparador)));
@@ -113,14 +125,16 @@ public record Servicos(
         }
         ServicoDeSemelhanca semelhanca = new ServicoDeSemelhanca(uow, relogio, calendario, acesso, metodos,
                 CombinacaoDeNotas.PESOS_IGUAIS);
-        RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario, ocr);
-        ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
+        RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario, ocr,
+                registro);
+        ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos, registro);
         ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso, recepcao);
         ServicoDeIdentidade identidade = new ServicoDeIdentidade(uow, relogio, senhas, acesso);
         ServicoDeInstituicao instituicao = new ServicoDeInstituicao(uow, relogio, acesso, calendario);
-        ServicoDeMaterias materias = new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia, semelhanca);
+        ServicoDeMaterias materias = new ServicoDeMaterias(uow, relogio, calendario, acesso, recepcao, copia, semelhanca,
+                registro);
         ServicoDeBackup backup = new ServicoDeBackup(uow, relogio, calendario, acesso, armazem, copias,
-                PoliticaDeBackup.PADRAO);
+                PoliticaDeBackup.PADRAO, registro);
         return new Servicos(
                 calendario,
                 identidade,
@@ -138,6 +152,7 @@ public record Servicos(
                 semelhanca,
                 new gestormaterias.aplicacao.acervo.ServicoDeAcervo(uow, relogio, acesso, recepcao, planilhas),
                 new gestormaterias.aplicacao.diagnostico.ServicoDeDiagnostico(uow, relogio, calendario, acesso,
-                        inspecao, identidade, instituicao, materias, backup, copia, pesquisa));
+                        inspecao, identidade, instituicao, materias, backup, copia, pesquisa, registro),
+                registro);
     }
 }

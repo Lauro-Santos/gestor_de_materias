@@ -90,7 +90,7 @@ class DiagnosticoSqliteTest {
         Diagnostico d = amb.s.diagnostico().executar(suporte, true, null);
         assertEquals(List.of(), problemas(d), "ambiente novo e em ordem");
         assertEquals(List.of("Computador", "Banco de dados", "PDFs guardados", "Relógio e exercício", "Câmara",
-                "Contas", "Backup", "Pasta externa", "Texto dos PDFs"),
+                "Contas", "Backup", "Pasta externa", "Texto dos PDFs", "Logs técnicos"),
                 d.itens().stream().map(Item::area).distinct().toList());
         assertEquals(Gravidade.OK, item(d, "Banco de dados", "estrutura").orElseThrow().gravidade());
         assertEquals(Gravidade.OK, item(d, "Banco de dados", "índices de pesquisa").orElseThrow().gravidade());

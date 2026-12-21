@@ -46,15 +46,18 @@ public final class RecepcaoDePdf {
     private final CalendarioInstitucional calendario;
     private final ValidadorDeAssinaturas validador;
     private final ReconhecedorDeTexto ocr;
+    private final gestormaterias.aplicacao.portas.RegistroTecnico registro;
 
     public RecepcaoDePdf(ArmazemDeDocumentos armazem, AnalisadorDePdf analisador, GeradorDeSelo gerador,
             ValidadorDeAssinaturas validador, Relogio relogio, CalendarioInstitucional calendario) {
-        this(armazem, analisador, gerador, validador, relogio, calendario, ReconhecedorDeTexto.AUSENTE);
+        this(armazem, analisador, gerador, validador, relogio, calendario, ReconhecedorDeTexto.AUSENTE,
+                gestormaterias.aplicacao.portas.RegistroTecnico.NENHUM);
     }
 
     public RecepcaoDePdf(ArmazemDeDocumentos armazem, AnalisadorDePdf analisador, GeradorDeSelo gerador,
             ValidadorDeAssinaturas validador, Relogio relogio, CalendarioInstitucional calendario,
-            ReconhecedorDeTexto ocr) {
+            ReconhecedorDeTexto ocr, gestormaterias.aplicacao.portas.RegistroTecnico registro) {
+        this.registro = Objects.requireNonNull(registro);
         this.ocr = Objects.requireNonNull(ocr);
         this.validador = Objects.requireNonNull(validador);
         this.armazem = Objects.requireNonNull(armazem);
@@ -212,6 +215,8 @@ public final class RecepcaoDePdf {
         try {
             return TextoDoPdf.lido(d.hash(), analisador.textoPorPagina(armazem.caminho(d.hash())), relogio.agora());
         } catch (ErroDeDominio | IllegalArgumentException e) {
+            registro.aviso("texto.falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("pdf", gestormaterias.aplicacao.portas.RegistroTecnico.pdf(d.hash()),
+                    "paginas", d.paginas(), "erro", e.getMessage()));
             return TextoDoPdf.falhou(d.hash(), d.paginas(), e.getMessage(), relogio.agora());
         }
     }
@@ -232,13 +237,20 @@ public final class RecepcaoDePdf {
         try {
             paginas = analisador.textoPorPagina(arquivo);
         } catch (ErroDeDominio e) {
+            registro.aviso("ocr.falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("pdf", gestormaterias.aplicacao.portas.RegistroTecnico.pdf(d.hash()), "etapa", "leitura do texto",
+                    "erro", e.getMessage()));
             return TextoDoPdf.falhou(d.hash(), d.paginas(), e.getMessage(), relogio.agora());
         }
+        long inicio = System.nanoTime();
+        List<Integer> alvo = TextoDoPdf.paginasParaOcr(paginas);
         try {
-            List<Integer> alvo = TextoDoPdf.paginasParaOcr(paginas);
             List<PaginaReconhecida> lidas = alvo.isEmpty() ? List.of() : ocr.reconhecer(arquivo, alvo);
+            registro.info("ocr.concluido", gestormaterias.aplicacao.portas.RegistroTecnico.dados("pdf", gestormaterias.aplicacao.portas.RegistroTecnico.pdf(d.hash()), "paginas", alvo.size(),
+                    "ms", (System.nanoTime() - inicio) / 1_000_000));
             return TextoDoPdf.comOcr(d.hash(), paginas, lidas, relogio.agora(), null);
         } catch (ErroDeDominio | IllegalArgumentException e) {
+            registro.aviso("ocr.falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("pdf", gestormaterias.aplicacao.portas.RegistroTecnico.pdf(d.hash()), "paginas", alvo.size(),
+                    "erro", e.getMessage()));
             return TextoDoPdf.comOcr(d.hash(), paginas, List.of(), relogio.agora(), e.getMessage());
         }
     }

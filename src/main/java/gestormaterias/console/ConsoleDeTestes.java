@@ -450,7 +450,8 @@ public final class ConsoleDeTestes {
             t.linha(">> Não foi possível: " + e.getMessage());
             return false;
         } catch (RuntimeException e) {
-            t.linha(">> ERRO INESPERADO (anote e me envie): " + e);
+            s.registro().erro("erro.inesperado", null, e);
+            t.linha(">> ERRO INESPERADO (anote e me envie; também ficou no log técnico): " + e);
             for (Throwable c = e.getCause(); c != null; c = c.getCause()) {
                 t.linha("   causa: " + c);
             }

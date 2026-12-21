@@ -64,6 +64,7 @@ import java.util.stream.Stream;
  * recuperação. APROVADO (2026-12-18).
  */
 public final class ServicoDeBackup {
+    private final gestormaterias.aplicacao.portas.RegistroTecnico registro;
     /** Chave da configuração com o caminho completo da pasta de backup. */
     public static final String CHAVE_PASTA = "pasta_backup";
     /** Chave da configuração com a regra de backup ({@link PoliticaDeBackup#paraConfiguracao()}). */
@@ -98,7 +99,9 @@ public final class ServicoDeBackup {
     private final PoliticaDeBackup padrao;
 
     public ServicoDeBackup(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
-            ControleDeAcesso acesso, ArmazemDeDocumentos armazem, CopiasDeSeguranca copias, PoliticaDeBackup politica) {
+            ControleDeAcesso acesso, ArmazemDeDocumentos armazem, CopiasDeSeguranca copias, PoliticaDeBackup politica,
+            gestormaterias.aplicacao.portas.RegistroTecnico registro) {
+        this.registro = Objects.requireNonNull(registro);
         this.uow = Objects.requireNonNull(uow);
         this.relogio = Objects.requireNonNull(relogio);
         this.calendario = Objects.requireNonNull(calendario);
@@ -420,12 +423,19 @@ public final class ServicoDeBackup {
                 removidos.addAll(aplicarRetencao(pasta, politica));
             } catch (RuntimeException e) {
                 avisos.add("backup concluído, mas a limpeza dos antigos falhou: " + mensagem(e));
+                registro.erro("backup.limpeza_falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("backup", m.id()), e);
             }
+            registro.info("backup.concluido", gestormaterias.aplicacao.portas.RegistroTecnico.dados("backup", m.id(), "tipo", m.tipo().name().toLowerCase(),
+                    "modo", ator == null ? "automatico" : "manual", "bytes", gravado.tamanhoDoArquivo(),
+                    "pdfs_no_arquivo", m.contidosAqui().size(), "removidos", removidos.size(),
+                    "ms", java.time.Duration.between(inicio, relogio.agora()).toMillis()));
             if (copias.mesmaUnidadeDosDados(pasta)) {
                 avisos.add("a pasta de backup está na mesma unidade de disco dos dados: não protege contra falha do disco");
             }
             return Optional.of(new Resultado(m, gravado.arquivo(), gravado.tamanhoDoArquivo(), removidos, avisos));
         } catch (RuntimeException e) {
+            registro.erro("backup.falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("tipo", tipo.name().toLowerCase(),
+                    "modo", ator == null ? "automatico" : "manual"), e);
             registrarFalha(ator, tipo, pasta, inicio, e);
             throw e;
         }
@@ -626,6 +636,7 @@ public final class ServicoDeBackup {
             }
             return Optional.of(new VerificacaoPeriodica(feitos, problemas, devidos.size() - feitos));
         } catch (RuntimeException e) {
+            registro.aviso("backup.verificacao_nao_feita", gestormaterias.aplicacao.portas.RegistroTecnico.dados("erro", e.getMessage()));
             return Optional.empty(); // pasta inacessível: a situação já avisa
         }
     }
@@ -646,6 +657,8 @@ public final class ServicoDeBackup {
             }
         } catch (ErroDeDominio e) {
             problema = e.getMessage();
+            registro.aviso("backup.com_problema", gestormaterias.aplicacao.portas.RegistroTecnico.dados("backup", b.manifesto().id(),
+                    "modo", ator == null ? "periodica" : "manual", "erro", problema));
         }
         String p = problema;
         uow.executar(r -> {
@@ -715,6 +728,7 @@ public final class ServicoDeBackup {
             }
             return apagadas;
         } catch (RuntimeException e) {
+            registro.erro("backup.limpeza_das_copias_preventivas_falhou", null, e);
             return List.of(); // tenta de novo na próxima abertura
         }
     }

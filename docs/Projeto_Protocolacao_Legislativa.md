@@ -644,6 +644,37 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Suíte completa: 428 testes, nenhuma falha.
   - Console, numa pasta nova com contas fictícias: diagnóstico completo como suporte, com os avisos esperados (dados da Câmara, códigos de recuperação, backup), e relatório gravado.
 - *Pendentes:*
-  - Logs técnicos (§13 RNF029): o diagnóstico mostra o estado atual, não guarda um histórico de erros.
+  - ~~Logs técnicos (§13 RNF029)~~: feitos em seguida (ver a entrada "Logs técnicos").
   - Reparações assistidas pelo suporte (ex.: reconstruir um índice de pesquisa), se forem aprovadas.
   - Medir o tempo do modo completo com o volume real, no computador de referência com Windows.
+
+**2026-12-21 — Logs técnicos (§13 RNF029, RNF030) — REFERÊNCIA, salvo indicação:**
+- *Pedido do usuário (2026-12-21):* "Sim" à proposta de fazer os logs técnicos depois do diagnóstico.
+- *O que são:* o rastro técnico para o suporte entender uma falha ou uma lentidão. Ficam separados da auditoria: a auditoria registra os atos das pessoas e continua sendo a fonte oficial; o log não substitui nenhum registro dela.
+- *Onde:* `<pasta de dados>/logs/`, em texto UTF-8. Um arquivo por dia, pela data em UTC (`tecnico-2026-12-21.log`); passando de 10 MB, continua em `tecnico-2026-12-21.2.log`.
+- *Retenção:* 90 dias e, no máximo, 50 MB no total, apagando primeiro os mais antigos. Só são apagados arquivos com o nome dos logs; o que mais houver na pasta fica.
+- *Formato:* uma linha por evento, com a hora em UTC, o nível (INFO, AVISO, ERRO), a linha de execução, o evento e os dados (`chave=valor`). Os erros trazem a pilha nas linhas seguintes, com as causas.
+- *O que é registrado:*
+  - Abertura do aplicativo: versão, Java, sistema operacional, reservas descartadas, cópias externas refeitas e com problema, tempo de abertura. Restauração aplicada (só a data do backup). Fechamento. Falha ao abrir.
+  - Protocolo concluído, com a duração (ajuda a medir as metas de §13 no computador de referência); protocolo não concluído (aviso) ou com falha inesperada (erro).
+  - Backup concluído (tipo, modo, tamanho, PDFs, duração), backup com falha, limpeza com falha, verificação com problema ou não feita, falha na limpeza das cópias preventivas.
+  - Cópia externa com falha.
+  - Leitura do texto do PDF com falha; OCR concluído (páginas e duração) ou com falha.
+  - Diagnóstico executado (modo, contagens e duração).
+  - Erro inesperado no console e qualquer erro não tratado de uma linha de execução.
+- *Dados pessoais (RNF030):*
+  - Quem registra só passa dados técnicos: identificadores internos, o começo do SHA-256 do PDF, contagens e durações. **Não vão para o log:** senhas, nomes, logins, ementas, dados da Câmara e nomes de arquivo.
+  - Rede de segurança nas mensagens de erro: texto entre aspas, caminhos de arquivo (Windows, rede e Linux), e-mails, CPF e CNPJ são trocados por marcas como `<caminho>`. Números de protocolo e datas ficam. Cada valor tem no máximo 300 caracteres.
+- *Nunca atrapalha:* gravar o log nunca lança exceção. Se o disco falhar, o evento se perde e a operação segue.
+- *No diagnóstico:* nova área "Logs técnicos", com a pasta e os erros e avisos dos últimos 7 dias. Com erro, vem aviso e a linha do último erro.
+- *Verificado:*
+  - Testes automáticos:
+    - `RegistroTecnicoEmArquivoTest`: formato, higienização, pilha com causas, troca por tamanho e por dia, retenção e limite total sem apagar outros arquivos, falha de gravação sem exceção, resumo.
+    - `RegistroTecnicoSqliteTest`: protocolo e OCR com falha registrados, sem ementa, nomes, login nem nome do arquivo; o diagnóstico mostra o erro recente.
+    - `SistemaLogsTest`: abertura, erro não tratado de outra linha de execução e fechamento; o tratador anterior volta ao fechar.
+  - Suíte completa: 438 testes, nenhuma falha.
+  - Console, numa pasta com contas fictícias: abertura, diagnóstico (com a nova área) e fechamento registrados no arquivo do dia.
+- *Pendentes:*
+  - Ver os logs pelo aplicativo (hoje: abrir a pasta). Na interface definitiva, um botão "abrir a pasta dos logs" ou "copiar para o suporte".
+  - Nível de detalhe configurável, se for preciso.
+  - Registro do tempo das demais operações (pesquisa, relatórios), quando as metas de §13 forem medidas.

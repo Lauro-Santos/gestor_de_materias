@@ -70,6 +70,7 @@ import java.util.UUID;
  * uma falha nela não desfaz a operação.
  */
 public final class ServicoDeMaterias {
+    private final gestormaterias.aplicacao.portas.RegistroTecnico registro;
     private final UnidadeDeTrabalho uow;
     private final Relogio relogio;
     private final CalendarioInstitucional calendario;
@@ -82,7 +83,8 @@ public final class ServicoDeMaterias {
 
     public ServicoDeMaterias(UnidadeDeTrabalho uow, Relogio relogio, CalendarioInstitucional calendario,
             ControleDeAcesso acesso, RecepcaoDePdf recepcao, ServicoDeCopiaExterna copiaExterna,
-            ServicoDeSemelhanca semelhanca) {
+            ServicoDeSemelhanca semelhanca, gestormaterias.aplicacao.portas.RegistroTecnico registro) {
+        this.registro = Objects.requireNonNull(registro);
         this.copiaExterna = Objects.requireNonNull(copiaExterna);
         this.semelhanca = Objects.requireNonNull(semelhanca);
         this.uow = Objects.requireNonNull(uow);
@@ -164,6 +166,7 @@ public final class ServicoDeMaterias {
         }
         ServicoDeSemelhanca.Conferidas conferidas = vistas;
         String materiaId = UUID.randomUUID().toString();
+        long inicio = System.nanoTime();
         record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original,
                 RegistroInstitucional instituicao) {}
         Etapa1 e1 = uow.executar(r -> {
@@ -251,10 +254,17 @@ public final class ServicoDeMaterias {
             });
             confirmada = true;
             copiaExterna.copiarSemFalhar(protocolada.id()); // falha aqui não desfaz o protocolo (§5)
+            registro.info("protocolo.concluido", gestormaterias.aplicacao.portas.RegistroTecnico.dados("materia", protocolada.id(),
+                    "pdf", gestormaterias.aplicacao.portas.RegistroTecnico.pdf(hash), "ms", (System.nanoTime() - inicio) / 1_000_000));
             return protocolada;
         } catch (RuntimeException e) {
             if (confirmada) {
                 throw e; // o protocolo já vale: a reserva foi consumida
+            }
+            if (e instanceof ErroDeDominio) {
+                registro.aviso("protocolo.nao_concluido", gestormaterias.aplicacao.portas.RegistroTecnico.dados("materia", materiaId, "erro", e.getMessage()));
+            } else {
+                registro.erro("protocolo.falhou", gestormaterias.aplicacao.portas.RegistroTecnico.dados("materia", materiaId), e);
             }
             try {
                 numeracao.descartar(reserva, "protocolo não concluído: " + e.getMessage());

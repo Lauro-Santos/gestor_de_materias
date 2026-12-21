@@ -85,7 +85,9 @@ final class Ambiente {
         Servicos s = servicos(uow, relogio, armazem,
                 new BackupEmZip(banco, arquivo.toAbsolutePath().getParent(), new Argon2idSenhas.Parametros(64, 1, 1)),
                 modelo, ocr, new InspecaoTecnicaSqlite(banco, arquivo,
-                        arquivo.toAbsolutePath().getParent().resolve("documentos"), armazem));
+                        arquivo.toAbsolutePath().getParent().resolve("documentos"), armazem),
+                new gestormaterias.infraestrutura.logs.RegistroTecnicoEmArquivo(arquivo.toAbsolutePath().getParent(),
+                        relogio));
         if (s.identidade().precisaConfiguracaoInicial()) {
             s.identidade().configurarPrimeiroAcesso(new NovaConta("suporte", "Suporte Técnico", SENHA),
                     new NovaConta("admin", "Administradora", SENHA));
@@ -140,11 +142,18 @@ final class Ambiente {
     static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
             CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo, ReconhecedorDeTexto ocr,
             gestormaterias.aplicacao.portas.InspecaoTecnica inspecao) {
+        return servicos(uow, relogio, armazem, copias, modelo, ocr, inspecao,
+                gestormaterias.aplicacao.portas.RegistroTecnico.NENHUM);
+    }
+
+    static Servicos servicos(UnidadeDeTrabalho uow, Relogio relogio, ArmazemDeDocumentos armazem,
+            CopiasDeSeguranca copias, gestormaterias.aplicacao.portas.ModeloDeVetores modelo, ReconhecedorDeTexto ocr,
+            gestormaterias.aplicacao.portas.InspecaoTecnica inspecao, gestormaterias.aplicacao.portas.RegistroTecnico registro) {
         return Servicos.montar(uow, relogio, CalendarioInstitucional.padrao(), SENHAS, armazem,
                 new AnalisadorPdfBox(), new GeradorDeSeloPdfBox(), new ValidadorDss(), new PastaExternaEmDisco(),
                 new gestormaterias.infraestrutura.relatorios.ExportadorDeRelatoriosEmArquivo(), copias,
                 new gestormaterias.infraestrutura.texto.RadicalRslp(), modelo, ocr,
-                new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi(), inspecao);
+                new gestormaterias.infraestrutura.planilhas.LeitorDePlanilhasPoi(), inspecao, registro);
     }
 
     /** Para testes que não usam backup: qualquer chamada falha. */
