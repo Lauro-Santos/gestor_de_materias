@@ -506,7 +506,7 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Calibração com digitalizações reais da Câmara: inclinação, carimbos, manuscritos, baixa resolução. O teste usou imagem limpa e sintética.
   - Página digitalizada de lado: sem detecção de orientação, porque falta o modelo `osd`.
   - OCR em segundo plano na interface definitiva.
-  - Uso do texto reconhecido na extração assistida (§3).
+  - ~~Uso do texto reconhecido na extração assistida (§3).~~ Feito em 2026-12-21, ver "Extração assistida".
 
 **2026-12-21 — Recuperação de acesso (§7, RF085) — APROVADO, salvo indicação:**
 - *Decisões do usuário (2026-12-21):*
@@ -533,3 +533,33 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Suíte completa: 404 testes, nenhuma falha.
   - Console, com os dados fictícios: aviso ao entrar, geração do código da Câmara, recuperação com ele, segundo uso recusado e aviso de novo.
 - *Pendentes:* imprimir o código numa folha pronta, na interface definitiva; a chave digital de suporte continua adiada (§7).
+
+**2026-12-21 — Extração assistida (§3, RF030–035) — REFERÊNCIA, salvo indicação:**
+- *Pedido do usuário (2026-12-21):* "Recuperação de acesso, depois a extração assistida dos dados do pdf".
+- *Princípio (APROVADO pelo §3):* o sistema só **sugere**. Tudo vem do texto do PDF e é processado no computador, sem serviço externo. Cada sugestão mostra o trecho em que foi achada, e nada é gravado no rascunho sem a confirmação da pessoa. Um campo que não foi achado fica vazio e é apontado como ausente; nada é inventado.
+- *Quando:* depois de importar um PDF, o console pergunta se a pessoa quer a extração assistida ou preencher à mão. No rascunho, a opção "X" refaz a extração quando se quiser. É preciso ter a permissão de protocolar e ser o autor do rascunho.
+- *Tipo:*
+  - Procura o nome de um tipo ativo nos primeiros 1.500 caracteres. Vale o que aparece primeiro; se dois começam no mesmo lugar, o nome mais longo ("Projeto de Lei Complementar" e não "Projeto de Lei").
+  - Se nenhum nome aparece, aceita a sigla seguida de número ("REQ. nº 7/2026"). Uma sigla solta não basta.
+  - Acentos e maiúsculas não importam, e só valem palavras inteiras.
+- *Ementa:*
+  - Se houver o rótulo "Ementa:", usa o texto depois dele.
+  - Senão, procura nas 60 primeiras linhas a primeira que começa por um verbo típico de ementa (dispõe, institui, denomina, autoriza, altera, requer, solicita, indica e outros).
+  - Junta as linhas seguintes até o ponto final, com limite de 8 linhas e 1.500 caracteres. Para antes de "Art.", "A Câmara Municipal", "Justificativa", "Sala das Sessões" e semelhantes.
+  - A pessoa pode aceitar, editar ou recusar a ementa.
+- *Autores:*
+  - Sugere só autores **cadastrados e ativos** no exercício atual, na ordem em que aparecem no texto.
+  - O nome é procurado com ou sem o título ("Vereadora Ana Lima" ou "Ana Lima"). Sem o título, o nome precisa ter ao menos duas palavras e seis letras, para "Zé" sozinho não apontar ninguém.
+  - Nomes depois de "Vereador" ou "Vereadora" que não estão cadastrados aparecem como aviso, para cadastro se forem autores (até 10). Nunca são associados.
+- *Número e data:* um número do tipo "nº 41/2026" no começo do PDF aparece só como aviso. O número e a data continuam sendo atribuídos pelo sistema no protocolo (§2).
+- *PDF digitalizado:* se o PDF tem páginas sem texto e o OCR está disponível, o console oferece o OCR na hora. A extração usa então o texto reconhecido.
+- *Preparado para depois:* as regras ficam em `dominio/extracao/ExtracaoAssistida`, sem dependência do banco. Um modelo local de IA poderia somar sugestões no futuro (ideia pausada pelo usuário), mantida a confirmação humana.
+- *Verificado:*
+  - Testes automáticos com textos fictícios (`ExtracaoAssistidaTest`): projeto de lei com nome mais longo, ementa em duas linhas, autores na ordem, nome não cadastrado e número do PDF; rótulo "Ementa:" com sigla e número; texto sem dados não inventa nada; nome parecido ("Ana Limaverde") não vira autor; texto em maiúsculas e sem acentos, como sai do OCR.
+  - Integração (`ExtracaoAssistidaSqliteTest`): sugerir não grava nada; autor desativado não é sugerido; rascunho de outra pessoa é recusado; PDF digitalizado é sugerido depois do OCR (falso, no teste).
+  - Suíte completa: 410 testes, nenhuma falha.
+  - Console, com a cópia da demonstração: requerimento fictício com tipo, ementa e autora sugeridos e aceitos, nome de vereador não cadastrado avisado e número do PDF ignorado.
+- *Pendentes:*
+  - Calibração com PDFs reais da Câmara (cabeçalhos, ementas sem verbo inicial, autores em tabela ou em assinatura digital). As regras foram testadas só com textos fictícios.
+  - Lista de verbos e de paradas a ajustar com o uso.
+  - Mostrar o trecho destacado sobre a página, na interface definitiva.

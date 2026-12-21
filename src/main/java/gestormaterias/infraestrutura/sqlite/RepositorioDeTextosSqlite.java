@@ -53,6 +53,18 @@ final class RepositorioDeTextosSqlite implements RepositorioDeTextos {
     }
 
     @Override
+    public Optional<String> texto(String documento) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT texto FROM pesquisa_textos WHERE documento = ?")) {
+            ps.setString(1, documento);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.ofNullable(rs.getString(1)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new ErroDePersistencia("falha ao ler o texto do PDF", e);
+        }
+    }
+
+    @Override
     public void registrar(TextoDoPdf t) {
         try (PreparedStatement del = c.prepareStatement("DELETE FROM pesquisa_textos WHERE documento = ?");
                 PreparedStatement ins = c.prepareStatement("""

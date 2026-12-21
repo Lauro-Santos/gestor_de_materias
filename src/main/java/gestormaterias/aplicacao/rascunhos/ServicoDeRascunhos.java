@@ -18,7 +18,9 @@ import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.documentos.TextoDoPdf;
+import gestormaterias.dominio.extracao.ExtracaoAssistida;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.rascunhos.Rascunho;
@@ -221,6 +223,65 @@ public final class ServicoDeRascunhos {
             r.documentos().buscar(hash).orElseThrow(() -> new RegistroInexistente("documento não encontrado"));
             return recepcao.armazem().caminho(hash);
         });
+    }
+
+    // ------------------------------------------------------------------ extração assistida (§3)
+
+    /**
+     * Sugestão da extração assistida para o rascunho, e a situação do texto do PDF de onde ela
+     * saiu. Nada é gravado no rascunho: a pessoa confere e salva o que aceitar.
+     *
+     * @param ocrDisponivel o PDF tem páginas sem texto que o OCR ainda pode ler ({@link #fazerOcr})
+     */
+    public record Extracao(ExtracaoAssistida.Sugestao sugestao, TextoDoPdf texto, boolean ocrDisponivel) {}
+
+    /**
+     * Sugere tipo, ementa e autores a partir do texto do PDF (§3, RF030–035): só tipos ativos e
+     * autores ativos do exercício atual. Se o texto do PDF ainda não foi lido, lê agora.
+     */
+    public Extracao sugerir(Sessao sessao, String rascunhoId) {
+        Documento doc = uow.ler(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            return r.documentos().buscar(doUsuario(r, rascunhoId, ator).documentoHash()).orElseThrow();
+        });
+        boolean lido = uow.ler(r -> r.textos().situacao(doc.hash()).filter(TextoDoPdf::atual).isPresent());
+        if (!lido) {
+            TextoDoPdf texto = recepcao.lerTexto(doc);
+            uow.executar(r -> {
+                RecepcaoDePdf.registrarTexto(r, texto);
+                return null;
+            });
+        }
+        int exercicio = calendario.exercicioDe(relogio.agora());
+        return uow.ler(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            doUsuario(r, rascunhoId, ator);
+            TextoDoPdf situacao = r.textos().situacao(doc.hash()).orElseThrow();
+            List<ExtracaoAssistida.TipoConhecido> tipos = r.tipos().listar(false).stream()
+                    .map(t -> new ExtracaoAssistida.TipoConhecido(t.id(), t.nome(), t.sigla().orElse(null))).toList();
+            List<ExtracaoAssistida.AutorConhecido> autores = r.autores().listar(exercicio, false).stream()
+                    .map(a -> new ExtracaoAssistida.AutorConhecido(a.id(), a.nome())).toList();
+            ExtracaoAssistida.Sugestao s = ExtracaoAssistida.extrair(r.textos().texto(doc.hash()).orElse(""), tipos,
+                    autores);
+            return new Extracao(s, situacao, situacao.aguardaOcr() && recepcao.ocrIndisponivel().isEmpty());
+        });
+    }
+
+    /** OCR das páginas sem texto do PDF do rascunho, agora (segundos por página), para a extração assistida. */
+    public TextoDoPdf fazerOcr(Sessao sessao, String rascunhoId) {
+        Documento doc = uow.ler(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            return r.documentos().buscar(doUsuario(r, rascunhoId, ator).documentoHash()).orElseThrow();
+        });
+        recepcao.ocrIndisponivel().ifPresent(motivo -> {
+            throw new ErroDeDominio("OCR indisponível neste computador: " + motivo);
+        });
+        TextoDoPdf texto = recepcao.fazerOcr(doc);
+        uow.executar(r -> {
+            r.textos().registrar(texto);
+            return null;
+        });
+        return texto;
     }
 
     /** Rascunho de quem pede; o de outro usuário é tratado como inexistente. */

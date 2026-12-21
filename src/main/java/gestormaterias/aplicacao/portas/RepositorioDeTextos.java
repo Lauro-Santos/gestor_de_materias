@@ -11,6 +11,9 @@ public interface RepositorioDeTextos {
     /** Situação da leitura do PDF, sem o texto (o campo {@code texto} vem vazio). */
     Optional<TextoDoPdf> situacao(String documento);
 
+    /** Texto guardado do PDF (vazio se não lido ou sem texto). */
+    Optional<String> texto(String documento);
+
     /** Grava o resultado da leitura, substituindo o anterior, e atualiza o índice textual. */
     void registrar(TextoDoPdf texto);
 

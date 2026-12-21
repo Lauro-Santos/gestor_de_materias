@@ -33,6 +33,7 @@ import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.documentos.TextoDoPdf;
+import gestormaterias.dominio.extracao.ExtracaoAssistida;
 import gestormaterias.dominio.externa.SituacaoDaCopia;
 import gestormaterias.dominio.identidade.CodigoDeRecuperacao;
 import gestormaterias.dominio.identidade.ContaBloqueada;
@@ -681,6 +682,68 @@ public final class ConsoleDeTestes {
         }
     }
 
+    /**
+     * Mostra a sugestão da extração assistida e grava só o que a pessoa aceitar (revisão humana,
+     * §3). Campos recusados ficam como estavam.
+     */
+    private Rascunho extracaoAssistida(Rascunho r) {
+        ServicoDeRascunhos.Extracao x = s.rascunhos().sugerir(sessao, r.id());
+        t.linha();
+        t.linha("--- EXTRAÇÃO ASSISTIDA --- texto do PDF: " + x.texto().descricao());
+        if (x.ocrDisponivel() && t.perguntar("O PDF tem páginas digitalizadas ainda sem OCR. Fazer o OCR agora"
+                + " (alguns segundos por página)? (S/N): ").equalsIgnoreCase("s")) {
+            t.linha("OCR: " + s.rascunhos().fazerOcr(sessao, r.id()).descricao());
+            x = s.rascunhos().sugerir(sessao, r.id());
+        }
+        ExtracaoAssistida.Sugestao sg = x.sugestao();
+        t.linha("Sugestões tiradas do texto do PDF; confira cada uma. Nada é gravado sem a sua confirmação.");
+        String tipo = r.tipoId().orElse(null);
+        String ementa = r.ementa().orElse(null);
+        List<String> autores = r.autorIds();
+        if (sg.tipo().isPresent()) {
+            t.linha();
+            t.linha("Tipo sugerido: " + sg.tipo().get().nome());
+            t.linha("   achado em: " + sg.tipo().get().trecho());
+            if (t.perguntar("Usar este tipo? (S/N): ").equalsIgnoreCase("s")) {
+                tipo = sg.tipo().get().id();
+            }
+        }
+        if (sg.ementa().isPresent()) {
+            t.linha();
+            t.linha("Ementa sugerida: " + sg.ementa().get());
+            String resp = t.perguntar("Usar esta ementa? S = sim, E = editar, N = não: ").toLowerCase();
+            if (resp.equals("s")) {
+                ementa = sg.ementa().get();
+            } else if (resp.equals("e")) {
+                String editada = t.perguntar("Ementa (Enter mantém a sugerida): ");
+                ementa = editada.isBlank() ? sg.ementa().get() : editada;
+            }
+        }
+        if (!sg.autores().isEmpty()) {
+            t.linha();
+            t.linha("Autores cadastrados encontrados no texto:");
+            for (ExtracaoAssistida.Achado a : sg.autores()) {
+                t.linha("   " + a.nome() + "   (achado em: " + a.trecho() + ")");
+            }
+            if (t.perguntar("Usar estes autores, nesta ordem? (S/N): ").equalsIgnoreCase("s")) {
+                autores = sg.autores().stream().map(ExtracaoAssistida.Achado::id).toList();
+            }
+        }
+        if (!sg.nomesNaoCadastrados().isEmpty()) {
+            t.linha("Nomes de vereador no texto que não estão entre os autores cadastrados deste exercício: "
+                    + String.join("; ", sg.nomesNaoCadastrados()) + ". Se forem autores, cadastre-os (menu 2).");
+        }
+        sg.numeroNoPdf().ifPresent(n -> t.linha("O PDF traz o número " + n + "; ele não é usado: o número é"
+                + " atribuído pelo sistema no protocolo."));
+        if (!sg.ausentes().isEmpty()) {
+            t.linha("Não encontrado no texto: " + sg.ausentes().stream().sorted()
+                    .map(ExtracaoAssistida.Campo::descricao).collect(Collectors.joining(", ")) + " (preencha com E).");
+        }
+        Rascunho salvo = s.rascunhos().salvar(sessao, r.id(), tipo, ementa, autores);
+        t.linha("Rascunho salvo com o que foi aceito.");
+        return salvo;
+    }
+
     private void importarPdf() {
         t.linha("Dica: no Windows, arraste o arquivo para esta janela, ou use \"Copiar como caminho\" e cole aqui.");
         Path arquivo = lerCaminho("Caminho do PDF: ");
@@ -691,7 +754,14 @@ public final class ConsoleDeTestes {
         } else {
             t.linha("PDF importado: " + imp.documento().resumo() + ". Rascunho criado.");
         }
-        abrirRascunho(imp.rascunho());
+        Rascunho r = imp.rascunho();
+        if (!imp.retomado() && !t.perguntar("Extração assistida (sugerir tipo, ementa e autores a partir do texto do PDF)?"
+                + " S = assistida, N = preencher à mão [S]: ").equalsIgnoreCase("n")) {
+            Rascunho[] novo = {r};
+            tentar(() -> novo[0] = extracaoAssistida(novo[0]));
+            r = novo[0];
+        }
+        abrirRascunho(r);
     }
 
     private void abrirRascunho(Rascunho r0) {
@@ -717,6 +787,7 @@ public final class ConsoleDeTestes {
             }
             t.linha("  Criado em " + dataHora(r.criadoEm()) + ", alterado em " + dataHora(r.alteradoEm()));
             t.linha(" E  Preencher ou alterar os dados");
+            t.linha(" X  Extração assistida: sugerir tipo, ementa e autores a partir do texto do PDF");
             if (comSelo) {
                 t.linha(" S  Configurar o selo (modelo, posição, ajustes por página)");
             }
@@ -728,6 +799,11 @@ public final class ConsoleDeTestes {
             String op = t.perguntar("Opção: ").toLowerCase();
             switch (op) {
                 case "e" -> r = editarRascunho(r);
+                case "x" -> {
+                    Rascunho[] novo = {r};
+                    tentar(() -> novo[0] = extracaoAssistida(novo[0]));
+                    r = novo[0];
+                }
                 case "s" -> {
                     if (comSelo) {
                         r = s.rascunhos().definirSelo(sessao, r.id(), lerSelo(r.selo(), doc.paginas()));
