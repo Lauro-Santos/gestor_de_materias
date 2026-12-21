@@ -26,6 +26,8 @@ import java.util.regex.Pattern;
  * @param comCorrecao só corrigidas (true), só nunca corrigidas (false)
  * @param comAssinatura só com PDF original assinado (true), só sem (false)
  * @param protocoladoPor usuários que protocolaram (segundo a auditoria do protocolo)
+ * @param textoIntegral palavras no texto do PDF original (pesquisa documental); mesmas regras de
+ *     {@code palavras}. PDF digitalizado sem OCR não tem texto e não é encontrado por aqui
  */
 public record FiltroDeMaterias(
         Integer exercicio,
@@ -42,7 +44,8 @@ public record FiltroDeMaterias(
         Boolean comCorrecao,
         Boolean comAssinatura,
         OrdemDaPesquisa ordem,
-        Set<String> protocoladoPor) {
+        Set<String> protocoladoPor,
+        String textoIntegral) {
 
     public static final int MAX_PALAVRAS = 200;
     private static final Pattern PALAVRA = Pattern.compile("[\\p{L}\\p{N}]+");
@@ -56,8 +59,12 @@ public record FiltroDeMaterias(
         if (palavras != null && !PALAVRA.matcher(palavras).find()) {
             throw new ErroDeDominio("as palavras da pesquisa precisam ter letras ou números");
         }
+        textoIntegral = Textos.opcional(textoIntegral, "as palavras do texto do PDF", MAX_PALAVRAS);
+        if (textoIntegral != null && !PALAVRA.matcher(textoIntegral).find()) {
+            throw new ErroDeDominio("as palavras do texto do PDF precisam ter letras ou números");
+        }
         ordem = Objects.requireNonNullElse(ordem, OrdemDaPesquisa.RECENTES_PRIMEIRO);
-        if (ordem == OrdemDaPesquisa.RELEVANCIA && palavras == null) {
+        if (ordem == OrdemDaPesquisa.RELEVANCIA && palavras == null && textoIntegral == null) {
             ordem = OrdemDaPesquisa.RECENTES_PRIMEIRO; // relevância só existe com palavras
         }
         intervalo(geralDe, geralAte, "do protocolo geral");
@@ -106,6 +113,15 @@ public record FiltroDeMaterias(
      * modo que nada do texto do usuário é interpretado como sintaxe.
      */
     public Optional<String> consultaTextual() {
+        return consulta(palavras);
+    }
+
+    /** Consulta ao índice do texto dos PDFs, nas mesmas regras de {@link #consultaTextual()}. */
+    public Optional<String> consultaDoTextoIntegral() {
+        return consulta(textoIntegral);
+    }
+
+    private static Optional<String> consulta(String palavras) {
         if (palavras == null) {
             return Optional.empty();
         }
@@ -122,7 +138,7 @@ public record FiltroDeMaterias(
         private Integer exercicio, geralDe, geralAte, materiaDe, materiaAte;
         private Set<String> tipoIds = Set.of(), autorIds = Set.of(), protocoladoPor = Set.of();
         private LocalDate dataDe, dataAte;
-        private String palavras;
+        private String palavras, textoIntegral;
         private SituacaoNaPesquisa situacao;
         private Boolean comCorrecao, comAssinatura;
         private OrdemDaPesquisa ordem;
@@ -145,6 +161,7 @@ public record FiltroDeMaterias(
             comAssinatura = f.comAssinatura;
             ordem = f.ordem;
             protocoladoPor = f.protocoladoPor;
+            textoIntegral = f.textoIntegral;
         }
 
         public Construtor exercicio(Integer v) { exercicio = v; return this; }
@@ -154,6 +171,7 @@ public record FiltroDeMaterias(
         public Construtor autores(Set<String> v) { autorIds = v; return this; }
         public Construtor periodo(LocalDate de, LocalDate ate) { dataDe = de; dataAte = ate; return this; }
         public Construtor palavras(String v) { palavras = v; return this; }
+        public Construtor textoIntegral(String v) { textoIntegral = v; return this; }
         public Construtor situacao(SituacaoNaPesquisa v) { situacao = v; return this; }
         public Construtor comCorrecao(Boolean v) { comCorrecao = v; return this; }
         public Construtor comAssinatura(Boolean v) { comAssinatura = v; return this; }
@@ -162,7 +180,8 @@ public record FiltroDeMaterias(
 
         public FiltroDeMaterias montar() {
             return new FiltroDeMaterias(exercicio, geralDe, geralAte, materiaDe, materiaAte, tipoIds, autorIds,
-                    dataDe, dataAte, palavras, situacao, comCorrecao, comAssinatura, ordem, protocoladoPor);
+                    dataDe, dataAte, palavras, situacao, comCorrecao, comAssinatura, ordem, protocoladoPor,
+                    textoIntegral);
         }
     }
 }

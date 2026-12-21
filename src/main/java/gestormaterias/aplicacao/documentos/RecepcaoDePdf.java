@@ -12,6 +12,7 @@ import gestormaterias.dominio.selo.AvaliacaoDoSelo;
 import gestormaterias.dominio.documentos.AnaliseDePdf;
 import gestormaterias.dominio.documentos.Documento;
 import gestormaterias.dominio.documentos.DocumentoDuplicado;
+import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.instituicao.DadosInstitucionais;
 import gestormaterias.dominio.materias.Materia;
@@ -191,6 +192,25 @@ public final class RecepcaoDePdf {
         armazem.promover(recebido);
         return new Documento(recebido.hash(), recebido.tamanho(), a.paginas(), a.assinaturas(), a.docMdp(),
                 a.protegido(), relogio.agora());
+    }
+
+    /**
+     * Lê o texto do PDF guardado para a pesquisa documental (§11). Nunca impede a operação: se a
+     * leitura falhar, o resultado registra a falha e o PDF segue normalmente.
+     */
+    public TextoDoPdf lerTexto(Documento d) {
+        try {
+            return TextoDoPdf.lido(d.hash(), analisador.textoPorPagina(armazem.caminho(d.hash())), relogio.agora());
+        } catch (ErroDeDominio | IllegalArgumentException e) {
+            return TextoDoPdf.falhou(d.hash(), d.paginas(), e.getMessage(), relogio.agora());
+        }
+    }
+
+    /** Lê e registra o texto, se ainda não foi lido pela versão atual do leitor (na transação em curso). */
+    public static void registrarTexto(Repositorios r, TextoDoPdf texto) {
+        if (texto != null && r.textos().situacao(texto.documento()).map(t -> !t.atual()).orElse(true)) {
+            r.textos().registrar(texto);
+        }
     }
 
     private static final DateTimeFormatter DATA_HORA = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm");

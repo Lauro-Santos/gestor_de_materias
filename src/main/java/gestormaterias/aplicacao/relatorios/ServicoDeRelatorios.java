@@ -588,6 +588,9 @@ public final class ServicoDeRelatorios {
         if (f.palavras() != null) {
             d.add("Palavras: " + f.palavras());
         }
+        if (f.textoIntegral() != null) {
+            d.add("Texto do PDF: " + f.textoIntegral());
+        }
         if (tipo != TipoDeRelatorio.LIVRO_GERAL && tipo != TipoDeRelatorio.CANCELADAS) {
             d.add("Situação: " + f.situacao().descricao());
         }

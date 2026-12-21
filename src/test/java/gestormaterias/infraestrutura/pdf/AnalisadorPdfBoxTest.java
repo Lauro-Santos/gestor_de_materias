@@ -81,4 +81,23 @@ class AnalisadorPdfBoxTest {
         assertEquals(1, a.paginas());
         assertTrue(a.protegido());
     }
+
+    @Test
+    void leOTextoDeCadaPagina() {
+        Path pdf = Pdfs.comTexto(pasta.resolve("t.pdf"), "Dispõe sobre a praça\nArt. 1º Fica denominada", null,
+                "Sala das Sessões");
+        java.util.List<String> paginas = analisador.textoPorPagina(pdf);
+        assertEquals(3, paginas.size());
+        assertEquals("Dispõe sobre a praça\nArt. 1º Fica denominada", paginas.get(0).strip());
+        assertEquals("", paginas.get(1).strip(), "página só com desenho (como digitalizada): sem texto");
+        assertEquals("Sala das Sessões", paginas.get(2).strip());
+    }
+
+    @Test
+    void textoDePdfComSenhaDeAberturaERecusado() {
+        Path pdf = Pdfs.protegido(pasta.resolve("p.pdf"), "Projeto ficticio", "abre-te");
+        assertThrows(PdfInvalido.class, () -> analisador.textoPorPagina(pdf));
+        assertThrows(PdfInvalido.class, () -> analisador.textoPorPagina(
+                Pdfs.escrever(pasta.resolve("x.pdf"), "%PDF-1.7 quebrado".getBytes(StandardCharsets.US_ASCII))));
+    }
 }

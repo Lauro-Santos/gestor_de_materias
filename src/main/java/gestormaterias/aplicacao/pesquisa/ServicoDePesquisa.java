@@ -1,5 +1,6 @@
 package gestormaterias.aplicacao.pesquisa;
 
+import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.portas.RepositorioDePesquisa;
@@ -9,12 +10,15 @@ import gestormaterias.dominio.CalendarioInstitucional;
 import gestormaterias.dominio.ErroDeDominio;
 import gestormaterias.dominio.Textos;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
+import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.materias.Materia;
 import gestormaterias.dominio.pesquisa.FiltroDeMaterias;
 import gestormaterias.dominio.pesquisa.OrdemDaPesquisa;
 import gestormaterias.dominio.pesquisa.SituacaoNaPesquisa;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -38,17 +42,30 @@ public final class ServicoDePesquisa {
     private final UnidadeDeTrabalho uow;
     private final CalendarioInstitucional calendario;
     private final ControleDeAcesso acesso;
+    private final RecepcaoDePdf recepcao;
 
-    public ServicoDePesquisa(UnidadeDeTrabalho uow, CalendarioInstitucional calendario, ControleDeAcesso acesso) {
+    public ServicoDePesquisa(UnidadeDeTrabalho uow, CalendarioInstitucional calendario, ControleDeAcesso acesso,
+            RecepcaoDePdf recepcao) {
+        this.recepcao = Objects.requireNonNull(recepcao);
         this.uow = Objects.requireNonNull(uow);
         this.calendario = Objects.requireNonNull(calendario);
         this.acesso = Objects.requireNonNull(acesso);
     }
 
-    /** Uma página do resultado. */
-    public record Pagina(List<Materia> materias, int total, int pagina, int tamanho) {
+    /**
+     * Uma página do resultado.
+     *
+     * @param trechos com pesquisa no texto do PDF: por id da matéria, trecho com as palavras
+     *     encontradas entre colchetes
+     */
+    public record Pagina(List<Materia> materias, int total, int pagina, int tamanho, Map<String, String> trechos) {
         public Pagina {
             materias = List.copyOf(materias);
+            trechos = Map.copyOf(trechos);
+        }
+
+        public Optional<String> trecho(String materiaId) {
+            return Optional.ofNullable(trechos.get(materiaId));
         }
 
         public int paginas() {
@@ -65,7 +82,7 @@ public final class ServicoDePesquisa {
             acesso.exigir(r, sessao, Permissao.CONSULTAR);
             RepositorioDePesquisa.Resultado res = r.pesquisa().pesquisar(filtro, calendario,
                     (pagina - 1) * tamanho, tamanho);
-            return new Pagina(r.materias().buscarVarios(res.ids()), res.total(), pagina, tamanho);
+            return new Pagina(r.materias().buscarVarios(res.ids()), res.total(), pagina, tamanho, res.trechos());
         });
     }
 
@@ -73,6 +90,67 @@ public final class ServicoDePesquisa {
     public List<Materia> todas(Repositorios r, FiltroDeMaterias filtro) {
         RepositorioDePesquisa.Resultado res = r.pesquisa().pesquisar(filtro, calendario, 0, Integer.MAX_VALUE);
         return r.materias().buscarVarios(res.ids());
+    }
+
+    // ------------------------------------------------------------------ texto dos PDFs
+
+    /**
+     * Situação da pesquisa documental: quantos PDFs aguardam a leitura do texto e quantas
+     * matérias vigentes têm o PDF com texto, parcialmente digitalizado, digitalizado (sem texto,
+     * depende de OCR) ou com leitura que falhou.
+     */
+    public record SituacaoDosTextos(int pendentes, Map<TextoDoPdf.Situacao, Integer> materias) {
+        public SituacaoDosTextos {
+            materias = Map.copyOf(materias);
+        }
+
+        public int materias(TextoDoPdf.Situacao s) {
+            return materias.getOrDefault(s, 0);
+        }
+    }
+
+    public SituacaoDosTextos situacaoDosTextos(Sessao sessao) {
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.CONSULTAR);
+            return new SituacaoDosTextos(r.textos().contarPendentes(), r.textos().resumo());
+        });
+    }
+
+    /** Situação da leitura do texto do PDF original vigente da matéria (vazio se não tiver PDF ou não foi lido). */
+    public Optional<TextoDoPdf> textoDaMateria(Sessao sessao, String materiaId) {
+        return uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.CONSULTAR);
+            return r.materias().buscar(materiaId)
+                    .flatMap(m -> Optional.ofNullable(m.vigente().documentoOriginal()))
+                    .flatMap(h -> r.textos().situacao(h));
+        });
+    }
+
+    /**
+     * Lê o texto dos PDFs que ainda aguardam (guardados antes desta função existir, ou lidos por
+     * versão anterior do leitor), até {@code limite} PDFs. Cada PDF é lido fora de transação e
+     * gravado na sua própria; uma interrupção não perde os já lidos. Não altera matéria nenhuma,
+     * por isso não vai para a auditoria.
+     *
+     * @return quantos PDFs foram lidos
+     */
+    public int lerPendentes(Sessao sessao, int limite) {
+        if (limite < 1) {
+            throw new ErroDeDominio("limite inválido");
+        }
+        List<Documento> pendentes = uow.ler(r -> {
+            acesso.exigir(r, sessao, Permissao.CONSULTAR);
+            return r.textos().pendentes(limite).stream()
+                    .map(h -> r.documentos().buscar(h).orElseThrow()).toList();
+        });
+        for (Documento d : pendentes) {
+            TextoDoPdf texto = recepcao.lerTexto(d);
+            uow.executar(r -> {
+                RecepcaoDePdf.registrarTexto(r, texto);
+                return null;
+            });
+        }
+        return pendentes.size();
     }
 
     /**

@@ -18,6 +18,7 @@ import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.auditoria.AcaoAuditada;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.identidade.Permissao;
 import gestormaterias.dominio.identidade.Usuario;
 import gestormaterias.dominio.rascunhos.Rascunho;
@@ -74,6 +75,9 @@ public final class ServicoDeRascunhos {
                 return existente.get();
             }
             Documento doc = recepcao.guardar(recebido);
+            // Texto para a pesquisa documental (§11), lido fora da transação; PDF já lido não é relido.
+            TextoDoPdf texto = uow.ler(r -> r.textos().situacao(doc.hash()).filter(TextoDoPdf::atual).isPresent())
+                    ? null : recepcao.lerTexto(doc);
             String nome = arquivo.getFileName() == null ? null : arquivo.getFileName().toString();
             return uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
@@ -82,6 +86,7 @@ public final class ServicoDeRascunhos {
                     return agora.get();
                 }
                 r.documentos().registrar(doc);
+                RecepcaoDePdf.registrarTexto(r, texto);
                 Rascunho novo = Rascunho.novo(UUID.randomUUID().toString(), doc.hash(), nome, ator.id(),
                         relogio.agora());
                 r.rascunhos().salvar(novo);

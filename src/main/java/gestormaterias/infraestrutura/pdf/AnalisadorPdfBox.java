@@ -16,6 +16,9 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
+import org.apache.pdfbox.text.PDFTextStripper;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Leitura do PDF com o Apache PDFBox, sem alterar nada. Conta páginas e assinaturas e lê o
@@ -42,6 +45,27 @@ public final class AnalisadorPdfBox implements AnalisadorDePdf {
             throw new PdfInvalido("o PDF está protegido por senha de abertura; peça ao autor uma cópia sem senha");
         } catch (IOException e) {
             throw new PdfInvalido("o PDF está danificado ou não pôde ser lido (" + e.getMessage() + ")");
+        }
+    }
+
+    @Override
+    public List<String> textoPorPagina(Path arquivo) {
+        exigirCabecalho(arquivo);
+        try (PDDocument doc = Loader.loadPDF(arquivo.toFile())) {
+            PDFTextStripper leitor = new PDFTextStripper();
+            leitor.setLineSeparator("\n");
+            leitor.setPageEnd("");
+            List<String> paginas = new ArrayList<>(doc.getNumberOfPages());
+            for (int i = 1; i <= doc.getNumberOfPages(); i++) {
+                leitor.setStartPage(i);
+                leitor.setEndPage(i);
+                paginas.add(leitor.getText(doc));
+            }
+            return paginas;
+        } catch (InvalidPasswordException e) {
+            throw new PdfInvalido("o PDF está protegido por senha de abertura");
+        } catch (IOException | RuntimeException e) {
+            throw new PdfInvalido("o texto do PDF não pôde ser lido (" + e.getMessage() + ")");
         }
     }
 

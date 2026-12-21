@@ -273,6 +273,41 @@ public final class Pdfs {
         }
     }
 
+    /**
+     * Uma página por item; cada item pode ter várias linhas (separadas por \n). Item {@code null}
+     * gera página só com um desenho, como uma página digitalizada (sem texto).
+     */
+    public static Path comTexto(Path arquivo, String... paginas) {
+        try (PDDocument doc = new PDDocument()) {
+            PDType1Font fonte = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+            for (String texto : paginas) {
+                PDPage p = new PDPage(PDRectangle.A4);
+                doc.addPage(p);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, p)) {
+                    if (texto == null) {
+                        cs.setNonStrokingColor(0.6f, 0.6f, 0.6f);
+                        cs.addRect(72, 300, 450, 400);
+                        cs.fill();
+                        continue;
+                    }
+                    cs.beginText();
+                    cs.setFont(fonte, 12);
+                    cs.setLeading(16);
+                    cs.newLineAtOffset(72, 760);
+                    for (String linha : texto.split("\n")) {
+                        cs.showText(linha);
+                        cs.newLine();
+                    }
+                    cs.endText();
+                }
+            }
+            doc.save(arquivo.toFile());
+            return arquivo;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     public static Path escrever(Path arquivo, byte[] conteudo) {
         try {
             Files.write(arquivo, conteudo);

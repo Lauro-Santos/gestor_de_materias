@@ -81,7 +81,7 @@ public record Servicos(
                 CombinacaoDeNotas.PESOS_IGUAIS);
         RecepcaoDePdf recepcao = new RecepcaoDePdf(armazem, analisador, gerador, validador, relogio, calendario);
         ServicoDeCopiaExterna copia = new ServicoDeCopiaExterna(uow, relogio, acesso, armazem, externos);
-        ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso);
+        ServicoDePesquisa pesquisa = new ServicoDePesquisa(uow, calendario, acesso, recepcao);
         return new Servicos(
                 calendario,
                 new ServicoDeIdentidade(uow, relogio, senhas, acesso),

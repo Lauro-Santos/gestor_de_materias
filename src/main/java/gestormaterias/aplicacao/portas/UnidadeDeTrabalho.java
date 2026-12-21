@@ -48,5 +48,7 @@ public interface UnidadeDeTrabalho {
         RepositorioDeRelatorios relatorios();
 
         RepositorioDeVetores vetores();
+
+        RepositorioDeTextos textos();
     }
 }

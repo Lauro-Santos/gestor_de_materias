@@ -29,6 +29,7 @@ import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.identidade.AcessoNegado;
 import gestormaterias.dominio.identidade.Papel;
 import gestormaterias.dominio.identidade.Permissao;
@@ -385,7 +386,7 @@ public final class ServicoDeMaterias {
         }
         acesso.confirmarSenha(sessao, senha);
         if (c.pdfOriginal() == null) {
-            return corrigir(sessao, materiaId, c, motivo, null, null, vistas);
+            return corrigir(sessao, materiaId, c, motivo, null, null, null, vistas);
         }
         Recebido recebido = recepcao.copiar(c.pdfOriginal());
         try {
@@ -394,8 +395,9 @@ public final class ServicoDeMaterias {
                 return null;
             });
             Documento novoPdf = recepcao.guardar(recebido);
+            TextoDoPdf texto = recepcao.lerTexto(novoPdf); // pesquisa documental (§11)
             Path nome = c.pdfOriginal().getFileName();
-            return corrigir(sessao, materiaId, c, motivo, novoPdf,
+            return corrigir(sessao, materiaId, c, motivo, novoPdf, texto,
                     Rascunho.nomeDoArquivo(nome == null ? null : nome.toString()), vistas);
         } finally {
             recepcao.descartar(recebido);
@@ -403,7 +405,7 @@ public final class ServicoDeMaterias {
     }
 
     private Materia corrigir(Sessao sessao, String materiaId, Correcao c, String motivo, Documento novoPdf,
-            String nomeDoNovoPdf, List<Semelhanca> vistas) {
+            TextoDoPdf textoDoNovoPdf, String nomeDoNovoPdf, List<Semelhanca> vistas) {
         Materia corrigida = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CORRIGIR);
             if (c.numeroGeral() != null || c.numeroMateria() != null) {
@@ -458,6 +460,7 @@ public final class ServicoDeMaterias {
             if (novoPdf != null) {
                 RecepcaoDePdf.exigirSemDuplicidade(r, novoPdf.hash(), materiaId);
                 r.documentos().registrar(novoPdf);
+                RecepcaoDePdf.registrarTexto(r, textoDoNovoPdf);
                 pdf = novoPdf.hash();
                 nomePdf = nomeDoNovoPdf;
             }

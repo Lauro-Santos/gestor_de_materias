@@ -11,7 +11,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 final class RepositorioDePesquisaSqlite implements RepositorioDePesquisa {
     /** Refaz a entrada de uma matéria no índice textual a partir da versão vigente. */
@@ -57,6 +59,12 @@ final class RepositorioDePesquisaSqlite implements RepositorioDePesquisa {
                     + " WHERE pesquisa_materias MATCH ?) t ON t.materia_id = m.id\n");
             p.add(f.consultaTextual().get());
         }
+        if (f.consultaDoTextoIntegral().isPresent()) {
+            // Texto do PDF original da versão vigente (§11, pesquisa documental).
+            from.append(" JOIN (SELECT documento, bm25(pesquisa_textos) AS rel FROM pesquisa_textos"
+                    + " WHERE pesquisa_textos MATCH ?) tx ON tx.documento = v.documento_original\n");
+            p.add(f.consultaDoTextoIntegral().get());
+        }
         List<String> onde = new ArrayList<>();
         switch (f.situacao()) {
             case VIGENTES -> onde.add("m.estado = 'PROTOCOLADA'");
@@ -101,7 +109,9 @@ final class RepositorioDePesquisaSqlite implements RepositorioDePesquisa {
             case PROTOCOLO_GERAL -> "v.exercicio, v.numero_geral";
             case DATA_OFICIAL -> "v.data_oficial, v.exercicio, v.numero_geral";
             case IDENTIFICACAO -> "v.exercicio, IFNULL(v.tipo_sigla, v.tipo_nome), v.numero_materia, v.numero_geral";
-            case RELEVANCIA -> "t.rel, v.exercicio DESC, v.numero_geral DESC";
+            case RELEVANCIA -> (f.consultaTextual().isEmpty() ? "tx.rel"
+                    : f.consultaDoTextoIntegral().isEmpty() ? "t.rel" : "t.rel + tx.rel")
+                    + ", v.exercicio DESC, v.numero_geral DESC";
         };
         try {
             int total;
@@ -113,7 +123,8 @@ final class RepositorioDePesquisaSqlite implements RepositorioDePesquisa {
                 }
             }
             List<String> ids = new ArrayList<>();
-            try (PreparedStatement ps = c.prepareStatement("SELECT m.id" + from + where + " ORDER BY " + ordem
+            Map<String, List<String>> documentos = new HashMap<>(); // cancelada e vigente podem ter o mesmo PDF
+            try (PreparedStatement ps = c.prepareStatement("SELECT m.id, v.documento_original" + from + where + " ORDER BY " + ordem
                     + " LIMIT ? OFFSET ?")) {
                 List<Object> pp = new ArrayList<>(p);
                 pp.add(limite);
@@ -122,14 +133,47 @@ final class RepositorioDePesquisaSqlite implements RepositorioDePesquisa {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ids.add(rs.getString(1));
+                        if (rs.getString(2) != null) {
+                            documentos.computeIfAbsent(rs.getString(2), k -> new ArrayList<>()).add(rs.getString(1));
+                        }
                     }
                 }
             }
-            return new Resultado(ids, total);
+            Map<String, String> trechos = new HashMap<>();
+            if (f.consultaDoTextoIntegral().isPresent() && !documentos.isEmpty()) {
+                trechos = trechos(f.consultaDoTextoIntegral().get(), documentos);
+            }
+            return new Resultado(ids, total, trechos);
         } catch (SQLException e) {
             throw new ErroDePersistencia("falha na pesquisa: " + e.getMessage(), e);
         }
     }
+
+    /** Trecho do texto de cada PDF da página, com as palavras encontradas entre colchetes. */
+    private Map<String, String> trechos(String consulta, Map<String, List<String>> materiaPorDocumento) throws SQLException {
+        Map<String, String> r = new HashMap<>();
+        List<Object> p = new ArrayList<>();
+        p.add(consulta);
+        p.addAll(materiaPorDocumento.keySet());
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT documento, snippet(pesquisa_textos, 1, '[', ']', '…', " + PALAVRAS_DO_TRECHO + ")"
+                        + " FROM pesquisa_textos WHERE pesquisa_textos MATCH ? AND documento IN ("
+                        + marcadores(materiaPorDocumento.size()) + ")")) {
+            aplicar(ps, p);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String trecho = rs.getString(2).replaceAll("\\s+", " ").strip();
+                    for (String materia : materiaPorDocumento.get(rs.getString(1))) {
+                        r.put(materia, trecho);
+                    }
+                }
+            }
+        }
+        return r;
+    }
+
+    /** Tamanho do trecho mostrado no resultado, em palavras (REFERÊNCIA). */
+    private static final int PALAVRAS_DO_TRECHO = 16;
 
     private static java.time.Instant inicio(LocalDate d, CalendarioInstitucional cal) {
         return d.atStartOfDay(cal.fuso()).toInstant();

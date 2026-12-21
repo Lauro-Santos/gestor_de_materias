@@ -32,6 +32,7 @@ import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.NaturezaAutor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
 import gestormaterias.dominio.documentos.Documento;
+import gestormaterias.dominio.documentos.TextoDoPdf;
 import gestormaterias.dominio.externa.SituacaoDaCopia;
 import gestormaterias.dominio.identidade.ContaBloqueada;
 import gestormaterias.dominio.identidade.Papel;
@@ -965,6 +966,10 @@ public final class ConsoleDeTestes {
                 t.linha("  PDF original: " + v.nomeArquivoOriginal() + " (" + doc.resumo() + ")   SHA-256 "
                         + Documento.abreviar(doc.hash()) + "…");
                 t.linha("    guardado em " + s.rascunhos().caminhoDoPdf(sessao, doc.hash()));
+                if (v == m.vigente()) {
+                    t.linha("    texto para a pesquisa: " + s.pesquisa().textoDaMateria(sessao, m.id())
+                            .map(TextoDoPdf::descricao).orElse("ainda não lido (é lido na primeira pesquisa no texto)"));
+                }
                 if (v.documentoProtocolado() == null) {
                     t.linha("  PDF protocolado: (protocolada antes do selo; uma correção gera o PDF protocolado)");
                 } else {
@@ -1470,6 +1475,7 @@ public final class ConsoleDeTestes {
             t.linha("--- PESQUISA E RELATÓRIOS --- (todos os exercícios; rascunhos não entram)");
             t.linha(" R  Pesquisa rápida: número do protocolo geral (45 ou 45/2026), sigla e número (PL 12/2026) ou palavras");
             t.linha(" A  Pesquisa avançada (filtros combinados)");
+            t.linha(" T  Pesquisa no texto dos PDFs (o conteúdo do documento, não só a ementa)");
             t.linha(" E  Exportar relatório (livro geral, canceladas, por tipo, por autor, produção mensal, resultado, correções, números escolhidos, auditoria)");
             t.linha(" S  Ementas semelhantes: comparar uma ementa com as do exercício atual");
             if (sessao.papel().gestor()) {
@@ -1482,6 +1488,11 @@ public final class ConsoleDeTestes {
                     return;
                 }
                 case "r" -> tentar(() -> resultado(s.pesquisa().rapida(sessao, ler("Pesquisar: "))));
+                case "t" -> tentar(() -> {
+                    prepararTextos();
+                    resultado(new FiltroDeMaterias.Construtor().situacao(SituacaoNaPesquisa.TODAS)
+                            .textoIntegral(ler("Palavras no texto do PDF: ")).ordem(OrdemDaPesquisa.RELEVANCIA).montar());
+                });
                 case "a" -> tentar(() -> resultado(lerFiltro(ultimoFiltro == null
                         ? FiltroDeMaterias.doExercicio(s.materias().exercicioAtual()) : ultimoFiltro)));
                 case "e" -> tentar(this::exportarRelatorio);
@@ -1498,6 +1509,26 @@ public final class ConsoleDeTestes {
                 default -> t.linha("Opção inválida.");
             }
         }
+    }
+
+    /** Lê o texto dos PDFs que ainda aguardam e mostra o que a pesquisa documental alcança. */
+    private void prepararTextos() {
+        ServicoDePesquisa.SituacaoDosTextos st = s.pesquisa().situacaoDosTextos(sessao);
+        if (st.pendentes() > 0) {
+            t.linha("Lendo o texto de " + st.pendentes() + " PDF(s) guardados antes desta função (só na primeira vez)...");
+            while (s.pesquisa().lerPendentes(sessao, 50) > 0) {
+                t.linha("  ...");
+            }
+            st = s.pesquisa().situacaoDosTextos(sessao);
+        }
+        int digitalizadas = st.materias(TextoDoPdf.Situacao.SEM_TEXTO);
+        int parciais = st.materias(TextoDoPdf.Situacao.PARCIAL);
+        int falhas = st.materias(TextoDoPdf.Situacao.FALHOU);
+        t.linha("Matérias protocoladas com texto pesquisável: " + st.materias(TextoDoPdf.Situacao.COM_TEXTO)
+                + (parciais > 0 ? "; com páginas digitalizadas: " + parciais : "")
+                + (digitalizadas > 0 ? "; digitalizadas, sem texto (dependem de OCR, ainda não disponível): " + digitalizadas : "")
+                + (falhas > 0 ? "; leitura falhou: " + falhas : "") + ".");
+        t.linha("(palavras sem diferenciar acentos e maiúsculas; o começo da palavra basta; todas precisam aparecer)");
     }
 
     private void mostrarAnalise(ServicoDeSemelhanca.Analise a) {
@@ -1578,6 +1609,13 @@ public final class ConsoleDeTestes {
                     + (p.total() > 0 ? " - página " + p.pagina() + " de " + p.paginas() : "")
                     + " - ordem: " + filtro.ordem().descricao());
             mostrarMaterias(p.materias(), (pagina - 1) * p.tamanho());
+            if (!p.trechos().isEmpty()) {
+                t.linha("Trechos do texto dos PDFs:");
+                for (int i = 0; i < p.materias().size(); i++) {
+                    int n = (pagina - 1) * p.tamanho() + i + 1;
+                    p.trecho(p.materias().get(i).id()).ifPresent(tr -> t.linha(String.format("  %2d) %s", n, tr)));
+                }
+            }
             List<String> opcoes = new ArrayList<>();
             if (!p.materias().isEmpty()) {
                 opcoes.add("número = ver a matéria");
@@ -1665,6 +1703,13 @@ public final class ConsoleDeTestes {
             f.palavras(null);
         } else if (!pal.isEmpty()) {
             f.palavras(pal);
+        }
+        String txt = ler("Palavras no texto do PDF [" + (a.textoIntegral() == null ? "nenhuma" : a.textoIntegral()) + "]: ");
+        if (txt.equals(".")) {
+            f.textoIntegral(null);
+        } else if (!txt.isEmpty()) {
+            prepararTextos();
+            f.textoIntegral(txt);
         }
         String sit = ler("Situação: P protocoladas, C canceladas, T todas [" + switch (a.situacao()) {
             case VIGENTES -> "P"; case CANCELADAS -> "C"; case TODAS -> "T"; } + "]: ").toLowerCase();
