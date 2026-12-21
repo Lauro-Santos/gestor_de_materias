@@ -101,9 +101,9 @@ Institucionais: nome, município/UF, CNPJ, logo, departamento, identidade; proto
 
 ## 13. Requisitos não funcionais (metas propostas, não medidas)
 
-Referência de qualidade ISO/IEC 25010:2023. Máquina de referência: Windows 11 x64, SSD, CPU 4 núcleos, RAM 8 GB. RNF001 inicialização até 5 s; RNF002 busca por número até 300 ms; RNF003 textual até 1 s; RNF004 semântica até 3 s; RNF005 protocolo PDF comum até 5 s; RNF006 autosave até 1 s; RNF007 exportação 10 mil registros até 15 s. Definir corpus, tamanho de PDF comum, percentil, cache frio/quente e condições de medição; OCR e validação online separados. Capacidade de referência: 100 mil matérias, 100 GB de acervo, PDF 200 MB, 20+ exercícios; não limites artificiais.
+Referência de qualidade ISO/IEC 25010:2023. Máquina de referência: Windows 11 x64, SSD, CPU 4 núcleos, RAM 8 GB (máquinas de referência para Linux e macOS: PENDENTE, ver §19 de 2026-12-21). RNF001 inicialização até 5 s; RNF002 busca por número até 300 ms; RNF003 textual até 1 s; RNF004 semântica até 3 s; RNF005 protocolo PDF comum até 5 s; RNF006 autosave até 1 s; RNF007 exportação 10 mil registros até 15 s. Definir corpus, tamanho de PDF comum, percentil, cache frio/quente e condições de medição; OCR e validação online separados. Capacidade de referência: 100 mil matérias, 100 GB de acervo, PDF 200 MB, 20+ exercícios; não limites artificiais.
 
-RNF008 offline essencial; 009 unicidade vigente; 010 recuperação de operações; 011 originais preservados; 012 integridade; 013 histórico; 014 recuperação de rascunhos; 015 falhas externas isoladas; 016 RPO 24h condicionado. RNF017 Argon2id; 018 autorização no núcleo; 019 auditoria; 020 proteção contra exclusão acidental; 021 português brasileiro; 022 Windows 11 x64; 023 escalas/resoluções; 024 interface responsiva durante tarefas longas; 025 atualizações sem perda; 026 migrações versionadas; 027 modularidade; 028 testes automatizados críticos; 029 logs técnicos; 030 proteção de dados pessoais conforme legislação aplicável. Referência adicional: teclado, contraste, mensagens claras, progresso e cancelamento seguro; não registrar senhas ou conteúdo sensível desnecessário em logs.
+RNF008 offline essencial; 009 unicidade vigente; 010 recuperação de operações; 011 originais preservados; 012 integridade; 013 histórico; 014 recuperação de rascunhos; 015 falhas externas isoladas; 016 RPO 24h condicionado. RNF017 Argon2id; 018 autorização no núcleo; 019 auditoria; 020 proteção contra exclusão acidental; 021 português brasileiro; 022 Windows, Linux e macOS (**APROVADO em 2026-12-21**, ver §19; antes: Windows 11 x64); 023 escalas/resoluções; 024 interface responsiva durante tarefas longas; 025 atualizações sem perda; 026 migrações versionadas; 027 modularidade; 028 testes automatizados críticos; 029 logs técnicos; 030 proteção de dados pessoais conforme legislação aplicável. Referência adicional: teclado, contraste, mensagens claras, progresso e cancelamento seguro; não registrar senhas ou conteúdo sensível desnecessário em logs.
 
 ## 14. Modelo de dados lógico preliminar
 
@@ -166,7 +166,7 @@ Módulos: protocolação/numeração; matérias/versões; autores/tipos; selo/PD
 | Senhas | Argon2id (Bouncy Castle ou argon2-jvm) |
 | Portal | java.net.http + jsoup; adaptadores específicos |
 | Testes | JUnit 5 |
-| Distribuição | jpackage (runtime embutido) + instalador Windows; avaliar assinatura de código |
+| Distribuição | jpackage (runtime embutido) + instalador para Windows, Linux e macOS (APROVADO em 2026-12-21: os três sistemas); avaliar assinatura de código (no macOS, também a notarização) |
 
 Python (pyHanko) foi avaliado e descartado como stack principal: grava o selo corretamente, mas seu validador não reconhece anotações em PDFs assinados (classifica como alteração não explicada). Avaliar licenças: DSS (LGPL 2.1), JavaFX (GPL com Classpath Exception), PDFBox e POI (Apache 2.0), sqlite-jdbc (Apache 2.0), Lucene analysis-common (Apache 2.0, só o radical RSLP), modelos e fontes. Alternativa futura: PostgreSQL para serviço centralizado.
 
@@ -678,3 +678,20 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Ver os logs pelo aplicativo (hoje: abrir a pasta). Na interface definitiva, um botão "abrir a pasta dos logs" ou "copiar para o suporte".
   - Nível de detalhe configurável, se for preciso.
   - Registro do tempo das demais operações (pesquisa, relatórios), quando as metas de §13 forem medidas.
+
+**2026-12-21 — Sistemas operacionais: Windows, Linux e macOS (§13 RNF022, §15 Distribuição) — APROVADO, salvo indicação:**
+- *Decisão do usuário (2026-12-21):* "a ideia é funcionar em Windows, Linux e Mac"; "Sim, registre os três sistemas". Substitui "Windows 11 x64" como único alvo do RNF022.
+- *Situação atual, conferida no código e nas bibliotecas:*
+  - O código é todo em Java (262 arquivos), mais as migrações em SQL. Caminhos montados pelo Java, sem separador fixo.
+  - Só Java, sem parte nativa: PDFBox, DSS, Bouncy Castle (Argon2id e criptografia do backup), Apache POI, Lucene, Flyway.
+  - SQLite (sqlite-jdbc 3.55): o pacote traz a biblioteca nativa para Windows (x86_64, aarch64), Linux (x86_64, aarch64 e outros) e macOS (x86_64 e aarch64).
+  - OCR (Tess4J): o pacote traz o Tesseract só para Windows x86_64. No Linux usa o do sistema (`libtesseract5`). No macOS ainda não há solução: instalar à parte ou levar no instalador (PENDENTE). Sem OCR, o resto funciona e o diagnóstico avisa.
+  - Os nomes da pasta externa já seguem as regras do Windows, que são as mais restritas; valem também no Linux e no macOS.
+- *Verificado:* apenas no Linux (todos os testes e o console). **Não testado no Windows nem no macOS.**
+- *Pendentes:*
+  - Rodar a suíte de testes e o console no Windows e no macOS. Pontos a conferir: arquivo somente leitura na guarda, trava de instância única, espaço em disco, pasta de rede, terminal com acentos.
+  - OCR no macOS; no Windows, conferir se precisa do Visual C++ Redistributable (já pendente).
+  - Instalador de cada sistema com o jpackage, gerado no próprio sistema: Windows (.msi ou .exe), macOS (.dmg ou .pkg, com assinatura e notarização da Apple), Linux (.deb e, se preciso, .rpm).
+  - Pasta de dados padrão de cada sistema e as permissões dela (protege o `backup.chave`).
+  - Versões mínimas de cada sistema e máquinas de referência de Linux e macOS para as metas de §13.
+  - Interface definitiva (§11, depende de autorização): precisa rodar nos três; em Java (JavaFX ou Swing) isso é natural.
