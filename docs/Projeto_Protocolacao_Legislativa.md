@@ -741,3 +741,41 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Correção e cancelamento.
   - Comprovante, para PDF que não aceita o selo.
   - Escolha final da biblioteca: JavaFX, candidato em §15.
+
+**2026-12-22 — Interface: revisão de UX e acessibilidade (WCAG 2.2 AA como meta) — REFERÊNCIA:**
+- *Pedido do usuário:* "Agora vamos melhorar usando boas práticas de UX, também pensando em acessibilidade". Revisão feita no protótipo do fluxo do dia a dia, tela por tela, contra a WCAG 2.2 nível AA.
+- *Contraste (1.4.3, 1.4.11):*
+  - os textos ficam entre 4,5:1 e 11:1;
+  - a borda dos campos e botões passou de 1,5:1 para 3,4–3,7:1 (cor #7A8799);
+  - o atalho no item ativo do menu estava em 4,46:1 e passou a mais de 6:1;
+  - textos de apoio subiram de 11–12 px para 12–13 px.
+- *Teclado e foco (2.1.1, 2.4.1, 2.4.3, 2.4.7):*
+  - anel de foco de 3 px em todos os controles; no menu escuro, em azul claro;
+  - link "Pular para o conteúdo" no início de cada tela;
+  - abas com um só ponto de parada e setas entre elas;
+  - após o protocolo, o foco vai para o título "Matéria protocolada".
+- *Selo sem arrastar (2.5.7):* botões de mover para cima, baixo, esquerda e direita, com a posição anunciada em texto ("no alto, à direita · coluna 3 de 4, linha 1 de 8"). A grade continua servindo ao mouse sem encher a navegação por Tab.
+- *Alvos (2.5.8):* todos os controles com pelo menos 44 × 44 px, incluindo sair, páginas da prévia e mostrar senha.
+- *Formulários e erros (1.3.1, 3.3.1, 3.3.2, 3.3.3, 4.1.2):*
+  - campos obrigatórios escritos por extenso e marcados como obrigatórios;
+  - dicas ligadas aos campos;
+  - "Continuar" nunca fica desativado: sem a conferência das semelhanças, mostra um resumo do que falta, com link para o item, e marca o campo com erro em texto, ícone e cor;
+  - período da pesquisa com rótulos "de" e "até" visíveis;
+  - tabela de resultado com legenda para leitor de tela.
+- *Entrada (3.3.8):*
+  - sem quebra-cabeça nem CAPTCHA; o gerenciador de senhas pode preencher;
+  - "Mostrar senha" informa o estado;
+  - mensagens anunciadas para senha errada (tentativas restantes) e conta bloqueada (horário de liberação);
+  - aviso de Caps Lock com ícone.
+- *Prevenção de erro (3.3.4):* cancelar a matéria abre um diálogo que:
+  - explica que é definitivo, sem reativação;
+  - diz o que acontece: histórico guardado, números livres só para reutilização manual autorizada, cópia externa retirada, auditoria;
+  - pede motivo e senha;
+  - deixa o foco em "Manter a matéria"; Esc fecha sem cancelar.
+- *Cor não é a única pista (1.4.1):* na prévia do PDF, o nome sem cadastro tem contorno tracejado além do fundo laranja. A situação das matérias é sempre escrita.
+- *Movimento:* a preferência do sistema por menos movimento é respeitada.
+- *Para a implementação (PENDENTE):*
+  - repetir a verificação na biblioteca escolhida: JavaFX expõe acessibilidade ao Narrador (Windows) e ao VoiceOver (macOS); o suporte no Linux deve ser confirmado;
+  - seguir a escala de texto do sistema e oferecer tamanho do texto até 200%;
+  - testar com leitor de tela e só teclado nos três sistemas;
+  - desenhar e medir o contraste do tema escuro.
