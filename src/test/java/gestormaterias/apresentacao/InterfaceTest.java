@@ -46,8 +46,16 @@ class InterfaceTest {
     static Stage palco;
     static Aplicativo app;
 
+    /**
+     * Linux com tela (ou xvfb) e Windows. No macOS o JavaFX precisa da linha principal do processo,
+     * que no executor de testes do Gradle está ocupada: a abertura trava (visto no GitHub Actions).
+     * Lá a interface é conferida pelo instalador (workflow Instaladores, --verificar-interface).
+     */
     static boolean temTela() {
         String so = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (so.startsWith("mac")) {
+            return false;
+        }
         return !so.startsWith("linux") || System.getenv("DISPLAY") != null;
     }
 
