@@ -89,6 +89,44 @@ class GeradorDeSeloPdfBoxTest {
     }
 
     @Test
+    void posicaoLivreArrastada() throws Exception {
+        // 100 mm da esquerda e 150 mm do topo: canto em (283, 425) pt na imagem de 72 dpi; selo 75 x 15 mm.
+        ConfiguracaoDoSelo cfg = ConfiguracaoDoSelo.PADRAO.comPadrao(PosicaoDoSelo.livre(100, 150, 0, 100));
+        Path saida = selar(Pdfs.criar(pasta.resolve("o.pdf"), 1, "x"), cfg);
+        BufferedImage img = renderizar(saida, 0);
+        assertTrue(temSelo(img, 290, 430, 490, 460), "esperado onde foi solto");
+        assertTrue(!temSelo(img, 340, 20, 565, 70), "nada no topo à direita");
+        try (PDDocument doc = Loader.loadPDF(saida.toFile())) {
+            var r = doc.getPage(0).getAnnotations().getFirst().getRectangle();
+            assertEquals(100 * GeradorDeSeloPdfBox.MM, r.getLowerLeftX(), 0.5);
+            assertEquals(842 - 150 * GeradorDeSeloPdfBox.MM, r.getUpperRightY(), 0.5);
+            assertEquals(75 * GeradorDeSeloPdfBox.MM, r.getWidth(), 0.5);
+        }
+    }
+
+    @Test
+    void posicaoLivreEmPaginaGiradaUsaAVistaDaTela() throws Exception {
+        // Página 2 do misto: vista deitada 842 x 595. Encostado no canto inferior direito da vista.
+        double larguraMm = 842 / GeradorDeSeloPdfBox.MM, alturaMm = 595 / GeradorDeSeloPdfBox.MM;
+        ConfiguracaoDoSelo cfg = ConfiguracaoDoSelo.PADRAO.comAjuste(2,
+                PosicaoDoSelo.livre(Math.floor(larguraMm - 75), Math.floor(alturaMm - 15), 0, 100));
+        Path saida = selar(Pdfs.misto(pasta.resolve("misto.pdf")), cfg);
+        BufferedImage p2 = renderizar(saida, 1);
+        assertTrue(temSelo(p2, 640, 560, 835, 590), "canto inferior direito da página girada");
+    }
+
+    @Test
+    void recusaPosicaoLivreForaDaPagina() {
+        Path o = Pdfs.criar(pasta.resolve("o.pdf"), 2, "x");
+        // A4 tem 210 mm de largura: a 150 mm da esquerda, um selo de 75 mm sai da página.
+        ConfiguracaoDoSelo fora = ConfiguracaoDoSelo.PADRAO.comAjuste(2, PosicaoDoSelo.livre(150, 20, 0, 100));
+        ErroDeDominio e = assertThrows(ErroDeDominio.class, () -> gerador.selar(o, pasta.resolve("s.pdf"), fora, CONTEUDO));
+        assertTrue(e.getMessage().contains("não cabe inteiro na página 2"), e.getMessage());
+        ConfiguracaoDoSelo embaixo = ConfiguracaoDoSelo.PADRAO.comPadrao(PosicaoDoSelo.livre(10, 290, 0, 100));
+        assertThrows(ErroDeDominio.class, () -> gerador.selar(o, pasta.resolve("s.pdf"), embaixo, CONTEUDO));
+    }
+
+    @Test
     void textoGiradoPermaneceLegivel() throws Exception {
         ConfiguracaoDoSelo cfg = ConfiguracaoDoSelo.PADRAO.comPadrao(new PosicaoDoSelo(6, 90, 100));
         Path saida = selar(Pdfs.criar(pasta.resolve("o.pdf"), 1, "x"), cfg);

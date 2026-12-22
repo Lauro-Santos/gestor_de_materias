@@ -961,6 +961,7 @@ public final class ConsoleDeTestes {
         String respModelo = ler("Modelo [" + atual.modelo().descricao() + "]: ");
         ConfiguracaoDoSelo cfg = respModelo.isEmpty() ? atual : atual.comModelo(item(List.of(modelos), respModelo));
         t.linha("Posição célula:rotação:escala (1 2 3 topo, 4 5 6 meio, 7 8 9 base; ex.: 3, 4:90, 9:0:80)");
+        t.linha("ou livre, em mm da esquerda e do topo: L esquerda/topo (ex.: L120/12.5, L20/250:0:80)");
         String respPos = ler("Posição [" + cfg.padrao().codigo() + "]: ");
         return respPos.isEmpty() ? cfg : cfg.comPadrao(PosicaoDoSelo.ler(respPos));
     }
@@ -980,6 +981,7 @@ public final class ConsoleDeTestes {
         t.linha("   7 8 9   (base)");
         t.linha("Rotação 0, 90, 180 ou 270 (90 = selo em pé, lendo de baixo para cima). Escala de 50 a 200 (%).");
         t.linha("Exemplos: 3 (topo à direita, deitado)   4:90 (em pé na lateral esquerda)   9:0:80");
+        t.linha("Posição livre (como arrastar o selo): L esquerda/topo em mm, ponto decimal. Ex.: L120/12.5   L20/250:0:80");
         String respPos = ler("Todas as páginas [" + cfg.padrao().codigo() + "]: ");
         if (!respPos.isEmpty()) {
             cfg = cfg.comPadrao(PosicaoDoSelo.ler(respPos));

@@ -37,6 +37,8 @@ RF030–035: extração manual e assistida, revisão humana, edição, identific
 
 **APROVADO:** selo estreito e comprido, horizontal em sua forma natural, rotacionável para a lateral da página; posicionamento manual em células de grade; aplicar em todas as páginas; primeira página como referência; permitir posição, rotação e escala individual por página. Conteúdo textual personalizável. Modelos Institucional, Minimalista e Compacto em Linha. Logo somente nos dois primeiros, exclusivamente SVG, recolorido automaticamente em cinza claro ou na cor do selo. Compacto exclusivamente textual.
 
+**APROVADO (decisão do usuário em 2026-12-22):** além das células da grade, o selo pode ficar em **posição livre**, arrastado com o mouse sobre a prévia da página. As células continuam como atalhos. Ver §19, "Selo em posição livre".
+
 RF041–049: grade, posicionamento, rotação, escala, prévia, limites de página. RF050–057: aplicação global, ajustes por página, restauração de padrão. RF062–068: conteúdo e identidade configuráveis. RF069–076: importação SVG, recoloração, preservação de geometria e proporção, tamanho e posição. RN020–022: logo opcional somente nos modelos Institucional e Minimalista; Compacto textual.
 
 **REFERÊNCIA:** dimensão inicial 75 × 15 mm ajustável; rotações de 90 graus; escala proporcional; grade não exportada; tamanho físico independente do zoom; alertar sobreposição de conteúdo; tratar páginas com tamanhos, CropBox e rotações diferentes. Campos essenciais: protocolo e identificação da matéria; opcionais: instituição, data/hora, município, departamento, CNPJ, texto livre. Fontes, borda, cor, transparência, espaçamento, ordem e logo configuráveis. Sanitizar SVG, rejeitar scripts, referências externas e raster embutido; preservar transparência. Guardar configuração histórica. **APROVADO (2026-12-21):** selo padrão por tipo, sem memória da última posição — ver §19, "Selo padrão por tipo, Dados da Câmara obrigatórios e exclusão de cadastros nunca usados".
@@ -296,7 +298,7 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 **2026-12-16 — Selo e comprovante (§4, §6, §8) — REFERÊNCIA, salvo indicação:**
 - *Selo:* anotação /Stamp vetorial e imprimível, com aparência própria, gravada por atualização incremental (técnica validada na PoC): o PDF protocolado começa byte a byte com o original, que continua guardado à parte. A página não é reconstruída nem rasterizada; anotações existentes são preservadas. Após gerar, o sistema confere que os bytes do original ficaram intactos, que o número de páginas é o mesmo e que há um selo em cada página.
 - *Modelos (APROVADO):* Institucional (moldura, "PROTOCOLO GERAL Nº", identificação, data e hora), Minimalista (filete lateral, duas linhas) e Compacto em linha (uma linha, só texto). Tamanho 75 × 15 mm (compacto 75 × 7 mm), cor azul-escura, fonte Helvetica; texto reduzido automaticamente se não couber. Conteúdo: os campos essenciais (protocolo geral e identificação) e a data e hora oficial. Ainda não implementados: instituição e demais campos opcionais, ~~logo SVG~~ (feita, ver "Logo da Câmara no selo"), cores, fontes e transparência configuráveis (dependem das configurações institucionais, §12).
-- *Posição:* grade 3 × 3 sobre a área visível da página (CropBox e rotação da página considerados), margem de 10 mm, rotação 0/90/180/270° e escala de 50% a 200%. Uma posição vale para todas as páginas e cada página pode ter ajuste próprio (RF050–057). Selo que não cabe na página é recusado com a página indicada. Padrão: Institucional no topo à direita, deitado, 100%; "memória da última posição" e padrão por tipo continuam pendentes (§4).
+- *Posição:* grade 3 × 3 sobre a área visível da página (CropBox e rotação da página considerados), margem de 10 mm, rotação 0/90/180/270° e escala de 50% a 200%. Uma posição vale para todas as páginas e cada página pode ter ajuste próprio (RF050–057). Selo que não cabe na página é recusado com a página indicada. Padrão: Institucional no topo à direita, deitado, 100%; "memória da última posição" e padrão por tipo continuam pendentes (§4). (Atualizado em 2026-12-22: também posição livre; ver "Selo em posição livre".)
 - *Comprovante (APROVADO, conteúdo conforme sugestão aceita):* PDF assinado ou protegido pelo autor nunca é alterado; recebe o comprovante. Como a validação de assinaturas (DSS) ainda não foi implementada, a compatibilidade com o selo não pode ser confirmada, então todo PDF assinado recebe comprovante por enquanto.
 - *Prévia (RF111):* gerada a partir do rascunho com números "000" e a hora atual, num arquivo à parte, sobrescrito a cada prévia; não consome número.
 - *Protocolo:* o PDF protocolado é gerado entre a reserva e a confirmação dos números; se a geração ou a conferência falhar, a reserva é descartada e o rascunho continua aberto.
@@ -847,4 +849,23 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - "Ao confirmar" e o resultado mudam de acordo.
   - "Matéria protocolada" mostra "Abrir o comprovante" e "Abrir o PDF recebido".
 - *Correção do protótipo:* o passo "Posicionar o selo" usava uma grade 4 × 8 sem escala, que o sistema não tem. Passou a seguir `PosicaoDoSelo`: grade 3 × 3 com margem de 10 mm (topo/meio/base × esquerda/centro/direita), rotação 0/90/180/270° e tamanho de 50% a 200%.
-- *Em aberto (decisão do usuário):* numa conversa anterior o usuário disse que "o selo pode ser movido manualmente por cima da página". O código e o protótipo usam as 9 posições fixas mais o ajuste por página. Falta decidir se bastam ou se o selo deve ter posição livre, arrastada com o mouse e com alternativa pelo teclado.
+- *Decidido depois:* o selo passou a ter posição livre, arrastada com o mouse (entrada seguinte, "Selo em posição livre").
+
+**2026-12-22 — Selo em posição livre (§4) — APROVADO (decisão) / REFERÊNCIA (detalhes):**
+- *Decisão do usuário:* "Posição livre, arrastando com o mouse". Responde à questão deixada em aberto na entrada anterior.
+- *Domínio (`PosicaoDoSelo`):* além da célula 1–9, aceita a posição livre (célula 0).
+  - A posição livre guarda a distância do canto superior esquerdo do retângulo do selo, já girado, até a borda esquerda e o topo da página como ela aparece na tela. A CropBox e a rotação da página são consideradas.
+  - Resolução de 0,1 mm, guardada em décimos inteiros, para não depender de comparação de números com vírgula. Limite de sanidade: 2.000 mm.
+  - Forma de guardar e digitar: `L<esquerda>/<topo>[:rotação[:escala]]` em milímetros, com ponto decimal (ex.: `L120/12.5:0:100`). A barra evita conflito com a vírgula e o `=` que separam os ajustes por página em `ConfiguracaoDoSelo`.
+  - Códigos de célula já gravados (`3:0:100`) continuam válidos, sem migração do banco.
+  - Rotação, escala e ajuste por página funcionam igual para as duas formas.
+- *Geração (`GeradorDeSeloPdfBox`):* na posição livre o selo precisa caber inteiro na página. Se não couber, a geração recusa, indica a página e o tamanho dela e pede para ajustar a posição daquela página; nunca move o selo sozinha. A margem de 10 mm vale só para as células. A recusa já existente de selo sobre a marca visível de uma assinatura vale também para a posição livre.
+- *Console:* os prompts de posição explicam a forma `L esquerda/topo`.
+- *Testes:* 7 novos, 445 no total, todos passando neste ambiente (Linux).
+  - Domínio: códigos antigos, ida e volta da forma livre, configuração com ajustes livres, valores recusados.
+  - Gerador: selo onde foi solto (conferido no retângulo da anotação e na imagem renderizada), página girada usando a vista da tela, recusa fora da página.
+- *Interface (protótipo, REFERÊNCIA):* no passo "Posicionar o selo", o selo é arrastado com o mouse sobre a prévia.
+  - Alternativas sem arrastar (WCAG 2.5.7): setas do teclado no próprio selo (1 mm; com Shift, 10 mm); botões de 5 mm; campos "da esquerda" e "do topo" em mm com os limites para a página; 9 posições prontas a 10 mm das bordas.
+  - A grade clicável saiu. Uma linha tracejada mostra a margem de 10 mm só como referência.
+  - O aviso "selo sobre o texto" saiu: o sistema não detecta texto sob o selo. No lugar, a nota diz o que ele detecta: selo sobre a marca visível de uma assinatura.
+  - Pendente: o arraste do protótipo não foi exercitado com mouse real nesta revisão, só conferido o desenho da tela. Também não houve teste com leitor de tela.

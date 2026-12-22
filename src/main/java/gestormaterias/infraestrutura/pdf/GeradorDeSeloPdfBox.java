@@ -339,28 +339,39 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
         };
     }
 
-    /** Retângulo da anotação, em coordenadas do PDF, para a célula escolhida. */
+    /** Retângulo da anotação, em coordenadas do PDF, para a célula escolhida ou a posição livre. */
     static float[] retangulo(PDRectangle caixa, int rotPagina, PosicaoDoSelo pos, float largura, float altura,
             int numeroDaPagina) {
         float w = caixa.getWidth(), h = caixa.getHeight();
         boolean deitada = rotPagina == 90 || rotPagina == 270;
         float visW = deitada ? h : w, visH = deitada ? w : h;
         float sw = pos.emPe() ? altura : largura, sh = pos.emPe() ? largura : altura;
-        float margem = (float) (PosicaoDoSelo.MARGEM_MM * MM);
-        if (sw + 2 * margem > visW + 0.01f || sh + 2 * margem > visH + 0.01f) {
-            throw new ErroDeDominio("o selo não cabe na página " + numeroDaPagina + " com escala " + pos.escala()
-                    + "% e rotação " + pos.rotacao() + "°; reduza a escala ou gire o selo");
+        float u0, v0;
+        if (pos.livre()) {
+            u0 = (float) (pos.esquerdaMm() * MM);
+            v0 = visH - (float) (pos.topoMm() * MM) - sh;
+            if (u0 + sw > visW + 0.01f || v0 < -0.01f) {
+                throw new ErroDeDominio("o selo não cabe inteiro na página " + numeroDaPagina + " na posição livre ("
+                        + pos.descricao() + "); a página tem " + Math.round(visW / MM) + " × " + Math.round(visH / MM)
+                        + " mm. Ajuste a posição dessa página");
+            }
+        } else {
+            float margem = (float) (PosicaoDoSelo.MARGEM_MM * MM);
+            if (sw + 2 * margem > visW + 0.01f || sh + 2 * margem > visH + 0.01f) {
+                throw new ErroDeDominio("o selo não cabe na página " + numeroDaPagina + " com escala " + pos.escala()
+                        + "% e rotação " + pos.rotacao() + "°; reduza a escala ou gire o selo");
+            }
+            u0 = switch (pos.coluna()) {
+                case 0 -> margem;
+                case 1 -> (visW - sw) / 2;
+                default -> visW - margem - sw;
+            };
+            v0 = switch (pos.linha()) {
+                case 0 -> visH - margem - sh;
+                case 1 -> (visH - sh) / 2;
+                default -> margem;
+            };
         }
-        float u0 = switch (pos.coluna()) {
-            case 0 -> margem;
-            case 1 -> (visW - sw) / 2;
-            default -> visW - margem - sw;
-        };
-        float v0 = switch (pos.linha()) {
-            case 0 -> visH - margem - sh;
-            case 1 -> (visH - sh) / 2;
-            default -> margem;
-        };
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
         for (float u : new float[] {u0, u0 + sw}) {
             for (float v : new float[] {v0, v0 + sh}) {
