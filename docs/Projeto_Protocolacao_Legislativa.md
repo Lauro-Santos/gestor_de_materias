@@ -779,3 +779,45 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - seguir a escala de texto do sistema e oferecer tamanho do texto até 200%;
   - testar com leitor de tela e só teclado nos três sistemas;
   - desenhar e medir o contraste do tema escuro.
+
+**2026-12-22 — Interface: telas de gestão e administração (§7, §9, §10, §11) — REFERÊNCIA:**
+- *Pedido do usuário:* "Telas administrativas". Desenhadas no mesmo protótipo, com as mesmas regras de acessibilidade e com textos conferidos contra o código e este documento.
+- *Navegação:* os itens "Acervo de leis", "Relatórios", "Tipos e autores" e "Administração" da barra lateral passaram a levar às telas. A Administração tem seções próprias: Usuários, Dados da Câmara, Backup, Pasta externa e Auditoria.
+- *Usuários:*
+  - lista com papel, situação (ativa, bloqueada até a hora de liberação, desativada) e último acesso;
+  - ao lado, a edição: nome, papel (Operador ou Administrador) e, para o operador, as 9 permissões de `Permissao` em linguagem simples;
+  - ações: redefinir senha, gerar código de recuperação e desativar; desbloquear direto na lista;
+  - a conta de suporte aparece como "só o suporte altera";
+  - contas não são excluídas.
+- *Dados da Câmara:*
+  - nome (obrigatório), departamento, município/UF, CNPJ e texto livre;
+  - logo em SVG ou PNG;
+  - escolha das linhas a mais no selo Institucional, com prévia que muda na hora;
+  - aviso de que os dados valem só para os próximos protocolos;
+  - fuso e relógio só leitura, porque são do suporte.
+- *Backup:*
+  - situação (último backup, próximo completo, última verificação);
+  - alerta de backup danificado, que não é apagado;
+  - lista com restauração por backup, que explica o efeito e pede senha e "RESTAURAR";
+  - pasta, senha e a regra 7/30/12, com volta ao padrão.
+- *Pasta externa:* para que serve, totais em dia, pendentes e em conflito, e a lista do que precisa de atenção. "Restaurar a cópia" renomeia o arquivo alterado para "(arquivo anterior)" sem apagar nada.
+- *Auditoria:* filtros por período, usuário, grupo de ação e texto. A tabela mostra quem, quando, o quê, objeto e detalhes com o motivo. Ela é só leitura; a exportação fica em Relatórios.
+- *Tipos e autores (abas):*
+  - tipos com sigla, selo padrão, "compara com as leis", próximo número e situação;
+  - autores por exercício, com cadastro rápido, "copiar de 2025" e aviso de nome encontrado em PDF sem cadastro;
+  - excluir só o que nunca foi usado.
+- *Acervo de leis:*
+  - pesquisa por palavras, tipo normativo, situação e ano;
+  - tabela com publicação, situação e se há PDF;
+  - cadastrar, importar planilha com prévia, e as colunas obrigatórias e opcionais.
+- *Relatórios:*
+  - os 9 relatórios de `TipoDeRelatorio`, com descrição curta;
+  - período com atalhos, tipo e autor;
+  - formato PDF, CSV ou XLSX, explicado.
+- *Exemplo coerente:* o aviso do Início passou a apontar o backup danificado mostrado na tela de Backup.
+- *Pendentes:*
+  - diagnóstico técnico (só suporte);
+  - telas de correção e de comprovante;
+  - prévia da importação de planilha;
+  - histórico de execuções do backup e de alterações dos Dados da Câmara;
+  - tema escuro.
