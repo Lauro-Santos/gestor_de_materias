@@ -65,11 +65,15 @@ Para usar outra pasta, defina a variável de ambiente `GESTOR_MATERIAS_DADOS` co
 
 ### Publicar uma nova versão
 
-Os instaladores são gerados pelo workflow [Instaladores](.github/workflows/instaladores.yml) nos três sistemas, que também instala e abre cada um para conferir. Para publicar uma versão com os links acima, crie uma tag começando por `v` e envie-a:
+Os instaladores são gerados pelo workflow [Instaladores](.github/workflows/instaladores.yml) nos três sistemas, que também instala e abre cada um para conferir. Para publicar uma versão com os links acima, há dois caminhos:
 
-```bash
-git tag v0.0.2 && git push origin v0.0.2
-```
+- na aba **Actions**, escolha **Instaladores › Run workflow** e preencha a versão (por exemplo `v0.0.2`); ou
+- crie uma tag começando por `v` e envie-a:
+  ```bash
+  git tag v0.0.2 && git push origin v0.0.2
+  ```
+
+Em ambos, o workflow gera os três instaladores, confere cada um e só então cria a versão.
 
 Para gerar só o instalador do próprio sistema: `./gradlew instalador` (o arquivo sai em `build/instalador/`).
 
