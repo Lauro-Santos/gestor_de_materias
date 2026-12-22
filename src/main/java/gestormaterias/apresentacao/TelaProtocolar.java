@@ -5,6 +5,8 @@ import gestormaterias.aplicacao.materias.AutoresDeOutroExercicio;
 import gestormaterias.aplicacao.numeracao.ExercicioAConfirmar;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
 import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
+import gestormaterias.aplicacao.documentos.SobreposicaoAConfirmar;
+import gestormaterias.aplicacao.documentos.SobreposicaoDoSelo;
 import gestormaterias.aplicacao.semelhanca.ServicoDeSemelhanca;
 import gestormaterias.dominio.cadastros.Autor;
 import gestormaterias.dominio.cadastros.TipoDeMateria;
@@ -539,6 +541,11 @@ final class TelaProtocolar {
     private void previa() {
         Ui.emSegundoPlano(() -> c.s.rascunhos().previa(c.sessao, rascunho.id()), p -> {
             c.abrir(p.arquivo());
+            if (p.sobreposicao() != null) {
+                raiz.getChildren().add(raiz.getChildren().size() - 1, Ui.aviso(Ui.Nivel.ATENCAO,
+                        "Possível conteúdo coberto pelo selo.", p.sobreposicao().resumo()
+                                + ". Confira a prévia e ajuste a posição dessas páginas."));
+            }
             if (p.motivo() != null) {
                 raiz.getChildren().add(raiz.getChildren().size() - 1, Ui.aviso(Ui.Nivel.ATENCAO,
                         "Selo não aplicado na prévia.", Ui.maiuscula(p.motivo()) + ". Sai um comprovante separado."));
@@ -634,12 +641,16 @@ final class TelaProtocolar {
 
     /** Protocola; as confirmações que o serviço pede viram diálogos, e então tenta de novo. */
     private void protocolar(Set<String> conferidas) {
+        protocolar(conferidas, null);
+    }
+
+    private void protocolar(Set<String> conferidas, SobreposicaoDoSelo sobreposicao) {
         Button b = (Button) raiz.lookup("#protocolar");
         if (b != null) {
             b.setDisable(true);
             b.setText("Protocolando…");
         }
-        Ui.emSegundoPlano(() -> c.s.materias().protocolar(c.sessao, rascunho.id(), conferidas), this::protocolada, e -> {
+        Ui.emSegundoPlano(() -> c.s.materias().protocolar(c.sessao, rascunho.id(), conferidas, sobreposicao), this::protocolada, e -> {
             if (b != null) {
                 b.setDisable(false);
                 b.setText("Protocolar");
@@ -653,9 +664,18 @@ final class TelaProtocolar {
                     Set<String> ids = new HashSet<>(conferidas);
                     sc.semelhancas().forEach(x -> ids.add(x.materiaId()));
                     sc.leis().forEach(x -> ids.add(x.leiId()));
-                    protocolar(ids);
+                    protocolar(ids, sobreposicao);
                 } else {
                     naoFeito(null);
+                }
+            } else if (e instanceof SobreposicaoAConfirmar alerta) {
+                if (confirmar("Possível sobreposição do selo",
+                        Ui.texto(Ui.maiuscula(alerta.getMessage()) + ". O fundo branco pode esconder texto ou imagens. "
+                                + "Volte para reposicionar o selo, ou confirme apenas após conferir o documento.", "texto2"),
+                        "Conferi, protocolar mesmo assim")) {
+                    protocolar(conferidas, alerta.sobreposicao());
+                } else {
+                    naoFeito("Volte ao passo Selo para ajustar as páginas indicadas.");
                 }
             } else if (e instanceof ExercicioAConfirmar ex) {
                 if (confirmar("Primeiro protocolo de " + ex.exercicio(), Ui.texto("Data e hora deste computador: "
@@ -664,7 +684,7 @@ final class TelaProtocolar {
                     Ui.emSegundoPlano(() -> {
                         c.s.materias().confirmarExercicio(c.sessao, ex.exercicio());
                         return Boolean.TRUE;
-                    }, ok -> protocolar(conferidas), f -> naoFeito(c.falha(f)));
+                    }, ok -> protocolar(conferidas, sobreposicao), f -> naoFeito(c.falha(f)));
                 } else {
                     naoFeito("Acerte a data e a hora do computador e tente de novo.");
                 }

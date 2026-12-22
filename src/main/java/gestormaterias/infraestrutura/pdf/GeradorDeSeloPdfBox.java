@@ -10,6 +10,7 @@ import gestormaterias.dominio.selo.LogoDoSelo;
 import gestormaterias.dominio.selo.ModeloDeSelo;
 import gestormaterias.dominio.selo.PosicaoDoSelo;
 import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +40,8 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.util.Matrix;
+import org.apache.pdfbox.rendering.ImageType;
+import org.apache.pdfbox.rendering.PDFRenderer;
 
 /**
  * Selo como anotação /Stamp vetorial e imprimível, com aparência própria, gravada por
@@ -84,6 +87,60 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
             throw new UncheckedIOException("falha ao aplicar o selo", e);
         }
         conferir(original, destino, paginas);
+    }
+
+    /**
+     * Conferência conservadora usando a aparência do original (texto, vetores, imagens e
+     * anotações visíveis). Renderiza apenas para analisar, nunca para criar o PDF protocolado.
+     * Uma página de cada vez, no máximo 4096 px por lado, a até 144 dpi.
+     */
+    @Override
+    public List<Integer> paginasSobrepostas(Path original, ConfiguracaoDoSelo cfg, ConteudoDoSelo conteudo) {
+        List<Integer> paginas = new ArrayList<>();
+        try (PDDocument doc = Loader.loadPDF(original.toFile())) {
+            cfg.exigirPaginas(doc.getNumberOfPages());
+            PDFRenderer renderer = new PDFRenderer(doc);
+            int n = 0;
+            for (PDPage pagina : doc.getPages()) {
+                n++;
+                PosicaoDoSelo pos = cfg.posicaoDaPagina(n);
+                PDRectangle caixa = pagina.getCropBox();
+                int rot = Math.floorMod(pagina.getRotation(), 360);
+                float w = (float) (conteudo.larguraMm(cfg.modelo()) * MM) * pos.escala() / 100f;
+                float h = (float) (conteudo.alturaMm(cfg.modelo()) * MM) * pos.escala() / 100f;
+                float[] area = retanguloVisual(caixa, rot, pos, w, h, n);
+                float escala = Math.min(2f, 4096f / Math.max(caixa.getWidth(), caixa.getHeight()));
+                BufferedImage img = renderer.renderImage(n - 1, escala, ImageType.RGB);
+                try {
+                    // Arredondamento para dentro: não acusa conteúdo só fora do selo.
+                    int x0 = Math.max(0, (int) Math.ceil(area[0] * escala));
+                    int y0 = Math.max(0, (int) Math.ceil(area[1] * escala));
+                    int x1 = Math.min(img.getWidth(), (int) Math.floor((area[0] + area[2]) * escala));
+                    int y1 = Math.min(img.getHeight(), (int) Math.floor((area[1] + area[3]) * escala));
+                    if (x0 >= x1 || y0 >= y1 || temConteudo(img, x0, y0, x1, y1)) {
+                        paginas.add(n);
+                    }
+                } finally {
+                    img.flush();
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("não foi possível verificar a sobreposição do selo", e);
+        }
+        return List.copyOf(paginas);
+    }
+
+    private static boolean temConteudo(BufferedImage img, int x0, int y0, int x1, int y1) {
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int rgb = img.getRGB(x, y);
+                // Tolera apenas pixels quase brancos; fundos coloridos e scans podem gerar alerta.
+                if (((rgb >>> 16) & 255) < 250 || ((rgb >>> 8) & 255) < 250 || (rgb & 255) < 250) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void aplicar(PDDocument doc, PDPage pagina, int numero, ModeloDeSelo modelo, PosicaoDoSelo pos,
@@ -343,6 +400,27 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
     static float[] retangulo(PDRectangle caixa, int rotPagina, PosicaoDoSelo pos, float largura, float altura,
             int numeroDaPagina) {
         float w = caixa.getWidth(), h = caixa.getHeight();
+        float[] a = retanguloVisual(caixa, rotPagina, pos, largura, altura, numeroDaPagina);
+        float visH = rotPagina == 90 || rotPagina == 270 ? w : h;
+        float u0 = a[0], v0 = visH - a[1] - a[3], sw = a[2], sh = a[3];
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (float u : new float[] {u0, u0 + sw}) {
+            for (float v : new float[] {v0, v0 + sh}) {
+                float[] p = visualParaUsuario(u, v, w, h, rotPagina);
+                float x = p[0] + caixa.getLowerLeftX(), y = p[1] + caixa.getLowerLeftY();
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y);
+                maxY = Math.max(maxY, y);
+            }
+        }
+        return new float[] {minX, minY, maxX, maxY};
+    }
+
+    /** Retângulo na imagem visível, origem no canto superior esquerdo, em pontos. */
+    static float[] retanguloVisual(PDRectangle caixa, int rotPagina, PosicaoDoSelo pos, float largura,
+            float altura, int numeroDaPagina) {
+        float w = caixa.getWidth(), h = caixa.getHeight();
         boolean deitada = rotPagina == 90 || rotPagina == 270;
         float visW = deitada ? h : w, visH = deitada ? w : h;
         float sw = pos.emPe() ? altura : largura, sh = pos.emPe() ? largura : altura;
@@ -372,18 +450,7 @@ public final class GeradorDeSeloPdfBox implements GeradorDeSelo {
                 default -> margem;
             };
         }
-        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-        for (float u : new float[] {u0, u0 + sw}) {
-            for (float v : new float[] {v0, v0 + sh}) {
-                float[] p = visualParaUsuario(u, v, w, h, rotPagina);
-                float x = p[0] + caixa.getLowerLeftX(), y = p[1] + caixa.getLowerLeftY();
-                minX = Math.min(minX, x);
-                maxX = Math.max(maxX, x);
-                minY = Math.min(minY, y);
-                maxY = Math.max(maxY, y);
-            }
-        }
-        return new float[] {minX, minY, maxX, maxY};
+        return new float[] {u0, visH - v0 - sh, sw, sh};
     }
 
     /**

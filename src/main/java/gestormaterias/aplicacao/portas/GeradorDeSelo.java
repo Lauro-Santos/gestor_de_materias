@@ -5,6 +5,7 @@ import gestormaterias.dominio.selo.ConfiguracaoDoSelo;
 import gestormaterias.dominio.selo.ConteudoDoSelo;
 import gestormaterias.dominio.selo.DadosDoComprovante;
 import java.nio.file.Path;
+import java.util.List;
 
 /** Gera o PDF protocolado (com selo) ou o comprovante separado (§4). */
 public interface GeradorDeSelo {
@@ -17,6 +18,9 @@ public interface GeradorDeSelo {
      * @throws ErroDeDominio se o selo não couber em alguma página
      */
     void selar(Path original, Path destino, ConfiguracaoDoSelo configuracao, ConteudoDoSelo conteudo);
+
+    /** Páginas (a partir de 1) com conteúdo visível na área exata do selo. Não altera o PDF. */
+    List<Integer> paginasSobrepostas(Path original, ConfiguracaoDoSelo configuracao, ConteudoDoSelo conteudo);
 
     /** Grava em {@code destino} o comprovante de protocolo, de uma página. */
     void comprovante(Path destino, DadosDoComprovante dados, boolean previa);
