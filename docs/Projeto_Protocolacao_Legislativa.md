@@ -892,3 +892,13 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Os números fictícios batem com as outras telas do protótipo: 3 PDFs aguardando OCR, 1 cópia pendente, backup de 05/12 danificado.
 - *Ajuste necessário na implementação:* algumas mensagens do código citam os menus do console ("menu de backup", "menu 11", "menu 13, T") e usam "(s)" no plural. Na interface gráfica elas devem apontar para as telas ("Administração › Backup") e concordar no singular e no plural, como o protótipo mostra. O conteúdo das mensagens não muda.
 - *Fora desta tela (não existe no código):* corrigir problemas a partir do diagnóstico. O desenho segue a regra de só ler e apontar.
+
+**2026-12-22 — Interface: histórico do backup — REFERÊNCIA:**
+- *Pedido do usuário:* "Backups" (desenhar o histórico do backup).
+- *Onde fica:* a tela abre pelo link "Ver histórico de execuções", na aba Backup da Administração. É só leitura: fazer, verificar e restaurar continuam na tela Backup. O acesso é o mesmo do backup, para administrador e suporte.
+- *Base no código:*
+  - **Execuções**: vêm de `ServicoDeBackup.historico` (`RegistroDeBackup`), da mais recente para a mais antiga. Cada linha mostra data e hora, tipo, concluído ou falhou, arquivo gravado com PDFs e tamanho, ou o motivo da falha, e quem pediu (login ou "automático"). O botão "Mostrar execuções mais antigas" aumenta o limite da consulta.
+  - **Cópias preventivas do banco**: vêm de `copiasPreventivas`. A tela mostra antes da atualização ou antes da restauração e explica a regra dos 90 dias.
+  - O exemplo de falha usa uma mensagem real do código: "a pasta de backup não está acessível: …".
+- *Fora desta tela:* o histórico completo de verificações. O repositório guarda só a última verificação de cada backup (`ultimasVerificacoes`), que já aparece na tela Backup.
+- *Correção:* o diagnóstico do protótipo passou a mostrar o mesmo último backup da tela Backup (22/12 08:02, incremental).
