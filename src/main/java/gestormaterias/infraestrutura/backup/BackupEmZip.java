@@ -352,7 +352,7 @@ public final class BackupEmZip implements CopiasDeSeguranca {
 
     private static void escreverZip(ZipOutputStream zip, ManifestoDeBackup m, RetratoDoBanco retrato,
             Function<String, Path> documento) throws IOException {
-        zip.setComment("Backup do Gestor de Matérias " + m.id());
+        zip.setComment("Backup do Protocola " + m.id());
         zip.putNextEntry(entrada(MANIFESTO, m.criadoEm()));
         zip.write(m.texto().getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();

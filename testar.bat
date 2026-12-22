@@ -1,5 +1,5 @@
 @echo off
-rem Console de testes do Gestor de Materias (provisorio; NAO e a interface definitiva).
+rem Console de testes do Protocola (provisorio; NAO e a interface definitiva).
 rem Na primeira vez o Gradle baixa o Java e as bibliotecas; demora alguns minutos.
 setlocal
 cd /d "%~dp0"

@@ -386,7 +386,7 @@ public final class ServicoDeDiagnostico {
     /** O diagnóstico em texto, para ler ou enviar ao suporte. */
     public String texto(Diagnostico d) {
         StringBuilder b = new StringBuilder();
-        b.append("DIAGNÓSTICO TÉCNICO - Gestor de Matérias\n");
+        b.append("DIAGNÓSTICO TÉCNICO - Protocola\n");
         b.append("Feito em ").append(EXIBICAO.format(calendario.local(d.feitoEm()))).append(" (")
                 .append(d.completo() ? "completo" : "rápido").append("): ").append(d.resumo()).append("\n");
         b.append("Sem nomes, logins, ementas ou textos de documentos: só contagens e situações.\n");

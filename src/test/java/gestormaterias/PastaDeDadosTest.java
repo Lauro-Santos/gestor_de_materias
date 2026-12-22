@@ -35,25 +35,25 @@ class PastaDeDadosTest {
 
     @Test
     void instaladoNoLinuxUsaXdgOuLocalShare() {
-        assertEquals(CASA.resolve(".local/share/GestorDeMaterias"),
+        assertEquals(CASA.resolve(".local/share/Protocola"),
                 PastaDeDados.resolver(new String[0], Map.of(), INSTALADO_LINUX, ATUAL));
         Path xdg = Path.of("/xdg").toAbsolutePath();
-        assertEquals(xdg.resolve("GestorDeMaterias"),
+        assertEquals(xdg.resolve("Protocola"),
                 PastaDeDados.resolver(new String[0], Map.of("XDG_DATA_HOME", xdg.toString()), INSTALADO_LINUX, ATUAL));
     }
 
     @Test
     void instaladoNoWindowsUsaLocalAppData() {
         Path local = Path.of("/Users/ana/AppData/Local").toAbsolutePath();
-        assertEquals(local.resolve("GestorDeMaterias"),
+        assertEquals(local.resolve("Protocola"),
                 PastaDeDados.padraoDoSistema("Windows 11", CASA, Map.of("LOCALAPPDATA", local.toString())));
-        assertEquals(CASA.resolve("AppData").resolve("Local").resolve("GestorDeMaterias"),
+        assertEquals(CASA.resolve("AppData").resolve("Local").resolve("Protocola"),
                 PastaDeDados.padraoDoSistema("Windows 11", CASA, Map.of()));
     }
 
     @Test
     void instaladoNoMacUsaApplicationSupport() {
-        assertEquals(CASA.resolve("Library").resolve("Application Support").resolve("GestorDeMaterias"),
+        assertEquals(CASA.resolve("Library").resolve("Application Support").resolve("Protocola"),
                 PastaDeDados.padraoDoSistema("Mac OS X", CASA, Map.of()));
     }
 }

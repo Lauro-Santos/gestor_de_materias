@@ -20,7 +20,7 @@ public final class PastaDeDados {
     public static final String VARIAVEL = "GESTOR_MATERIAS_DADOS";
     /** Propriedade que o instalador define no lançador do aplicativo. */
     public static final String PROPRIEDADE_INSTALADO = "gestormaterias.instalado";
-    static final String NOME = "GestorDeMaterias";
+    static final String NOME = "Protocola";
 
     private PastaDeDados() {
     }
@@ -50,9 +50,9 @@ public final class PastaDeDados {
 
     /**
      * Pasta de dados de aplicativo do usuário, na convenção de cada sistema:
-     * Windows {@code %LOCALAPPDATA%\GestorDeMaterias}; macOS
-     * {@code ~/Library/Application Support/GestorDeMaterias}; Linux
-     * {@code $XDG_DATA_HOME/GestorDeMaterias} ou {@code ~/.local/share/GestorDeMaterias}.
+     * Windows {@code %LOCALAPPDATA%\Protocola}; macOS
+     * {@code ~/Library/Application Support/Protocola}; Linux
+     * {@code $XDG_DATA_HOME/Protocola} ou {@code ~/.local/share/Protocola}.
      */
     static Path padraoDoSistema(String sistema, Path casa, Map<String, String> ambiente) {
         String so = sistema.toLowerCase(Locale.ROOT);

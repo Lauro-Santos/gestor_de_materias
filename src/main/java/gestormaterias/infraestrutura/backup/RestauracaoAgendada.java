@@ -130,7 +130,7 @@ public final class RestauracaoAgendada {
         Files.deleteIfExists(tmp);
         try (FileChannel canal = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
                 OutputStream out = Channels.newOutputStream(canal)) {
-            p.store(out, "Restauracao agendada pelo Gestor de Materias");
+            p.store(out, "Restauracao agendada pelo Protocola");
             out.flush();
             canal.force(true);
         }

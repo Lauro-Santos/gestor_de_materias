@@ -1,6 +1,6 @@
-# Gestor de Matérias
+# Protocola
 
-Sistema desktop de protocolação de matérias legislativas para secretaria de Câmara Municipal.
+Protocola é um sistema desktop de protocolação de matérias legislativas para secretaria de Câmara Municipal.
 
 O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](docs/Projeto_Protocolacao_Legislativa.md) (documento mestre). Em caso de conflito, vale o documento.
 

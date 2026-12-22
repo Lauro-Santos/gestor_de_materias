@@ -976,10 +976,17 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - **Assinatura de código:** nenhum instalador é assinado. O Windows mostra o aviso do SmartScreen, e o macOS bloqueia o app sem assinatura e notarização da Apple; para abrir, use o botão direito e "Abrir", ou Ajustes do Sistema › Privacidade e Segurança. Assinar exige certificado próprio (Windows) e conta de desenvolvedor Apple.
   - **Versão no macOS:** o macOS recusa versão de pacote começando por 0. Enquanto o aplicativo estiver em 0.x, só o pacote do macOS usa 1.y.z (hoje 1.0.1). O aplicativo continua se identificando como 0.0.1. A numeração das versões ainda precisa ser decidida.
   - **Console no macOS e no Linux:** um console aberto pelo Finder ou pelo menu não mostra janela de terminal. Nesses sistemas, por enquanto, abra pelo Terminal:
-    - macOS: `"/Applications/Gestor de Materias.app/Contents/MacOS/Gestor de Materias"`;
-    - Linux: `"/opt/gestor-de-materias/bin/Gestor de Materias"`.
+    - macOS: `"/Applications/Protocola.app/Contents/MacOS/Protocola"`;
+    - Linux: `"/opt/protocola/bin/Protocola"`.
     - No Windows o atalho do menu Iniciar abre a janela de console. Isso foi gerado, mas não testado com clique.
   - **Linux:** o `.deb` é gerado no Ubuntu do GitHub Actions e declara as bibliotecas com os nomes dessa versão. A instalação em versões mais antigas do Ubuntu ou no Debian não foi testada. O pacote exige `libtesseract5` para o OCR.
   - **OCR no macOS:** continua sem o Tesseract no instalador (já PENDENTE desde 2026-12-21).
   - **Acentos:** no Linux, num terminal sem idioma UTF-8 os acentos saem como "?". Em desktops comuns o idioma já é UTF-8.
   - **Testes que faltam:** instalar e usar no seu computador (Windows), testar a atualização de uma versão para a seguinte e testar a desinstalação no Windows e no macOS.
+
+**2026-12-22 — Nome do software: Protocola — APROVADO pelo usuário:**
+- *Escolha do usuário:* "Vamos usar "Protocola"", entre as sugestões Chancela, Protocola, Selo Legislativo e Registra.
+- *Onde o nome aparece:* instalador e atalhos (Windows: grupo "Protocola" no menu Iniciar; macOS: `Protocola.app`; Linux: pacote `protocola`, em `/opt/protocola`), console de testes, relatório de diagnóstico, comentário dos backups e protótipo da interface.
+- *Pasta de dados:* passa a se chamar `Protocola` (Windows `%LOCALAPPDATA%\Protocola`, macOS `~/Library/Application Support/Protocola`, Linux `~/.local/share/Protocola`). Ainda não havia instalação em uso, por isso não há migração da pasta antiga.
+- *O que não muda:* os nomes internos do código (pacote Java `gestormaterias`, arquivo do banco `gestor-materias.db`) e o nome do repositório. Eles não aparecem para quem usa o programa.
+- *PENDENTE:* busca de marca no INPI antes de divulgar o nome (não foi feita); escolha do ícone entre as três opções desenhadas no protótipo (seção "Nome e ícone").

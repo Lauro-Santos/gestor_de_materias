@@ -147,7 +147,7 @@ public final class ConsoleDeTestes {
     /** @return {@code true} se for preciso reabrir o sistema (restauração agendada) */
     private static boolean sessaoDoConsole(Sistema sistema, Terminal terminal, Path pasta) {
         terminal.linha("==============================================================");
-        terminal.linha(" CONSOLE DE TESTES - Gestor de Matérias");
+        terminal.linha(" CONSOLE DE TESTES - Protocola");
         terminal.linha(" Ferramenta provisória para testes. NÃO é a interface definitiva.");
         terminal.linha("==============================================================");
         terminal.linha("Pasta de dados: " + pasta);
