@@ -1008,3 +1008,16 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Os scripts padrão do jpackage derrubavam a instalação nesse caso. Isso foi conferido: instalação e remoção nesta máquina.
 - *Protótipo:* a barra lateral e a tela de entrada usam o ícone novo; o quadro "Protocola — nome e ícone" mostra o escolhido e as três opções originais.
 - *Não conferido:* a aparência do ícone no Explorador do Windows e no Finder do macOS (o ícone só foi visto nas imagens geradas e no pacote do Linux).
+
+**2026-12-22 — Download dos instaladores pelo README — REFERÊNCIA:**
+- *Pedido do usuário:* "Atualize o readme, e coloque o instalador pra baixar com um link pelo readme".
+- *Como funciona:*
+  - O workflow `Instaladores` ganhou o passo "Publicar a versão". Ele cria uma versão (Release) no GitHub com nomes fixos: `Protocola-Windows.msi`, `Protocola-macOS.dmg` e `Protocola-Linux.deb`.
+  - O passo só roda depois que os três instaladores foram gerados, instalados e abertos com sucesso.
+  - Dispara de duas formas: com uma tag `v*`, ou pela aba Actions ("Run workflow") com a versão preenchida.
+  - O README aponta para `releases/latest/download/<arquivo>`, então os links baixam sempre a versão mais recente.
+- *README:* apresentação, download, instalação e abertura em cada sistema (inclusive os avisos de app sem assinatura), pasta de dados, limites desta versão e como publicar uma versão.
+- *Acesso:* o repositório é privado, então os links só funcionam para quem estiver conectado ao GitHub com acesso a ele.
+- *PENDENTE:*
+  - Publicar a primeira versão (v0.0.1). A sessão do assistente não tem permissão para enviar tags nem disparar workflows; falta o usuário rodar Instaladores › Run workflow com `v0.0.1`.
+  - Até lá, os links do README dão erro 404.
