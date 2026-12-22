@@ -164,6 +164,14 @@ tasks.register('instalador', Exec) {
             args += ['--type', 'msi', '--win-console', '--win-menu', '--win-menu-group', 'Gestor de Matérias',
                      '--win-dir-chooser', '--win-upgrade-uuid', 'df1ef09b-65e5-4fe9-94e5-b778c4584926']
         } else if (so.startsWith('mac')) {
+            // O macOS recusa versão de pacote começando por 0 ("The first number in an app-version
+            // cannot be zero"). Enquanto o aplicativo estiver em 0.x, só o pacote do macOS usa
+            // 1.<y>.<z>; o aplicativo continua se identificando pela versão do projeto (PENDENTE, §19).
+            def partes = versao.tokenize('.')
+            if (partes[0] == '0') {
+                def i = args.indexOf('--app-version')
+                args[i + 1] = (['1'] + partes.drop(1)).join('.')
+            }
             args += ['--type', 'dmg', '--mac-package-identifier', 'gestormaterias.console',
                      '--mac-package-name', 'Gestor de Materias']
         } else {
