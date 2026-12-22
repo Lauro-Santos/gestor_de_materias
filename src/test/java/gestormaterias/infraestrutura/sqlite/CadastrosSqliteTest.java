@@ -171,7 +171,7 @@ class CadastrosSqliteTest {
             String pl = tipos.cadastrar(adm, "Projeto de Lei", "PL", null).id();
             String a = autores.cadastrar(adm, 2026, "Vereador A", NaturezaAutor.PESSOA).id();
             autores.copiar(adm, List.of(a), 2027); // o autor passa a ser usado
-            amb.s.materias().protocolar(adm, pl, "Dispõe sobre a praça", List.of(a)); // o tipo também
+            amb.protocolar(pasta, adm, pl, "Dispõe sobre a praça", List.of(a)); // o tipo também
             assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM tipos_materia WHERE id = '" + pl + "'"))
                     .getMessage().contains("desative"));
             assertTrue(assertThrows(SQLException.class, () -> sql("DELETE FROM autores WHERE id = '" + a + "'"))

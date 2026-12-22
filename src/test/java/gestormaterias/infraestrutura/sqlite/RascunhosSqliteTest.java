@@ -370,13 +370,60 @@ class RascunhosSqliteTest {
 
         @Test
         void materiaAntigaSemPdfPodeReceberUm() {
-            Materia m = amb.s.materias().protocolar(adm, pl, "Matéria anterior ao módulo de PDF", List.of(ana));
+            // Simula um registro legado, sem reabrir um caminho de protocolo sem PDF na aplicação.
+            String id = java.util.UUID.randomUUID().toString();
+            var reserva = amb.s.numeracao().reservar(id, pl);
+            Materia m = amb.uow.executar(repos -> {
+                amb.s.numeracao().confirmar(repos, reserva);
+                var tipo = repos.tipos().buscar(pl).orElseThrow();
+                var autor = repos.autores().buscar(ana).orElseThrow();
+                var v = new VersaoDaMateria(1, 2026, pl, tipo.nome(), tipo.sigla().orElse(null),
+                        reserva.numeroGeral(), reserva.atribuicaoGeralId(), reserva.numeroMateria(),
+                        reserva.atribuicaoMateriaId(), "Matéria anterior ao módulo de PDF",
+                        List.of(new gestormaterias.dominio.materias.AutorDaVersao(ana, autor.nome())),
+                        agora.get(), null, null, null, null, null, null, java.util.Set.of(), null, agora.get());
+                Materia legado = Materia.reconstituir(id, gestormaterias.dominio.materias.EstadoMateria.PROTOCOLADA,
+                        List.of(v), agora.get(), null, null);
+                repos.materias().salvar(legado);
+                return legado;
+            });
             assertTrue(m.vigente().pdfOriginal().isEmpty());
             Materia c = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(),
                     Correcao.motivo("digitalização do original").pdfOriginal(pdfA).montar());
             assertEquals("Projeto A.pdf", c.vigente().nomeArquivoOriginal());
             assertThrows(DocumentoDuplicado.class, () -> rascunhos.importar(adm, pdfA));
         }
+    }
+
+    @Test
+    void naoProtocolaSemRascunhoDePdf() {
+        assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, (String) null));
+        assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, ""));
+        assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, "inexistente"));
+        assertEquals(0, maiorNumeroGeral());
+        assertTrue(amb.s.materias().listar(adm, 2026).isEmpty());
+        assertTrue(amb.uow.<Boolean>ler(r -> r.sequencias().carregar(Escopo.geral(2026)).atribuicoes().isEmpty()));
+        Materia m = protocolar(pdfA);
+        assertEquals("001/2026", m.vigente().protocoloGeral());
+        assertTrue(m.vigente().pdfOriginal().isPresent());
+        assertTrue(m.vigente().documentoProtocolado() != null);
+    }
+
+    @Test
+    void pdfOriginalAusenteNaoConsomeNumeracao() throws Exception {
+        Rascunho r = rascunhos.importar(adm, pdfA).rascunho();
+        rascunhos.salvar(adm, r.id(), pl, "Projeto de teste", List.of(ana));
+        Path guardado = rascunhos.caminhoDoPdf(adm, r.documentoHash());
+        guardado.toFile().setWritable(true);
+        byte[] bytes = Files.readAllBytes(guardado);
+        Files.delete(guardado);
+
+        assertThrows(IllegalStateException.class, () -> amb.s.materias().protocolar(adm, r.id()));
+        assertTrue(amb.s.materias().listar(adm, 2026).isEmpty());
+        assertEquals(0, maiorNumeroGeral());
+        assertEquals(EstadoRascunho.ABERTO, rascunhos.buscar(adm, r.id()).orElseThrow().estado());
+        Files.write(guardado, bytes);
+        assertEquals("001/2026", amb.s.materias().protocolar(adm, r.id()).vigente().protocoloGeral());
     }
 
     private static byte[] lerBytes(Path p) {

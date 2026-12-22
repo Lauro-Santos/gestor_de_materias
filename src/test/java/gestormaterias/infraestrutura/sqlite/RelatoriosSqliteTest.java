@@ -71,7 +71,7 @@ class RelatoriosSqliteTest {
     }
 
     Materia protocolar(String tipo, String ementa, String... autores) {
-        return amb.s.materias().protocolar(adm, tipo, ementa, List.of(autores));
+        return amb.protocolar(pasta, adm, tipo, ementa, List.of(autores));
     }
 
     static List<Object> coluna(Relatorio r, int c) {
@@ -87,7 +87,7 @@ class RelatoriosSqliteTest {
         assertEquals(List.of("PL 001/2026", "REQ 001/2026", "REQ 002/2026"), coluna(r, 1));
         assertEquals("Vereador Bruno Costa; Vereadora Ana Lima", r.linhas().get(1).get(4));
         assertEquals("15/12/2026 10:15", r.linhas().getFirst().get(3));
-        assertEquals("Sem PDF", r.linhas().getFirst().get(6));
+        assertEquals("PDF com selo", r.linhas().getFirst().get(6));
         assertEquals(List.of("Câmara Municipal de Exemplo", "Secretaria Legislativa", "Exemplo/PI"), r.instituicao());
         assertEquals(List.of("Exercício: 2026"), r.filtros());
         assertTrue(r.emissao().startsWith("Emitido em 10/01/2027 09:00 por "), r.emissao());
@@ -189,7 +189,7 @@ class RelatoriosSqliteTest {
                 linhas.getFirst());
         assertTrue(linhas.get(2).contains(";\"'=1+1 requer; informações \"\"urgentes\"\" sobre a iluminação\";"),
                 linhas.get(2));
-        assertTrue(linhas.get(2).endsWith(";Sem PDF;1"));
+        assertTrue(linhas.get(2).endsWith(";PDF com selo;1"));
 
         Path virgula = rel.exportar(adm, TipoDeRelatorio.POR_TIPO, FiltroDeMaterias.doExercicio(2026),
                 FormatoDeRelatorio.CSV, pasta, ',');

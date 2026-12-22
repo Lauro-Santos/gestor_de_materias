@@ -70,7 +70,7 @@ class SemelhancaSqliteTest {
     }
 
     Materia direto(String ementa) {
-        return amb.s.materias().protocolar(adm, pl, ementa, List.of(ana));
+        return amb.protocolar(pasta, adm, pl, ementa, List.of(ana));
     }
 
     String rascunho(String ementa) {

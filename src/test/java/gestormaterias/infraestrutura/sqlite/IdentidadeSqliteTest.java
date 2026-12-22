@@ -153,7 +153,8 @@ class IdentidadeSqliteTest {
         @DisplayName("AC15: operador sem permissão é barrado no próprio caso de uso")
         void operadorSemPermissao() {
             Sessao op = amb.operador("oper", Permissao.CONSULTAR);
-            assertTrue(assertThrows(AcessoNegado.class, () -> amb.s.materias().protocolar(op, pl, "Ementa", List.of(ana)))
+            String rascunho = amb.prepararRascunho(pasta, adm, pl, "Ementa", List.of(ana));
+            assertTrue(assertThrows(AcessoNegado.class, () -> amb.s.materias().protocolar(op, rascunho))
                     .getMessage().contains("protocolar"));
             assertThrows(AcessoNegado.class, () -> amb.s.tipos().cadastrar(op, "Moção", "MOC", null));
             assertThrows(AcessoNegado.class, () -> id.listar(op));
@@ -167,16 +168,17 @@ class IdentidadeSqliteTest {
         @Test
         void semConsultarNaoLista() {
             Sessao op = amb.operador("oper", Permissao.PROTOCOLAR);
-            assertDoesNotThrow(() -> amb.s.materias().protocolar(op, pl, "Ementa", List.of(ana)));
+            assertDoesNotThrow(() -> amb.protocolar(pasta, op, pl, "Ementa", List.of(ana)));
             assertThrows(AcessoNegado.class, () -> amb.s.materias().listar(op, 2026));
         }
 
         @Test
         void mudancaDePermissaoValeNaHora() {
             Sessao op = amb.operador("oper", Permissao.PROTOCOLAR, Permissao.CONSULTAR);
-            Materia m = amb.s.materias().protocolar(op, pl, "Primeira", List.of(ana));
+            Materia m = amb.protocolar(pasta, op, pl, "Primeira", List.of(ana));
+            String rascunho = amb.prepararRascunho(pasta, op, pl, "Segunda", List.of(ana));
             id.alterar(adm, op.usuarioId(), "Operador", Papel.OPERADOR, Set.of(Permissao.CONSULTAR));
-            assertThrows(AcessoNegado.class, () -> amb.s.materias().protocolar(op, pl, "Segunda", List.of(ana)));
+            assertThrows(AcessoNegado.class, () -> amb.s.materias().protocolar(op, rascunho));
             id.ativar(adm, op.usuarioId(), false);
             assertTrue(assertThrows(AcessoNegado.class, () -> amb.s.materias().buscar(op, m.id()))
                     .getMessage().contains("desativada"));
@@ -186,7 +188,7 @@ class IdentidadeSqliteTest {
         @Test
         void correcaoECancelamentoExigemPermissaoESenha() {
             Sessao op = amb.operador("oper", Permissao.PROTOCOLAR, Permissao.CORRIGIR, Permissao.CONSULTAR);
-            Materia m = amb.s.materias().protocolar(op, pl, "Ementa", List.of(ana));
+            Materia m = amb.protocolar(pasta, op, pl, "Ementa", List.of(ana));
 
             assertThrows(SenhaIncorreta.class, () -> amb.s.materias().corrigir(op, "errada-000", m.id(),
                     Correcao.motivo("erro").ementa("Ementa nova").montar()));
@@ -325,7 +327,7 @@ class IdentidadeSqliteTest {
         @Test
         void senhaErradaAoConfirmarOperacaoTambemConta() {
             Sessao op = amb.operador("oper", Permissao.values());
-            Materia m = amb.s.materias().protocolar(op, pl, "Ementa", List.of(ana));
+            Materia m = amb.protocolar(pasta, op, pl, "Ementa", List.of(ana));
             for (int i = 0; i < 4; i++) {
                 assertThrows(SenhaIncorreta.class, () -> amb.s.materias().cancelar(op, "errada-000", m.id(), "x"));
             }
@@ -398,8 +400,9 @@ class IdentidadeSqliteTest {
         @Test
         void historicoCompletoDeUmaMateria() {
             Sessao op = amb.operador("oper", Permissao.values());
-            Materia m = amb.s.materias().protocolar(op, pl, "Ementa original", List.of(ana));
-            amb.s.materias().corrigir(adm, SENHA, m.id(), Correcao.motivo("erro de digitação").ementa("Ementa certa").montar());
+            Materia m = amb.protocolar(pasta, op, pl, "Ementa original", List.of(ana));
+            Materia corrigida = amb.s.materias().corrigir(adm, SENHA, m.id(),
+                    Correcao.motivo("erro de digitação").ementa("Ementa certa").montar());
             amb.s.materias().cancelar(op, SENHA, m.id(), "protocolada em duplicidade");
 
             List<EventoDeAuditoria> ev = auditoria(FiltroDeAuditoria.doRegistro(ObjetoAuditado.MATERIA, m.id()));
@@ -415,7 +418,13 @@ class IdentidadeSqliteTest {
             EventoDeAuditoria correcao = ev.get(1);
             assertEquals("Ementa original", correcao.antes().get("ementa"));
             assertEquals("Ementa certa", correcao.depois().get("ementa"));
-            assertEquals(Set.of("ementa"), correcao.depois().keySet(), "só os campos alterados");
+            if (!m.vigente().documentoProtocolado().equals(corrigida.vigente().documentoProtocolado())) {
+                assertEquals(Set.of("ementa", "PDF protocolado"), correcao.depois().keySet());
+                assertTrue(correcao.antes().get("PDF protocolado").contains(m.vigente().documentoProtocolado()));
+                assertTrue(correcao.depois().get("PDF protocolado").contains(corrigida.vigente().documentoProtocolado()));
+            } else {
+                assertEquals(Set.of("ementa"), correcao.depois().keySet(), "só os campos alterados");
+            }
             assertEquals("erro de digitação", correcao.motivoInformado().orElseThrow());
 
             assertEquals("protocolada em duplicidade", ev.get(0).motivoInformado().orElseThrow());

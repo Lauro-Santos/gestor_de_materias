@@ -129,7 +129,7 @@ class SeloPorTipoEExclusaoSqliteTest {
         ErroDeDominio e = assertThrows(ErroDeDominio.class, () -> amb.s.tipos().excluir(adm, req));
         assertTrue(e.getMessage().contains("desative-o"), e.getMessage());
         // Usado em matéria: não exclui.
-        amb.s.materias().protocolar(adm, pl, "Dispõe sobre a praça", List.of(ana));
+        amb.protocolar(pasta, adm, pl, "Dispõe sobre a praça", List.of(ana));
         assertThrows(ErroDeDominio.class, () -> amb.s.tipos().excluir(adm, pl));
     }
 

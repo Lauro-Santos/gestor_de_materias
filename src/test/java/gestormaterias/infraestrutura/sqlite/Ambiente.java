@@ -162,6 +162,27 @@ final class Ambiente {
                 throw new UnsupportedOperationException("backup não disponível neste teste");
             });
 
+    /** Prepara um PDF distinto e um rascunho pelo mesmo fluxo usado no aplicativo. */
+    String prepararRascunho(Path pasta, Sessao sessao, String tipo, String ementa, List<String> autores) {
+        String id = java.util.UUID.randomUUID().toString();
+        Path pdf = gestormaterias.infraestrutura.pdf.Pdfs.criar(pasta.resolve(id + ".pdf"), 1, "Documento de teste " + id);
+        var rascunho = s.rascunhos().importar(sessao, pdf).rascunho();
+        return s.rascunhos().salvar(sessao, rascunho.id(), tipo, ementa, autores).id();
+    }
+
+    /** Confirma eventuais alertas nos testes que não têm a semelhança como objeto de verificação. */
+    gestormaterias.dominio.materias.Materia protocolar(Path pasta, Sessao sessao, String tipo, String ementa,
+            List<String> autores) {
+        String rascunho = prepararRascunho(pasta, sessao, tipo, ementa, autores);
+        try {
+            return s.materias().protocolar(sessao, rascunho);
+        } catch (gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar e) {
+            return s.materias().protocolar(sessao, rascunho, e.semelhancas().stream()
+                    .map(gestormaterias.dominio.semelhanca.Semelhanca::materiaId)
+                    .collect(java.util.stream.Collectors.toSet()));
+        }
+    }
+
     /** Cria um operador com as permissões dadas, já com a senha definitiva {@link #SENHA}. */
     Sessao operador(String login, Permissao... permissoes) {
         EnumSet<Permissao> p = EnumSet.noneOf(Permissao.class);
