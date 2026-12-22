@@ -90,3 +90,35 @@ jobs:
           name: instalador-${{ runner.os }}
           path: build/instalador/*
           retention-days: 30
+
+  # Com uma tag v* (por exemplo v0.0.1), junta os três instaladores numa versão (Release) do
+  # GitHub, com nomes fixos, para o README ter links de download que não mudam:
+  # .../releases/latest/download/Protocola-Windows.msi (e -macOS.dmg, -Linux.deb).
+  publicar:
+    name: Publicar a versão
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: instalador
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: baixados
+
+      - name: Dar nomes fixos aos instaladores
+        run: |
+          mkdir versao
+          cp baixados/instalador-Windows/*.msi versao/Protocola-Windows.msi
+          cp baixados/instalador-macOS/*.dmg versao/Protocola-macOS.dmg
+          cp baixados/instalador-Linux/*.deb versao/Protocola-Linux.deb
+          ls -l versao
+
+      - name: Criar a versão no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" versao/* --repo "$GITHUB_REPOSITORY" --latest \
+            --title "Protocola $TAG (versão de testes)" \
+            --notes "Instaladores com o Java embutido, gerados e testados pelo workflow Instaladores. Por enquanto o programa instalado é o console de testes; os instaladores ainda não são assinados (veja o README)."

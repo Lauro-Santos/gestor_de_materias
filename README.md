@@ -1,6 +1,77 @@
 # Protocola
 
-Protocola é um sistema desktop de protocolação de matérias legislativas para secretaria de Câmara Municipal.
+<img src="empacotamento/icone/protocola.svg" alt="Ícone do Protocola: folha com selo P" width="96" align="right">
+
+Protocola é um sistema desktop de protocolação de matérias legislativas para secretaria de Câmara Municipal. Ele importa o PDF da matéria, atribui o número do protocolo geral e o número por tipo, grava o selo no PDF e guarda tudo no próprio computador, sem internet.
+
+> **Versão de testes.** O programa instalado ainda é o **console de testes** (menu em texto), porque a interface gráfica definitiva está desenhada, mas não implementada. Use só dados fictícios ou públicos.
+
+## Baixar
+
+| Sistema | Instalador |
+|---|---|
+| Windows 10 e 11 (64 bits) | [Protocola-Windows.msi](https://github.com/Lauro-Santos/gestor_de_materias/releases/latest/download/Protocola-Windows.msi) |
+| macOS (Apple Silicon: M1 ou mais novo) | [Protocola-macOS.dmg](https://github.com/Lauro-Santos/gestor_de_materias/releases/latest/download/Protocola-macOS.dmg) |
+| Linux (Ubuntu e derivados, 64 bits) | [Protocola-Linux.deb](https://github.com/Lauro-Santos/gestor_de_materias/releases/latest/download/Protocola-Linux.deb) |
+
+Os links baixam sempre a versão mais recente. As anteriores ficam em [Versões](https://github.com/Lauro-Santos/gestor_de_materias/releases). O repositório é privado: para baixar é preciso estar conectado ao GitHub com uma conta que tenha acesso a ele.
+
+Cada instalador tem cerca de 110 MB porque traz o Java embutido; não é preciso instalar mais nada.
+
+### Instalar e abrir
+
+**Windows**
+1. Abra o `Protocola-Windows.msi`. Como o instalador ainda não é assinado, o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações** e depois em **Executar assim mesmo**.
+2. Siga o instalador; ele permite escolher a pasta.
+3. Abra pelo menu Iniciar: **Protocola**. Abre uma janela de console.
+
+**macOS**
+1. Abra o `Protocola-macOS.dmg` e arraste o **Protocola** para a pasta Aplicativos.
+2. Como o app ainda não é assinado nem notarizado pela Apple, o macOS bloqueia a primeira abertura. Vá em **Ajustes do Sistema › Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
+3. Por ser um console, abra pelo Terminal:
+   ```bash
+   "/Applications/Protocola.app/Contents/MacOS/Protocola"
+   ```
+
+**Linux**
+1. Instale com:
+   ```bash
+   sudo apt install ./Protocola-Linux.deb
+   ```
+2. Abra pelo menu de aplicativos (**Protocola**, abre num terminal) ou pelo terminal:
+   ```bash
+   /opt/protocola/bin/Protocola
+   ```
+
+Na primeira abertura, o programa pede para criar a conta de suporte e a do primeiro administrador, ou para restaurar um backup.
+
+### Onde ficam os dados
+
+Os dados (banco, PDFs, relatórios e logs) ficam na pasta do usuário, não na pasta do programa:
+
+| Sistema | Pasta de dados |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Protocola` |
+| macOS | `~/Library/Application Support/Protocola` |
+| Linux | `~/.local/share/Protocola` |
+
+Para usar outra pasta, defina a variável de ambiente `GESTOR_MATERIAS_DADOS` com o caminho. Desinstalar o programa **não apaga** os dados.
+
+### Limites desta versão
+
+- Instaladores sem assinatura digital: por isso os avisos do Windows e do macOS.
+- O OCR de PDFs digitalizados ainda não funciona no macOS; no Linux o instalador já traz o Tesseract como dependência.
+- O pacote Linux foi testado no Ubuntu; em versões mais antigas e no Debian ainda não.
+
+### Publicar uma nova versão
+
+Os instaladores são gerados pelo workflow [Instaladores](.github/workflows/instaladores.yml) nos três sistemas, que também instala e abre cada um para conferir. Para publicar uma versão com os links acima, crie uma tag começando por `v` e envie-a:
+
+```bash
+git tag v0.0.2 && git push origin v0.0.2
+```
+
+Para gerar só o instalador do próprio sistema: `./gradlew instalador` (o arquivo sai em `build/instalador/`).
 
 O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](docs/Projeto_Protocolacao_Legislativa.md) (documento mestre). Em caso de conflito, vale o documento.
 
@@ -31,6 +102,7 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Virada do ano e relógio (`aplicacao/numeracao/ConferenciaDoRelogio`) | Implementadas e testadas: bloqueio quando o relógio voltou no tempo, reconhecimento do acerto de relógio adiantado, confirmação da data no primeiro protocolo de cada ano, sugestão dos autores do ano novo para rascunhos antigos e fuso da Câmara configurável pelo suporte |
 | Selo por tipo e exclusão de cadastros (`aplicacao/cadastros`) | Implementados e testados: selo padrão por tipo de matéria, nome da Câmara exigido antes do primeiro protocolo e exclusão de tipos e autores nunca usados, pelo administrador ou suporte, com auditoria |
 | Backup e restauração (`dominio/backup`, `aplicacao/backup`, `infraestrutura/backup`) | Implementados e testados: completo semanal e incremental diário, cifrados com a senha do backup (AES-256-GCM, obrigatória) e conferidos por SHA-256, retenção de 30 dias e 12 meses (regra configurável), avisos de atraso e falha, verificação periódica dos backups da pasta, limpeza das cópias preventivas do banco após 90 dias, restauração com cópia preventiva (também num computador novo) e cópia antes de atualizar o banco |
+| Instaladores (`gradlew instalador`, `empacotamento/`) | Implementados e testados no GitHub Actions: `.msi`, `.dmg` e `.deb` com o Java embutido, ícone próprio e pasta de dados por sistema; instalação e abertura conferidas nos três sistemas; ainda sem assinatura digital |
 | Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
 | Confiança na cadeia de certificados (ICP-Brasil), interface definitiva | Não iniciados |
 
@@ -57,7 +129,7 @@ A camada `apresentacao` (interface) será criada quando houver código para ela.
 
 ## Testar à mão (console de testes)
 
-No Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). No Linux ou macOS, rode `./testar.sh`.
+Sem instalar: no Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). No Linux ou macOS, rode `./testar.sh`.
 
 Na primeira vez o Gradle baixa o Java 25 e as bibliotecas, o que leva alguns minutos; depois abre em segundos. Com o banco vazio, o console pede para criar a conta de suporte e a do primeiro administrador; depois é só entrar com uma delas. Os dados ficam em `dados-de-teste/`, separados de qualquer banco real. Para começar do zero, feche o console e apague essa pasta.
 
