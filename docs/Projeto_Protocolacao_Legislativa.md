@@ -710,3 +710,34 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *O que isso ainda não prova:*
   - Se o Visual C++ Redistributable é necessário no Windows: as máquinas do GitHub já o têm instalado.
   - O OCR no Mac de quem usa: ele não terá o Homebrew. O Tesseract precisa ir no instalador (continua PENDENTE).
+
+**2026-12-22 — Projeto da interface gráfica, primeira parte: fluxo do dia a dia (§11, §12, §17 item 6) — REFERÊNCIA, salvo indicação:**
+- *Pedido do usuário:* "Antes precisamos projetar a interface gráfica, seguindo boas práticas de IU". É autorização para **projetar**; a implementação da interface definitiva continua dependendo de outra autorização.
+- *Decisões do usuário (APROVADO):*
+  - Navegação por **barra lateral**.
+  - Primeiro desenho com o **fluxo do dia a dia**; as telas administrativas ficam para um segundo passo.
+  - Tom **institucional sóbrio**: base clara neutra e o azul-escuro do selo como destaque, com tema claro e escuro (§12).
+- *Protótipo navegável:* canvas privado "Gestor de Matérias — interface (fluxo do dia a dia)", no Claude, com dados fictícios. Telas:
+  - Entrar, Início, Matérias e pesquisa, Detalhe da matéria.
+  - Protocolar em quatro passos: escolher o PDF, dados da matéria, posicionar o selo, conferir e protocolar. Depois, a tela de protocolo concluído.
+- *Boas práticas aplicadas:*
+  - O protocolo é um assistente de passos, com o passo atual indicado, "Voltar" sempre disponível e rascunho salvo automaticamente ("Salvar e sair").
+  - Nenhum número é reservado antes da confirmação, e a tela diz isso. Os números aparecem como previsão até o fim.
+  - Prevenção de erro:
+    - sugestões do PDF sempre conferidas pela pessoa;
+    - autor sem cadastro destacado, com o atalho para cadastrar;
+    - alerta de ementas e leis parecidas exige marcar a conferência;
+    - aviso quando o selo fica sobre o texto.
+  - Visibilidade do estado:
+    - situação de cada matéria;
+    - pendências no Início (backup, cópias externas, OCR);
+    - o que acontece ao confirmar e o resultado depois.
+  - Atalhos de teclado: Ctrl N para protocolar, Ctrl K para pesquisar, Ctrl Enter para confirmar.
+  - Rótulos visíveis em todos os campos, alvos de clique com pelo menos 44 px e contraste mínimo de 4,5:1. A situação é escrita por extenso, não só indicada por cor. Linguagem simples, sem termos técnicos.
+- *Pendentes:*
+  - Revisão do usuário.
+  - Tema escuro desenhado.
+  - Telas administrativas: cadastros, usuários, auditoria, backup, Dados da Câmara, acervo, relatórios e diagnóstico.
+  - Correção e cancelamento.
+  - Comprovante, para PDF que não aceita o selo.
+  - Escolha final da biblioteca: JavaFX, candidato em §15.
