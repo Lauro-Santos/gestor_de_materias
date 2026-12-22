@@ -1,0 +1,20 @@
+#!/bin/sh
+# Instalação do pacote protocola. O atalho no menu nunca impede a instalação:
+# em sistemas sem menu de desktop (servidores, contêineres) o xdg-desktop-menu falha.
+set -e
+ATALHO=/opt/protocola/lib/protocola-Protocola.desktop
+case "$1" in
+    configure)
+        if ! { command -v xdg-desktop-menu >/dev/null 2>&1 && xdg-desktop-menu install --novendor "$ATALHO" 2>/dev/null; }; then
+            mkdir -p /usr/share/applications
+            cp "$ATALHO" /usr/share/applications/protocola-Protocola.desktop || true
+        fi
+    ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+    *)
+        echo "postinst chamado com argumento desconhecido: $1" >&2
+        exit 1
+    ;;
+esac
+exit 0

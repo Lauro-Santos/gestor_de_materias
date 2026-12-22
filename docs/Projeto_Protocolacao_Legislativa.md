@@ -1002,6 +1002,9 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - `protocola.png` (Linux, 256 px).
   - Os arquivos de imagem foram gerados a partir dos SVG. Para mudar o ícone, mude os SVG e gere de novo.
 - *Instalador:* `gradlew instalador` passa o ícone de cada sistema ao jpackage.
-- *Atalho do menu no Linux:* abre num terminal (`Terminal=true`), porque o programa por enquanto é o console; o jpackage gerava `Terminal=false`. Arquivo `empacotamento/linux/Protocola.desktop`.
+- *Atalho do menu no Linux:*
+  - abre num terminal (`Terminal=true`), porque o programa por enquanto é o console; o jpackage gerava `Terminal=false`. Arquivo `empacotamento/linux/Protocola.desktop`.
+  - Os scripts do pacote (`empacotamento/linux/postinst` e `prerm`) registram o atalho pelo `xdg-desktop-menu`. Se esse comando falhar, o que acontece em sistemas sem menu de desktop (como o Ubuntu do GitHub Actions), eles copiam o atalho para `/usr/share/applications`. Assim o atalho nunca impede a instalação.
+  - Os scripts padrão do jpackage derrubavam a instalação nesse caso. Isso foi conferido: instalação e remoção nesta máquina.
 - *Protótipo:* a barra lateral e a tela de entrada usam o ícone novo; o quadro "Protocola — nome e ícone" mostra o escolhido e as três opções originais.
 - *Não conferido:* a aparência do ícone no Explorador do Windows e no Finder do macOS (o ícone só foi visto nas imagens geradas e no pacote do Linux).

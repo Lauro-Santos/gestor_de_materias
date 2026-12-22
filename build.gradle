@@ -145,6 +145,7 @@ tasks.register('instalador', Exec) {
     def saida = layout.buildDirectory.dir('instalador')
     def versao = project.version.toString()
     inputs.dir(entrada)
+    inputs.dir(file("empacotamento"))
     outputs.dir(saida)
     doFirst {
         project.delete(saida)

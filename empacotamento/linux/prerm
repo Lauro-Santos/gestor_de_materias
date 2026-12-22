@@ -1,0 +1,20 @@
+#!/bin/sh
+# Remoção do pacote protocola: tira o atalho do menu. Os dados da Câmara ficam
+# na pasta de dados de cada usuário e não são apagados.
+set -e
+ATALHO=/opt/protocola/lib/protocola-Protocola.desktop
+case "$1" in
+    remove|upgrade|deconfigure)
+        if command -v xdg-desktop-menu >/dev/null 2>&1; then
+            xdg-desktop-menu uninstall --novendor "$ATALHO" 2>/dev/null || true
+        fi
+        rm -f /usr/share/applications/protocola-Protocola.desktop
+    ;;
+    failed-upgrade)
+    ;;
+    *)
+        echo "prerm chamado com argumento desconhecido: $1" >&2
+        exit 1
+    ;;
+esac
+exit 0
