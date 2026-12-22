@@ -135,3 +135,10 @@
 .painel-marca .label { -fx-text-fill: #D5DEE9; }
 .painel-marca .marca-nome { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 18px; }
 .painel-marca .instituicao { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 28px; }
+
+/* telas de matérias, cadastros e administração */
+.pilula.info { -fx-background-color: -p-info-fundo; -fx-text-fill: -p-info; }
+.mono { -fx-font-family: "monospaced"; -fx-font-size: 14px; }
+.tab-pane > .tab-header-area > .headers-region > .tab > .tab-container > .tab-label { -fx-font-size: 14px; }
+.dialog-pane { -fx-background-color: -p-fundo; }
+.dialog-pane > .content { -fx-padding: 20 24 8 24; }

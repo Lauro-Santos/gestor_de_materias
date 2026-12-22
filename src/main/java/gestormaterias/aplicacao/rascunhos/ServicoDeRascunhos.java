@@ -230,6 +230,19 @@ public final class ServicoDeRascunhos {
         return recepcao.desenharPagina(doc, pagina, pontosPorPolegada);
     }
 
+    /**
+     * Imagem de uma página de um PDF guardado (por exemplo, o original de uma matéria, para
+     * corrigir o selo). Basta estar ativo, como em {@link #caminhoDoPdf}.
+     */
+    public gestormaterias.aplicacao.portas.AnalisadorDePdf.ImagemDePagina desenharDocumento(Sessao sessao,
+            String hash, int pagina, float pontosPorPolegada) {
+        Documento doc = uow.ler(r -> {
+            acesso.operante(r, sessao);
+            return r.documentos().buscar(hash).orElseThrow(() -> new RegistroInexistente("documento não encontrado"));
+        });
+        return recepcao.desenharPagina(doc, pagina, pontosPorPolegada);
+    }
+
     /** Arquivo guardado, para abrir no visualizador. Não deve ser alterado. */
     public Path caminhoDoPdf(Sessao sessao, String hash) {
         return uow.ler(r -> {

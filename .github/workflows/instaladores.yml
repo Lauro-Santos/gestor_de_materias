@@ -135,4 +135,4 @@ jobs:
         run: |
           gh release create "$TAG" versao/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Protocola $TAG (versão de testes)" \
-            --notes "Instaladores com o Java embutido, gerados e testados pelo workflow Instaladores. O atalho Protocola abre a interface gráfica (em construção) e o Protocola-Console abre o console de testes; os instaladores ainda não são assinados (veja o README)."
+            --notes "Instaladores com o Java embutido, gerados e testados pelo workflow Instaladores. O atalho Protocola abre a interface gráfica e o Protocola-Console abre o console de testes; os instaladores ainda não são assinados (veja o README)."

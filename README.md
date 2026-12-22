@@ -4,7 +4,7 @@
 
 Protocola é um sistema desktop de protocolação de matérias legislativas para secretaria de Câmara Municipal. Ele importa o PDF da matéria, atribui o número do protocolo geral e o número por tipo, grava o selo no PDF e guarda tudo no próprio computador, sem internet.
 
-> **Versão de testes.** A interface gráfica está sendo construída por etapas: já tem a configuração inicial, a entrada, o Início e o Protocolar matéria em 4 passos. O que ela ainda não tem continua no **console de testes** (menu em texto), que vem junto no instalador com o nome **Protocola-Console**. Use só dados fictícios ou públicos.
+> **Versão de testes.** A interface gráfica tem todas as telas: Início, Protocolar matéria, Matérias (pesquisa, correção, cancelamento e numeração), Acervo de leis, Relatórios, Tipos e autores e Administração. O **console de testes** (menu em texto) continua no instalador com o nome **Protocola-Console**, para conferência. Use só dados fictícios ou públicos.
 
 ## Baixar
 
@@ -46,7 +46,7 @@ Cada instalador tem cerca de 110 MB porque traz o Java embutido; não é preciso
    /opt/protocola/bin/Protocola-Console
    ```
 
-Na primeira abertura, o programa pede para criar a conta de suporte e a do primeiro administrador. Para restaurar um backup num computador novo, use por enquanto o Protocola-Console (opção R da configuração inicial). A interface e o console usam a mesma pasta de dados, mas não abrem ao mesmo tempo: feche um para abrir o outro.
+Na primeira abertura, o programa pede para criar a conta de suporte e a do primeiro administrador. Para trazer os dados de um backup num computador novo, use **Restaurar um backup…** na própria configuração inicial. A interface e o console usam a mesma pasta de dados, mas não abrem ao mesmo tempo: feche um para abrir o outro.
 
 ### Onde ficam os dados
 
@@ -63,7 +63,7 @@ Para usar outra pasta, defina a variável de ambiente `GESTOR_MATERIAS_DADOS` co
 ### Limites desta versão
 
 - A versão publicada v0.0.1 abre só o console de testes; a interface gráfica entra a partir da próxima versão publicada.
-- A interface gráfica ainda não tem as telas de matérias (pesquisa, correção, cancelamento), acervo, relatórios, cadastros e administração: para elas, use o Protocola-Console.
+- A interface gráfica completa foi conferida no Linux; no Windows e no macOS, só a abertura da versão anterior (o GitHub Actions está parado pela cobrança da conta).
 - Instaladores sem assinatura digital: por isso os avisos do Windows e do macOS.
 - O OCR de PDFs digitalizados ainda não funciona no macOS; no Linux o instalador já traz o Tesseract como dependência.
 - O pacote Linux foi testado no Ubuntu; em versões mais antigas e no Debian ainda não.
@@ -112,8 +112,8 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Selo por tipo e exclusão de cadastros (`aplicacao/cadastros`) | Implementados e testados: selo padrão por tipo de matéria, nome da Câmara exigido antes do primeiro protocolo e exclusão de tipos e autores nunca usados, pelo administrador ou suporte, com auditoria |
 | Backup e restauração (`dominio/backup`, `aplicacao/backup`, `infraestrutura/backup`) | Implementados e testados: completo semanal e incremental diário, cifrados com a senha do backup (AES-256-GCM, obrigatória) e conferidos por SHA-256, retenção de 30 dias e 12 meses (regra configurável), avisos de atraso e falha, verificação periódica dos backups da pasta, limpeza das cópias preventivas do banco após 90 dias, restauração com cópia preventiva (também num computador novo) e cópia antes de atualizar o banco |
 | Instaladores (`gradlew instalador`, `empacotamento/`) | Implementados e testados no GitHub Actions: `.msi`, `.dmg` e `.deb` com o Java embutido, ícone próprio e pasta de dados por sistema; instalação e abertura conferidas nos três sistemas; ainda sem assinatura digital |
-| Interface gráfica (`apresentacao/`, JavaFX) | Em construção: configuração inicial, entrada (com recuperação de acesso e troca de senha temporária), janela principal com barra lateral, Início, Protocolar matéria em 4 passos (arquivo, dados com sugestão do PDF, selo arrastado sobre a página, conferir e protocolar) e tema claro, escuro ou igual ao sistema. Testada abrindo a janela de verdade (`InterfaceTest`). As demais telas mostram que ainda estão sendo feitas e apontam o console |
-| Console de testes (`console/`) | Menu em texto, provisório, para o que a interface ainda não tem. **Não é a interface definitiva** |
+| Interface gráfica (`apresentacao/`, JavaFX) | Todas as telas: configuração inicial (com restauração de backup), entrada (recuperação de acesso e senha temporária), Início, Protocolar matéria em 4 passos, Matérias (pesquisa rápida, filtros, texto dos PDFs, exportação, versões, correção com selo, cancelamento, numeração), Acervo de leis (cadastro, PDF, planilha com prévia), Relatórios, Tipos e autores (selo padrão por tipo) e Administração (usuários, Dados da Câmara com logo, fuso e acerto do relógio, backup e restauração, pasta externa, auditoria, nota do alerta e OCR, diagnóstico para o suporte); tema claro, escuro ou igual ao sistema. Testada abrindo a janela de verdade (`InterfaceTest`), no Linux |
+| Console de testes (`console/`) | Menu em texto, mantido para conferência. **Não é a interface definitiva** |
 | Confiança na cadeia de certificados (ICP-Brasil) | Não iniciada |
 
 ## Stack

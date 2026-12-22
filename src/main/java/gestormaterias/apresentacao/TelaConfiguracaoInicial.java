@@ -55,10 +55,9 @@ final class TelaConfiguracaoInicial {
         criar.setDefaultButton(true);
         HBox acoes = new HBox(12, criar);
         acoes.setAlignment(Pos.CENTER_LEFT);
-        VBox restaurar = new VBox(6, Ui.aviso(Ui.Nivel.INFO, "Este computador substitui outro?",
-                "Para trazer os dados de um backup em vez de criar as contas, feche esta janela, abra o atalho "
-                        + "\"Protocola-Console\" e escolha R na configuração inicial. "
-                        + "A restauração pela interface gráfica ainda vai ser feita."));
+        VBox restaurar = new VBox(10, Ui.aviso(Ui.Nivel.INFO, "Este computador substitui outro?",
+                "Em vez de criar as contas, traga os dados de um backup: os usuários e as senhas passam a ser os do "
+                        + "backup."), Ui.botao("Restaurar um backup…", () -> Restauracao.emInstalacaoNova(c), "leve"));
         VBox corpo = new VBox(24, topo, contas, mensagem, acoes, restaurar);
         corpo.setPadding(new Insets(40, 48, 40, 48));
         corpo.setMaxWidth(980);

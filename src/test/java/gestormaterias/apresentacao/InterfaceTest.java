@@ -153,16 +153,6 @@ class InterfaceTest {
     }
 
     @Test
-    @Order(5)
-    void secaoAindaNaoFeitaOrientaAUsarOConsole() throws Exception {
-        fx(() -> {
-            botao("Acervo de leis").fire();
-            return null;
-        });
-        esperar(() -> textoNaTela().contains("ainda está sendo feita"));
-    }
-
-    @Test
     @Order(6)
     void protocolaEmQuatroPassosComOSeloMovidoPeloTeclado() throws Exception {
         Contexto c = app.contexto();
@@ -273,6 +263,194 @@ class InterfaceTest {
         assertEquals(0, escuros(img, 126 * px, 37 * px, 198 * px, 55 * px), "nada abaixo do selo");
     }
 
+    @Test
+    @Order(7)
+    void pesquisaAbreCorrigeECancelaAMateria() throws Exception {
+        Contexto c = app.contexto();
+        var se = c.sessao;
+        int ano = c.s.materias().exercicioAtual();
+        String id = c.s.materias().listar(se, ano).get(0).vigente().identificacao();
+        navegar("Matérias");
+        esperar(() -> textoNaTela().contains("1 matéria") && textoNaTela().contains(id));
+        fx(() -> {
+            campos().get(0).setText("leitura");
+            botao("Pesquisar").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("1 matéria") && textoNaTela().contains("Semana Municipal"));
+        foto("10-materias");
+        fx(() -> {
+            ((javafx.scene.control.TableView<?>) palco.getScene().getRoot().lookup(".table-view"))
+                    .getSelectionModel().select(0);
+            botao("Ver a matéria").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("Versão 1 (vigente)"));
+        foto("11-materia");
+
+        fx(() -> {
+            botao("Corrigir").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("Motivo da correção"));
+        fx(() -> {
+            var areas = palco.getScene().getRoot().lookupAll(".text-area").stream()
+                    .map(n -> (javafx.scene.control.TextArea) n).toList();
+            areas.get(0).setText("Ementa digitada sem a palavra municipal das escolas.");
+            areas.get(1).setText("Institui a Semana Municipal da Leitura nas escolas municipais.");
+            return null;
+        });
+        foto("12-corrigir");
+        semEsperar("Corrigir…");
+        var senha = esperarDialogo("Confirme com a sua senha");
+        fx(() -> {
+            camposDe(senha).get(0).setText("SenhaSecret1");
+            return null;
+        });
+        confirmarDialogo(senha);
+        esperar(() -> textoNaTela().contains("Versão 2 (vigente)"));
+        assertEquals("Institui a Semana Municipal da Leitura nas escolas municipais.",
+                c.s.materias().listar(se, ano).get(0).vigente().ementa());
+        assertTrue(textoNaTela().contains("Ementa digitada sem a palavra"), "o motivo aparece na versão");
+
+        semEsperar("Cancelar a matéria");
+        var cancelar = esperarDialogo("O cancelamento é definitivo");
+        fx(() -> {
+            var cs = camposDe(cancelar);
+            cs.get(0).setText("Protocolada em duplicidade, por engano.");
+            cs.get(1).setText("SenhaSecret1");
+            return null;
+        });
+        confirmarDialogo(cancelar);
+        esperar(() -> textoNaTela().contains("Cancelada em"));
+        assertEquals(gestormaterias.dominio.materias.EstadoMateria.CANCELADA,
+                c.s.materias().listar(se, ano).get(0).estado());
+        foto("13-materia-cancelada");
+    }
+
+    @Test
+    @Order(8)
+    void cadastraTipoPelaTela() throws Exception {
+        navegar("Tipos e autores");
+        esperar(() -> textoNaTela().contains("Projeto de Lei"));
+        semEsperar("Cadastrar tipo");
+        var d = esperarDialogo("Cadastrar tipo de matéria");
+        fx(() -> {
+            var cs = camposDe(d);
+            cs.get(0).setText("Requerimento");
+            cs.get(1).setText("REQ");
+            return null;
+        });
+        confirmarDialogo(d);
+        esperar(() -> textoNaTela().contains("Requerimento"));
+        Contexto c = app.contexto();
+        assertTrue(c.s.tipos().listar(c.sessao, false).stream().anyMatch(t -> t.nome().equals("Requerimento")));
+        foto("14-tipos");
+    }
+
+    @Test
+    @Order(9)
+    void cadastraLeiNoAcervo() throws Exception {
+        navegar("Acervo de leis");
+        esperar(() -> textoNaTela().contains("O acervo está vazio"));
+        semEsperar("Cadastrar lei");
+        var d = esperarDialogo("Cadastrar lei");
+        fx(() -> {
+            ((TextField) d.lookup("#lei-numero")).setText("12");
+            ((TextField) d.lookup("#lei-ano")).setText("2020");
+            ((javafx.scene.control.TextArea) d.lookup("#lei-ementa")).setText("Dispõe sobre a coleta seletiva de lixo.");
+            return null;
+        });
+        confirmarDialogo(d);
+        esperar(() -> textoNaTela().contains("coleta seletiva") && textoNaTela().contains("1 lei"));
+        Contexto c = app.contexto();
+        assertEquals(1, c.s.acervo().quantidade(c.sessao));
+        foto("15-acervo");
+    }
+
+    @Test
+    @Order(10)
+    void geraOLivroGeralEmPdf() throws Exception {
+        navegar("Relatórios");
+        esperar(() -> textoNaTela().contains("Livro geral de protocolos"));
+        foto("16-relatorios");
+        Platform.runLater(() -> palco.getScene().getRoot().lookupAll(".button").stream()
+                .filter(n -> n instanceof Button b && "Gerar…".equals(b.getText())).map(n -> (Button) n).findFirst()
+                .orElseThrow().fire());
+        var d = esperarDialogo("Formato");
+        confirmarDialogo(d);
+        var gravado = esperarDialogo("Relatório gravado");
+        fecharDialogo(gravado);
+        Path relatorios = app.contexto().pasta.resolve("relatorios");
+        try (var arquivos = Files.list(relatorios)) {
+            assertTrue(arquivos.anyMatch(p -> p.getFileName().toString().startsWith("Livro geral de protocolos")
+                    && p.toString().endsWith(".pdf")));
+        }
+    }
+
+    @Test
+    @Order(11)
+    void administracaoMostraAsSecoesEFazBackup() throws Exception {
+        Contexto c = app.contexto();
+        Path destino = Files.createDirectories(pasta.resolve("backups"));
+        c.s.backup().configurarPasta(c.sessao, destino);
+        c.s.backup().definirSenhaDoBackup(c.sessao, "SenhaSecret1", "frase longa do backup", "frase longa do backup");
+        navegar("Administração");
+        esperar(() -> textoNaTela().contains("Criar usuário") && textoNaTela().contains("secretaria"));
+        foto("17-admin-usuarios");
+        aba("Dados da Câmara");
+        esperar(() -> textoNaTela().contains("Câmara Municipal de Exemplo") && textoNaTela().contains("Fuso horário"));
+        foto("18-admin-camara");
+        aba("Backup");
+        esperar(() -> botaoOpcional("Fazer backup agora…").map(b -> !b.isDisabled()).orElse(false));
+        semEsperar("Fazer backup agora…");
+        var tipo = esperarDialogo("Incremental");
+        confirmarDialogo(tipo);
+        esperar(() -> textoNaTela().contains("gravado e conferido"));
+        foto("19-admin-backup");
+        aba("Pasta externa");
+        esperar(() -> textoNaTela().contains("não configurada"));
+        aba("Auditoria");
+        esperar(() -> textoNaTela().contains("registro(s), mais recentes primeiro"));
+        foto("20-admin-auditoria");
+        aba("Pesquisa e alertas");
+        esperar(() -> textoNaTela().contains("Alerta de ementas semelhantes"));
+    }
+
+    @Test
+    @Order(12)
+    void restauraOBackupEReabre() throws Exception {
+        Contexto c = app.contexto();
+        c.s.tipos().cadastrar(c.sessao, "Indicação", "IND", null); // depois do backup: some na restauração
+        aba("Backup");
+        esperar(() -> botaoOpcional("Restaurar um backup…").isPresent());
+        semEsperar("Restaurar um backup…");
+        confirmarDialogo(esperarDialogo("Pasta configurada"));
+        confirmarDialogo(esperarDialogo("Escolha o backup"));
+        var aviso = esperarDialogo("digite RESTAURAR");
+        fx(() -> {
+            var cs = camposDe(aviso);
+            cs.get(0).setText("RESTAURAR");
+            cs.get(1).setText("SenhaSecret1");
+            return null;
+        });
+        confirmarDialogo(aviso);
+        confirmarDialogo(esperarDialogo("Backup conferido"));
+        esperar(() -> botaoOpcional("Entrar").isPresent());
+        fx(() -> {
+            List<TextField> campos = campos();
+            campos.get(0).setText("secretaria");
+            campos.get(1).setText("SenhaSecret1");
+            botao("Entrar").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("Últimos protocolos"));
+        Contexto novo = app.contexto();
+        var tipos = novo.s.tipos().listar(novo.sessao, true).stream().map(t -> t.nome()).toList();
+        assertTrue(tipos.contains("Requerimento"), "o que havia no backup volta");
+        assertTrue(!tipos.contains("Indicação"), "o que veio depois do backup some");
+    }
+
     private static int escuros(java.awt.image.BufferedImage img, double x0, double y0, double x1, double y1) {
         int n = 0;
         for (int y = (int) y0; y < (int) y1; y++) {
@@ -284,6 +462,74 @@ class InterfaceTest {
             }
         }
         return n;
+    }
+
+    // ------------------------------------------------------------------ diálogos
+
+    /** Dispara sem esperar: o botão abre um diálogo modal, que segura a linha da interface. */
+    static void semEsperar(String botao) {
+        Platform.runLater(() -> botao(botao).fire());
+    }
+
+    static java.util.Optional<javafx.scene.control.DialogPane> dialogo() {
+        return javafx.stage.Window.getWindows().stream()
+                .filter(w -> w != palco && w.isShowing() && w.getScene() != null
+                        && w.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
+                .map(w -> (javafx.scene.control.DialogPane) w.getScene().getRoot()).reduce((a, b) -> b);
+    }
+
+    /** Espera um diálogo com o texto e devolve-o. */
+    static javafx.scene.control.DialogPane esperarDialogo(String texto) throws Exception {
+        esperar(() -> dialogo().map(d -> textoDe(d).contains(texto)).orElse(false));
+        return fx(() -> dialogo().orElseThrow());
+    }
+
+    static String textoDe(Node raiz) {
+        StringBuilder sb = new StringBuilder();
+        raiz.lookupAll("*").forEach(n -> {
+            if (n instanceof Labeled l && l.getText() != null) {
+                sb.append(l.getText()).append('\n');
+            } else if (n instanceof javafx.scene.text.Text t && t.getText() != null) {
+                sb.append(t.getText()).append('\n');
+            }
+        });
+        return sb.toString();
+    }
+
+    /** Aperta o botão de confirmar do diálogo aberto (sem esperar, pois pode abrir outro). */
+    static void confirmarDialogo(javafx.scene.control.DialogPane d) {
+        Platform.runLater(() -> d.getButtonTypes().stream()
+                .filter(b -> b.getButtonData() == javafx.scene.control.ButtonBar.ButtonData.OK_DONE).findFirst()
+                .ifPresent(b -> ((Button) d.lookupButton(b)).fire()));
+    }
+
+    static void fecharDialogo(javafx.scene.control.DialogPane d) {
+        Platform.runLater(() -> d.getButtonTypes().stream()
+                .filter(b -> b.getButtonData() == javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE).findFirst()
+                .ifPresent(b -> ((Button) d.lookupButton(b)).fire()));
+    }
+
+    static List<javafx.scene.control.TextInputControl> camposDe(Node raiz) {
+        return raiz.lookupAll("*").stream().filter(n -> n instanceof javafx.scene.control.TextInputControl
+                && n.isVisible() && !(n.getParent() instanceof javafx.scene.control.ComboBoxBase))
+                .map(n -> (javafx.scene.control.TextInputControl) n).toList();
+    }
+
+    static void navegar(String secao) throws Exception {
+        fx(() -> {
+            botao(secao).fire();
+            return null;
+        });
+    }
+
+    static void aba(String nome) throws Exception {
+        fx(() -> {
+            javafx.scene.control.TabPane abas = (javafx.scene.control.TabPane) palco.getScene().getRoot()
+                    .lookup(".tab-pane");
+            abas.getTabs().stream().filter(t -> t.getText().equals(nome)).findFirst()
+                    .ifPresent(t -> abas.getSelectionModel().select(t));
+            return null;
+        });
     }
 
     // ------------------------------------------------------------------ apoio

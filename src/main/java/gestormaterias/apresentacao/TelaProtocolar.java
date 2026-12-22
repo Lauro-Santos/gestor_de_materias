@@ -336,7 +336,7 @@ final class TelaProtocolar {
         if (tipos.isEmpty() || autores.isEmpty()) {
             v.getChildren().add(Ui.aviso(Ui.Nivel.ATENCAO, "Falta cadastro.", (tipos.isEmpty()
                     ? "Não há tipo de matéria ativo. " : "") + (autores.isEmpty() ? "Não há autor ativo em " + exercicio
-                    + ". " : "") + "Cadastre em Tipos e autores (por enquanto, pelo Protocola-Console)."));
+                    + ". " : "") + "Cadastre em Tipos e autores."));
         }
         campoTipo.setConverter(new StringConverter<>() {
             @Override

@@ -69,6 +69,7 @@ final class EditorDoSelo {
     private final Button proxima = Ui.botao("Próxima ›", () -> irPara(pagina + 1), "leve");
     private final VBox erro = new VBox();
     private boolean atualizando;
+    private boolean soPadrao;
     private double inicioX, inicioY, inicioEsq, inicioTopo;
 
     EditorDoSelo(Contexto c, ConfiguracaoDoSelo inicial, int paginas, Paginas desenho,
@@ -78,6 +79,35 @@ final class EditorDoSelo {
         this.paginas = paginas;
         this.desenho = desenho;
         this.mudou = mudou;
+    }
+
+    /** Só a posição de todas as páginas (selo padrão de um tipo): sem ajuste por página. */
+    EditorDoSelo soPadrao() {
+        soPadrao = true;
+        return this;
+    }
+
+    /** Folha A4 em branco, para posicionar o selo sem um PDF (selo padrão do tipo). */
+    static Paginas folhaA4() {
+        return p -> {
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(595, 842,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g = img.createGraphics();
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, 595, 842);
+            g.setColor(new java.awt.Color(0xC8, 0xCF, 0xD8));
+            for (int y = 140; y < 760; y += 22) { // linhas de texto, só para referência
+                g.fillRect(70, y, 455, 6);
+            }
+            g.dispose();
+            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+            try {
+                javax.imageio.ImageIO.write(img, "png", png);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            return new ImagemDePagina(png.toByteArray(), 210, 297);
+        };
     }
 
     Node raiz() {
@@ -203,13 +233,17 @@ final class EditorDoSelo {
                 Ui.campo("Modelo", modelo, null),
                 rotulo("Rotação", giros, "90° = selo em pé, lendo de baixo para cima."),
                 rotulo("Escala", new HBox(10, escala, valorDaEscala), null),
-                Ui.campo("Posição rápida", rapida, "Encosta na borda, a 10 mm dela."),
-                rotulo("Ao mover, aplicar a", new VBox(6, todas, soEsta), null),
-                voltarAoPadrao, erro);
+                Ui.campo("Posição rápida", rapida, "Encosta na borda, a 10 mm dela."));
+        if (!soPadrao) {
+            controles.getChildren().add(rotulo("Ao mover, aplicar a", new VBox(6, todas, soEsta), null));
+        }
+        controles.getChildren().addAll(voltarAoPadrao, erro);
         controles.setPrefWidth(300);
         controles.setMinWidth(260);
 
         HBox navegacao = new HBox(10, anterior, paginaAtual, proxima);
+        navegacao.setVisible(paginas > 1);
+        navegacao.setManaged(paginas > 1);
         navegacao.setAlignment(Pos.CENTER);
         VBox esquerda = new VBox(10, navegacao, new StackPane(folha), onde);
         esquerda.setAlignment(Pos.TOP_CENTER);

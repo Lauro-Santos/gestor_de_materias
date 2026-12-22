@@ -25,6 +25,16 @@ final class Contexto {
     /** Rascunho que a tela Protocolar deve abrir (vindo do Início); ela o consome. */
     String rascunhoParaAbrir;
     javafx.application.HostServices servicosDoSistema;
+    /** Abre uma seção da janela principal (definido por ela). */
+    java.util.function.Consumer<String> navegar = chave -> { };
+    /** Relê o nome da Câmara na barra lateral, depois de alterar os Dados da Câmara. */
+    Runnable atualizarNomeDaCamara = () -> { };
+    /** Fecha e abre de novo a pasta de dados (aplica uma restauração de backup preparada). */
+    Runnable reabrir = () -> { };
+
+    void irPara(String chave) {
+        navegar.accept(chave);
+    }
 
     Contexto(Stage palco, Scene cena, Sistema sistema, Path pasta, Tema tema) {
         this.palco = palco;

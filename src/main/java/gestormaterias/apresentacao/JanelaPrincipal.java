@@ -44,13 +44,12 @@ final class JanelaPrincipal {
     Parent raiz() {
         telas.put("inicio", () -> new TelaInicio(c, this::ir).raiz());
         telas.put("protocolar", () -> new TelaProtocolar(c, this::ir).raiz());
-        telas.put("materias", () -> TelaEmConstrucao.criar("Matérias e pesquisa", "pesquisar, ver, corrigir e "
-                + "cancelar matérias"));
-        telas.put("acervo", () -> TelaEmConstrucao.criar("Acervo de leis", "cadastrar e pesquisar leis"));
-        telas.put("relatorios", () -> TelaEmConstrucao.criar("Relatórios", "gerar relatórios em PDF, CSV e XLSX"));
-        telas.put("cadastros", () -> TelaEmConstrucao.criar("Tipos e autores", "cadastrar tipos de matéria e autores"));
-        telas.put("admin", () -> TelaEmConstrucao.criar("Administração", "usuários, Dados da Câmara, backup, "
-                + "pasta externa, auditoria e diagnóstico"));
+        telas.put("materias", () -> new TelaMaterias(c).raiz());
+        telas.put("acervo", () -> new TelaAcervo(c).raiz());
+        telas.put("relatorios", () -> new TelaRelatorios(c).raiz());
+        telas.put("cadastros", () -> new TelaCadastros(c).raiz());
+        telas.put("admin", () -> new TelaAdministracao(c).raiz());
+        c.navegar = this::ir;
 
         raiz.setLeft(lateral());
         ir("inicio");
@@ -70,6 +69,7 @@ final class JanelaPrincipal {
                 b.getStyleClass().add("ativo");
             }
         });
+        c.atualizarNomeDaCamara.run();
         Node tela = telas.get(chave).get();
         ScrollPane rolagem = new ScrollPane(tela);
         rolagem.setFitToWidth(true);
@@ -91,6 +91,8 @@ final class JanelaPrincipal {
         Label camara = new Label(c.s.instituicao().nomeParaEntrada().orElse("Dados da Câmara não preenchidos"));
         camara.getStyleClass().add("marca-camara");
         camara.setWrapText(true);
+        c.atualizarNomeDaCamara = () -> Ui.emSegundoPlano(() -> c.s.instituicao().nomeParaEntrada(),
+                n -> camara.setText(n.orElse("Dados da Câmara não preenchidos")), e -> { });
         HBox topo = new HBox(10, marca, new VBox(nome, camara));
         topo.setAlignment(Pos.CENTER_LEFT);
         topo.setStyle("-fx-padding: 4 10 20 10");

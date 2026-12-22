@@ -101,6 +101,7 @@ final class Ui {
         b.getStyleClass().addAll(classes);
         b.setOnAction(e -> acao.run());
         b.setMnemonicParsing(false);
+        b.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE); // o texto do botão nunca é cortado
         return b;
     }
 

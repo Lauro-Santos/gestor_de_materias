@@ -64,6 +64,11 @@ public final class Aplicativo extends Application {
         }
         Path pasta = pastaParaTestes != null ? pastaParaTestes
                 : PastaDeDados.resolver(argumentos.toArray(String[]::new));
+        abrir(pasta);
+    }
+
+    /** Abre o banco (aplicando uma restauração agendada) e faz as tarefas de abertura. */
+    private void abrir(Path pasta) {
         Ui.emSegundoPlano(() -> {
             Sistema aberto = Sistema.abrir(pasta);
             try {
@@ -76,6 +81,7 @@ public final class Aplicativo extends Application {
             sistema = r.sistema();
             contexto = new Contexto(palco, cena, sistema, pasta, tema);
             contexto.servicosDoSistema = getHostServices();
+            contexto.reabrir = () -> reabrir(pasta);
             contexto.avisosDaAbertura.addAll(r.avisos());
             mostrarEntrada();
             verificado("ok: " + (contexto.s.identidade().precisaConfiguracaoInicial() ? "configuração inicial"
@@ -85,6 +91,17 @@ public final class Aplicativo extends Application {
                     + "\n\nPasta de dados: " + pasta, palco::close));
             verificado("falha: " + Ui.mensagem(e), pasta);
         });
+    }
+
+    /** Depois de preparar uma restauração: fecha o banco e abre de novo, o que aplica a troca. */
+    private void reabrir(Path pasta) {
+        cena.setRoot(carregando("Aplicando a restauração do backup…"));
+        Sistema antigo = sistema;
+        sistema = null;
+        Ui.emSegundoPlano(() -> {
+            antigo.close();
+            return Boolean.TRUE;
+        }, x -> abrir(pasta), e -> abrir(pasta));
     }
 
     private void verificado(String resultado, Path pasta) {
