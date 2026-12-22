@@ -847,4 +847,4 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - "Ao confirmar" e o resultado mudam de acordo.
   - "Matéria protocolada" mostra "Abrir o comprovante" e "Abrir o PDF recebido".
 - *Correção do protótipo:* o passo "Posicionar o selo" usava uma grade 4 × 8 sem escala, que o sistema não tem. Passou a seguir `PosicaoDoSelo`: grade 3 × 3 com margem de 10 mm (topo/meio/base × esquerda/centro/direita), rotação 0/90/180/270° e tamanho de 50% a 200%.
-- *Em aberto (decisão do usuário):* em 2026-12-17 o usuário disse que "o selo pode ser movido manualmente por cima da página". O código e o protótipo usam as 9 posições fixas mais o ajuste por página. Falta decidir se bastam ou se o selo deve ter posição livre, arrastada com o mouse e com alternativa pelo teclado.
+- *Em aberto (decisão do usuário):* numa conversa anterior o usuário disse que "o selo pode ser movido manualmente por cima da página". O código e o protótipo usam as 9 posições fixas mais o ajuste por página. Falta decidir se bastam ou se o selo deve ter posição livre, arrastada com o mouse e com alternativa pelo teclado.
