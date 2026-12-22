@@ -946,3 +946,40 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Essa comparação é só de tela, sem dado novo no banco.
   - O código guarda o id de quem alterou; a tela mostra o nome da conta.
 - *Fuso horário:* fica fora das versões. Ele é gravado à parte, só pelo suporte (`configurarFuso`), e auditado. A tela avisa isso.
+
+**2026-12-22 — Instaladores para Windows, macOS e Linux (§15 Distribuição, §13 RNF022) — REFERÊNCIA, salvo indicação:**
+- *Pedido do usuário:* "Vamos aos instaladores".
+- *Como são gerados:*
+  - `gradlew instalador` usa o jpackage do Java 25 e gera, no sistema em que roda, um instalador com o Java embutido: `.msi` no Windows, `.dmg` no macOS e `.deb` no Linux.
+  - Cada sistema só gera o próprio. O workflow `Instaladores` gera os três, instala, abre o programa instalado e guarda os arquivos por 30 dias na aba Actions.
+  - O workflow roda quando muda `build.gradle` ou o código principal, com tag `v*`, ou à mão.
+  - Tamanhos: 111 MB no Windows, 113 MB no macOS e 102 MB no Linux.
+- *O que é instalado por enquanto:* o console de testes, porque a interface definitiva ainda não existe (§11). Quando ela existir, a mesma tarefa passa a instalá-la; muda só a classe principal.
+- *Pasta de dados (`PastaDeDados`):*
+  - Ordem de escolha: a pasta passada como argumento; depois a variável `GESTOR_MATERIAS_DADOS`; e, no programa instalado, a pasta de dados do usuário no sistema:
+    - Windows: `%LOCALAPPDATA%\GestorDeMaterias`;
+    - macOS: `~/Library/Application Support/GestorDeMaterias`;
+    - Linux: `$XDG_DATA_HOME` ou `~/.local/share/GestorDeMaterias`.
+  - Fora do instalador continua `dados-de-teste`, como antes.
+  - A pasta do programa nunca guarda dados, porque no Windows e no macOS ela não aceita gravação por usuário comum.
+  - Desinstalar não apaga os dados (conferido no Linux).
+  - Coberto por 6 testes novos. Total: 451 testes, 0 falhas, nos três sistemas (GitHub Actions).
+- *Testado:*
+  - **Linux, nesta máquina:**
+    - gerei o `.deb` e instalei;
+    - no programa instalado: contas, Dados da Câmara, tipo, autor, importação de um PDF fictício com extração assistida e protocolo do PL 001/2026 com selo;
+    - conferi o selo na imagem da página;
+    - o Java embutido tem todos os módulos que o código usa (conferido com o jdeps);
+    - desinstalei e os dados ficaram.
+  - **Windows 2025, macOS 26 (arm64) e Ubuntu 26.04, no GitHub Actions:** instalação silenciosa e abertura do programa instalado. Cada um mostrou a pasta de dados do próprio sistema e a configuração inicial.
+- *Limites conhecidos (PENDENTE):*
+  - **Assinatura de código:** nenhum instalador é assinado. O Windows mostra o aviso do SmartScreen, e o macOS bloqueia o app sem assinatura e notarização da Apple; para abrir, use o botão direito e "Abrir", ou Ajustes do Sistema › Privacidade e Segurança. Assinar exige certificado próprio (Windows) e conta de desenvolvedor Apple.
+  - **Versão no macOS:** o macOS recusa versão de pacote começando por 0. Enquanto o aplicativo estiver em 0.x, só o pacote do macOS usa 1.y.z (hoje 1.0.1). O aplicativo continua se identificando como 0.0.1. A numeração das versões ainda precisa ser decidida.
+  - **Console no macOS e no Linux:** um console aberto pelo Finder ou pelo menu não mostra janela de terminal. Nesses sistemas, por enquanto, abra pelo Terminal:
+    - macOS: `"/Applications/Gestor de Materias.app/Contents/MacOS/Gestor de Materias"`;
+    - Linux: `"/opt/gestor-de-materias/bin/Gestor de Materias"`.
+    - No Windows o atalho do menu Iniciar abre a janela de console. Isso foi gerado, mas não testado com clique.
+  - **Linux:** o `.deb` é gerado no Ubuntu do GitHub Actions e declara as bibliotecas com os nomes dessa versão. A instalação em versões mais antigas do Ubuntu ou no Debian não foi testada. O pacote exige `libtesseract5` para o OCR.
+  - **OCR no macOS:** continua sem o Tesseract no instalador (já PENDENTE desde 2026-12-21).
+  - **Acentos:** no Linux, num terminal sem idioma UTF-8 os acentos saem como "?". Em desktops comuns o idioma já é UTF-8.
+  - **Testes que faltam:** instalar e usar no seu computador (Windows), testar a atualização de uma versão para a seguinte e testar a desinstalação no Windows e no macOS.
