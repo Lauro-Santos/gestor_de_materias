@@ -1,0 +1,92 @@
+# Instaladores para Windows (.msi), macOS (.dmg) e Linux (.deb), com o Java embutido
+# (documento mestre, §15 Distribuição). Cada sistema gera o próprio instalador, instala,
+# abre o programa instalado uma vez e guarda o arquivo na aba Actions (Artifacts).
+# Por enquanto o programa instalado é o console de testes (a interface definitiva ainda não existe).
+name: Instaladores
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths:
+      - 'build.gradle'
+      - 'src/main/**'
+      - '.github/workflows/instaladores.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instaladores-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalador:
+    name: Instalador (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Ferramentas do pacote (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+
+      - name: Gerar o instalador
+        shell: bash
+        run: ./gradlew instalador --no-daemon
+
+      # Instala como uma pessoa instalaria e abre o programa com a entrada fechada: ele mostra
+      # a pasta de dados, pede a configuração inicial e encerra sozinho.
+      - name: Instalar e abrir (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./build/instalador/*.deb
+          "/opt/gestor-de-materias/bin/Gestor de Materias" < /dev/null | tee saida.txt
+
+      - name: Instalar e abrir (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem build/instalador/*.msi).FullName
+          $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'msi.log'
+          if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 60; exit $p.ExitCode }
+          $exe = Get-ChildItem -Recurse -Filter 'Gestor de Materias.exe' "$env:ProgramFiles" | Select-Object -First 1
+          $null | & $exe.FullName | Tee-Object saida.txt
+
+      - name: Instalar e abrir (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach build/instalador/*.dmg -mountpoint /Volumes/instalador
+          cp -R "/Volumes/instalador/Gestor de Materias.app" /Applications/
+          hdiutil detach /Volumes/instalador
+          "/Applications/Gestor de Materias.app/Contents/MacOS/Gestor de Materias" < /dev/null | tee saida.txt
+
+      - name: Conferir a abertura
+        shell: bash
+        run: |
+          grep -q "CONSOLE DE TESTES" saida.txt
+          grep -q "CONFIGURA" saida.txt
+          grep "Pasta de dados:" saida.txt | grep -q "GestorDeMaterias"
+          echo "### ${{ runner.os }}: instalado e aberto" >> "$GITHUB_STEP_SUMMARY"
+          grep "Pasta de dados:" saida.txt >> "$GITHUB_STEP_SUMMARY"
+          ls -l build/instalador >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar o instalador
+        uses: actions/upload-artifact@v7
+        with:
+          name: instalador-${{ runner.os }}
+          path: build/instalador/*
+          retention-days: 30

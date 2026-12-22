@@ -123,7 +123,7 @@ public final class ConsoleDeTestes {
 
     public static void main(String[] args) {
         Terminal terminal = new Terminal();
-        Path pasta = Path.of(args.length > 0 ? args[0] : "dados-de-teste").toAbsolutePath().normalize();
+        Path pasta = gestormaterias.PastaDeDados.resolver(args);
         boolean abrir = true;
         while (abrir) {
             abrir = false;
@@ -150,7 +150,7 @@ public final class ConsoleDeTestes {
         terminal.linha(" CONSOLE DE TESTES - Gestor de Matérias");
         terminal.linha(" Ferramenta provisória para testes. NÃO é a interface definitiva.");
         terminal.linha("==============================================================");
-        terminal.linha("Dados de teste em: " + pasta);
+        terminal.linha("Pasta de dados: " + pasta);
         terminal.linha("Fuso institucional: " + sistema.servicos().calendario().fuso());
         sistema.restauracaoNaAbertura().ifPresent(info -> {
             terminal.linha("RESTAURAÇÃO APLICADA: dados do backup de " + sistema.servicos().calendario().local(

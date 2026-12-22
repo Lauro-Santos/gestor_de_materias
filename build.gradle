@@ -127,3 +127,50 @@ tasks.register('prepararConsole') {
         sh.setExecutable(true)
     }
 }
+
+// ---------------------------------------------------------------- instaladores (§15 Distribuição)
+// "gradlew instalador" gera, no sistema em que roda, o instalador com o Java embutido (jpackage):
+// Windows .msi, macOS .dmg, Linux .deb. Cada sistema só gera o próprio; os três saem no
+// GitHub Actions (.github/workflows/instaladores.yml). Por enquanto o aplicativo instalado é o
+// console de testes: a interface definitiva ainda não existe (§11).
+tasks.register('instalador', Exec) {
+    group = 'distribution'
+    description = 'Gera o instalador deste sistema operacional em build/instalador.'
+    dependsOn 'installDist'
+    def so = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def jpackage = lancadorJava.map { l ->
+        l.metadata.installationPath.file('bin/jpackage' + (so.startsWith('windows') ? '.exe' : '')).asFile.absolutePath
+    }
+    def entrada = layout.buildDirectory.dir('install/gestor-materias/lib')
+    def saida = layout.buildDirectory.dir('instalador')
+    def versao = project.version.toString()
+    inputs.dir(entrada)
+    outputs.dir(saida)
+    doFirst {
+        project.delete(saida)
+        def args = [jpackage.get(),
+                    '--name', 'Gestor de Materias',
+                    '--app-version', versao,
+                    '--vendor', 'Gestor de Matérias',
+                    '--description', 'Protocolo de matérias legislativas (versão de testes: console)',
+                    '--input', entrada.get().asFile.absolutePath,
+                    '--main-jar', "gestor-materias-${versao}.jar",
+                    '--main-class', 'gestormaterias.console.ConsoleDeTestes',
+                    '--java-options', '--enable-native-access=ALL-UNNAMED',
+                    '--java-options', '-Dgestormaterias.instalado=true',
+                    '--dest', saida.get().asFile.absolutePath]
+        if (so.startsWith('windows')) {
+            // Mesmo código de atualização em todas as versões: a nova substitui a anterior.
+            args += ['--type', 'msi', '--win-console', '--win-menu', '--win-menu-group', 'Gestor de Matérias',
+                     '--win-dir-chooser', '--win-upgrade-uuid', 'df1ef09b-65e5-4fe9-94e5-b778c4584926']
+        } else if (so.startsWith('mac')) {
+            args += ['--type', 'dmg', '--mac-package-identifier', 'gestormaterias.console',
+                     '--mac-package-name', 'Gestor de Materias']
+        } else {
+            // OCR no Linux usa o Tesseract do sistema (§19, 2026-12-21).
+            args += ['--type', 'deb', '--linux-package-name', 'gestor-de-materias',
+                     '--linux-package-deps', 'libtesseract5', '--linux-app-category', 'office']
+        }
+        commandLine args
+    }
+}
