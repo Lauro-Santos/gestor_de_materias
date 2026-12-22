@@ -268,6 +268,11 @@ public final class RecepcaoDePdf {
         armazem.descartar(recebido);
     }
 
+    /** Imagem da página do PDF guardado, para posicionar o selo na tela. */
+    public AnalisadorDePdf.ImagemDePagina desenharPagina(Documento d, int pagina, float pontosPorPolegada) {
+        return analisador.desenharPagina(armazem.caminho(d.hash()), pagina, pontosPorPolegada);
+    }
+
     public ArmazemDeDocumentos armazem() {
         return armazem;
     }

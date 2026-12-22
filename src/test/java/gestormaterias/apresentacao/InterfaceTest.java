@@ -162,6 +162,130 @@ class InterfaceTest {
         esperar(() -> textoNaTela().contains("ainda está sendo feita"));
     }
 
+    @Test
+    @Order(6)
+    void protocolaEmQuatroPassosComOSeloMovidoPeloTeclado() throws Exception {
+        Contexto c = app.contexto();
+        var se = c.sessao;
+        int ano = c.s.materias().exercicioAtual();
+        c.s.instituicao().alterar(se, new gestormaterias.dominio.instituicao.DadosInstitucionais(
+                "Câmara Municipal de Exemplo", "Secretaria Legislativa", "Exemplo", "PI", null, null,
+                java.util.EnumSet.of(gestormaterias.dominio.instituicao.CampoDoSelo.INSTITUICAO)));
+        c.s.tipos().cadastrar(se, "Projeto de Lei", "PL", null);
+        c.s.autores().cadastrar(se, ano, "Vereadora Ana Lima", gestormaterias.dominio.cadastros.NaturezaAutor.PESSOA);
+        Path pdf = gestormaterias.infraestrutura.pdf.Pdfs.comTexto(pasta.resolve("projeto.pdf"), """
+                PROJETO DE LEI
+                Institui a Semana Municipal da Leitura nas escolas.
+                Art. 1º Fica instituída a Semana Municipal da Leitura.
+                Vereadora Ana Lima""", "Art. 2º Esta lei entra em vigor na data de sua publicação.");
+        var r = c.s.rascunhos().importar(se, pdf).rascunho();
+
+        fx(() -> {
+            c.rascunhoParaAbrir = r.id();
+            botao("Protocolar matéria").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("O PDF importado"));
+        foto("5-protocolar-arquivo");
+
+        fx(() -> {
+            botao("Próximo: Dados").fire();
+            return null;
+        });
+        esperar(() -> botaoOpcional("Sugerir a partir do texto do PDF").isPresent());
+        fx(() -> {
+            botao("Sugerir a partir do texto do PDF").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("Sugestões do PDF"));
+        fx(() -> {
+            palco.getScene().getRoot().lookupAll(".button").stream()
+                    .filter(n -> n instanceof Button b && "Usar".equals(b.getText())).map(n -> (Button) n)
+                    .toList().forEach(Button::fire);
+            return null;
+        });
+        foto("6-protocolar-dados");
+
+        fx(() -> {
+            botao("Próximo: Selo").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("mm do topo"));
+        foto("7-protocolar-selo");
+        // seta para baixo com Shift: 10 mm; o selo passa a ter posição livre, gravada no rascunho
+        fx(() -> {
+            Node selo = palco.getScene().getRoot().lookupAll("*").stream()
+                    .filter(n -> n.getAccessibleText() != null && n.getAccessibleText().startsWith("Selo."))
+                    .findFirst().orElseThrow();
+            selo.requestFocus();
+            javafx.event.Event.fireEvent(selo, new javafx.scene.input.KeyEvent(
+                    javafx.scene.input.KeyEvent.KEY_PRESSED, "", "", javafx.scene.input.KeyCode.DOWN, true, false,
+                    false, false));
+            return null;
+        });
+        esperar(() -> c.s.rascunhos().buscar(se, r.id()).orElseThrow().selo().padrao().livre());
+        var posicao = c.s.rascunhos().buscar(se, r.id()).orElseThrow().selo().padrao();
+        assertEquals(20.0, posicao.topoMm(), 0.11, "a 10 mm do topo, mais 10 mm");
+
+        fx(() -> {
+            botao("Próximo: Conferir e protocolar").fire();
+            return null;
+        });
+        esperar(() -> textoNaTela().contains("Confira antes de protocolar")
+                && textoNaTela().contains("Nenhuma ementa semelhante"));
+        foto("8-protocolar-conferir");
+        fx(() -> {
+            ((Button) palco.getScene().getRoot().lookup("#protocolar")).fire();
+            return null;
+        });
+        // primeiro protocolo do ano: confirma a data no diálogo
+        long fim = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!fx(() -> textoNaTela().contains("Matéria protocolada")) && System.nanoTime() < fim) {
+            fx(() -> {
+                javafx.stage.Window.getWindows().stream()
+                        .filter(w -> w != palco && w.getScene() != null
+                                && w.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
+                        .map(w -> (javafx.scene.control.DialogPane) w.getScene().getRoot()).findFirst()
+                        .ifPresent(d -> d.getButtonTypes().stream()
+                                .filter(b -> b.getButtonData() == javafx.scene.control.ButtonBar.ButtonData.OK_DONE)
+                                .findFirst().ifPresent(b -> ((Button) d.lookupButton(b)).fire()));
+                return null;
+            });
+            Thread.sleep(200);
+        }
+        esperar(() -> textoNaTela().contains("Matéria protocolada"));
+        foto("9-protocolada");
+        var materias = c.s.materias().listar(se, ano);
+        assertEquals(1, materias.size());
+        var v = materias.get(0).vigente();
+        assertEquals("Institui a Semana Municipal da Leitura nas escolas.", v.ementa());
+        assertEquals(gestormaterias.dominio.selo.FormaDeEntrega.SELO, v.formaDeEntrega());
+        assertTrue(v.selo().padrao().livre(), "o selo saiu onde a pessoa o deixou");
+        assertTrue(textoNaTela().contains(v.identificacao()));
+
+        // o selo do PDF protocolado está onde o editor mostrava: 125 mm da esquerda, 20 mm do topo
+        Path protocolado = c.s.rascunhos().caminhoDoPdf(se, v.documentoProtocolado());
+        var img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(
+                new gestormaterias.infraestrutura.pdf.AnalisadorPdfBox().desenharPagina(protocolado, 1, 72f).png()));
+        double px = 72 / 25.4;
+        assertTrue(escuros(img, 126 * px, 21 * px, 198 * px, 34 * px) > 50, "selo dentro do retângulo esperado");
+        assertEquals(0, escuros(img, 126 * px, 3 * px, 198 * px, 18 * px), "nada acima do selo");
+        assertEquals(0, escuros(img, 126 * px, 37 * px, 198 * px, 55 * px), "nada abaixo do selo");
+    }
+
+    private static int escuros(java.awt.image.BufferedImage img, double x0, double y0, double x1, double y1) {
+        int n = 0;
+        for (int y = (int) y0; y < (int) y1; y++) {
+            for (int x = (int) x0; x < (int) x1; x++) {
+                int rgb = img.getRGB(x, y);
+                if (((rgb >> 16) & 0xFF) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF) < 600) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
     // ------------------------------------------------------------------ apoio
 
     static <T> T fx(Callable<T> c) throws Exception {

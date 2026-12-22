@@ -71,6 +71,10 @@
 .button.perigo { -fx-text-fill: -p-erro; -fx-border-color: -p-erro; }
 .button.leve { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: -p-acento; -fx-font-weight: bold; }
 .button.leve:focused { -fx-border-color: -p-foco; }
+.button.perigo-texto { -fx-text-fill: -p-erro; }
+/* passos do protocolo */
+.button.etapa { -fx-text-fill: -p-mudo; -fx-font-weight: normal; -fx-background-radius: 999; -fx-border-radius: 999; }
+.button.etapa-atual { -fx-text-fill: -p-sobre-acento; -fx-background-color: -p-acento; -fx-font-weight: bold; }
 .button:disabled { -fx-opacity: 0.55; }
 .hyperlink { -fx-text-fill: -p-acento; -fx-underline: true; -fx-border-color: transparent; }
 .hyperlink:focused { -fx-border-color: -p-foco; -fx-border-width: 2; }

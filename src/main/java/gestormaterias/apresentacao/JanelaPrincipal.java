@@ -43,8 +43,7 @@ final class JanelaPrincipal {
 
     Parent raiz() {
         telas.put("inicio", () -> new TelaInicio(c, this::ir).raiz());
-        telas.put("protocolar", () -> TelaEmConstrucao.criar("Protocolar matéria", "importar o PDF, preencher os "
-                + "dados, posicionar o selo e protocolar"));
+        telas.put("protocolar", () -> new TelaProtocolar(c, this::ir).raiz());
         telas.put("materias", () -> TelaEmConstrucao.criar("Matérias e pesquisa", "pesquisar, ver, corrigir e "
                 + "cancelar matérias"));
         telas.put("acervo", () -> TelaEmConstrucao.criar("Acervo de leis", "cadastrar e pesquisar leis"));

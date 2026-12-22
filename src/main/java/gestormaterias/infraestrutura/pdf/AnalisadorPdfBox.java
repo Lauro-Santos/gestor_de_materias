@@ -69,6 +69,36 @@ public final class AnalisadorPdfBox implements AnalisadorDePdf {
         }
     }
 
+    @Override
+    public ImagemDePagina desenharPagina(Path arquivo, int pagina, float pontosPorPolegada) {
+        exigirCabecalho(arquivo);
+        try (PDDocument doc = Loader.loadPDF(arquivo.toFile())) {
+            if (pagina < 1 || pagina > doc.getNumberOfPages()) {
+                throw new PdfInvalido("o PDF não tem a página " + pagina);
+            }
+            org.apache.pdfbox.pdmodel.PDPage p = doc.getPage(pagina - 1);
+            // a mesma caixa (CropBox) e rotação que o gerador do selo usa
+            org.apache.pdfbox.pdmodel.common.PDRectangle caixa = p.getCropBox();
+            int rot = ((p.getRotation() % 360) + 360) % 360;
+            boolean deitada = rot == 90 || rot == 270;
+            double mm = 72.0 / 25.4;
+            double largura = (deitada ? caixa.getHeight() : caixa.getWidth()) / mm;
+            double altura = (deitada ? caixa.getWidth() : caixa.getHeight()) / mm;
+            java.awt.image.BufferedImage img = new org.apache.pdfbox.rendering.PDFRenderer(doc)
+                    .renderImageWithDPI(pagina - 1, pontosPorPolegada, org.apache.pdfbox.rendering.ImageType.RGB);
+            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(img, "png", png);
+            return new ImagemDePagina(png.toByteArray(), largura, altura);
+        } catch (InvalidPasswordException e) {
+            throw new PdfInvalido("o PDF está protegido por senha de abertura");
+        } catch (IOException | RuntimeException e) {
+            if (e instanceof PdfInvalido pi) {
+                throw pi;
+            }
+            throw new PdfInvalido("a página " + pagina + " não pôde ser desenhada (" + e.getMessage() + ")");
+        }
+    }
+
     private static void exigirCabecalho(Path arquivo) {
         byte[] inicio;
         try (InputStream in = Files.newInputStream(arquivo)) {

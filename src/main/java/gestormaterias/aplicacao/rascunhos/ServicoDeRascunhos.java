@@ -216,6 +216,20 @@ public final class ServicoDeRascunhos {
         });
     }
 
+    /**
+     * Imagem de uma página do PDF do rascunho, para posicionar o selo arrastando (§4). Só o dono
+     * do rascunho a vê; nada é gravado.
+     */
+    public gestormaterias.aplicacao.portas.AnalisadorDePdf.ImagemDePagina desenharPagina(Sessao sessao,
+            String rascunhoId, int pagina, float pontosPorPolegada) {
+        Documento doc = uow.ler(r -> {
+            Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            Rascunho ra = doUsuario(r, rascunhoId, ator);
+            return r.documentos().buscar(ra.documentoHash()).orElseThrow();
+        });
+        return recepcao.desenharPagina(doc, pagina, pontosPorPolegada);
+    }
+
     /** Arquivo guardado, para abrir no visualizador. Não deve ser alterado. */
     public Path caminhoDoPdf(Sessao sessao, String hash) {
         return uow.ler(r -> {

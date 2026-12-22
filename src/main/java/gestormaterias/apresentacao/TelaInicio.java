@@ -182,7 +182,10 @@ final class TelaInicio {
             HBox.setHgrow(info, Priority.ALWAYS);
             Hyperlink continuar = new Hyperlink("Continuar");
             continuar.setAccessibleText("Continuar o rascunho " + r.nomeArquivo());
-            continuar.setOnAction(e -> ir.accept("protocolar"));
+            continuar.setOnAction(e -> {
+                c.rascunhoParaAbrir = r.id();
+                ir.accept("protocolar");
+            });
             HBox linha = new HBox(8, info, continuar);
             linha.setAlignment(Pos.CENTER_LEFT);
             linha.setStyle("-fx-padding: 10 0 10 0; -fx-border-color: transparent transparent -p-linha transparent");

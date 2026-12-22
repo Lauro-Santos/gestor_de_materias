@@ -22,6 +22,9 @@ final class Contexto {
     final Tema tema;
     final List<Ui.Aviso> avisosDaAbertura = new ArrayList<>();
     Sessao sessao;
+    /** Rascunho que a tela Protocolar deve abrir (vindo do Início); ela o consome. */
+    String rascunhoParaAbrir;
+    javafx.application.HostServices servicosDoSistema;
 
     Contexto(Stage palco, Scene cena, Sistema sistema, Path pasta, Tema tema) {
         this.palco = palco;
@@ -38,6 +41,13 @@ final class Contexto {
             sistema.registroTecnico().erro("interface.erro_inesperado", null, e);
         }
         return Ui.mensagem(e);
+    }
+
+    /** Abre o arquivo no programa padrão do sistema (leitor de PDF, explorador de arquivos). */
+    void abrir(Path arquivo) {
+        if (servicosDoSistema != null) {
+            servicosDoSistema.showDocument(arquivo.toUri().toString());
+        }
     }
 
     String dataHora(Instant i) {

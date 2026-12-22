@@ -75,6 +75,7 @@ public final class Aplicativo extends Application {
         }, r -> {
             sistema = r.sistema();
             contexto = new Contexto(palco, cena, sistema, pasta, tema);
+            contexto.servicosDoSistema = getHostServices();
             contexto.avisosDaAbertura.addAll(r.avisos());
             mostrarEntrada();
             verificado("ok: " + (contexto.s.identidade().precisaConfiguracaoInicial() ? "configuração inicial"
