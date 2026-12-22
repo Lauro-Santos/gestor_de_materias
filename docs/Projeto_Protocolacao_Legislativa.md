@@ -869,3 +869,14 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - A grade clicável saiu. Uma linha tracejada mostra a margem de 10 mm só como referência.
   - O aviso "selo sobre o texto" saiu: o sistema não detecta texto sob o selo. No lugar, a nota diz o que ele detecta: selo sobre a marca visível de uma assinatura.
   - Pendente: o arraste do protótipo não foi exercitado com mouse real nesta revisão, só conferido o desenho da tela. Também não houve teste com leitor de tela.
+
+**2026-12-22 — Interface: prévia da importação de planilha do acervo — REFERÊNCIA:**
+- *Pedido:* o usuário deixou a escolha da próxima tela a critério do assistente. Foi escolhida esta, que o pessoal da Câmara vai usar para carregar o acervo; o diagnóstico fica para depois.
+- *Base no código:* `ServicoDeAcervo.prever` / `importar` e `PlanilhaDeLeis`. A tela não promete nada além do que existe.
+  - 5 destinos por linha, com contagem em cartões que filtram a lista: serão cadastradas, já no acervo e iguais, já no acervo com outros dados, repetidas na planilha, com erro.
+  - Divergências mostradas campo a campo ("no acervo" × "na planilha") para ementa, publicação, situação, observação e link. A tela orienta alterar à mão, porque a importação não altera lei já cadastrada.
+  - Erros com o texto real do código (tipo, data, ano diferente do número, número vazio). Sem identificação da lei, porque a linha com erro não foi lida.
+  - Colunas não reconhecidas avisadas como ignoradas. Número da linha contando o cabeçalho. Limite de 20.000 linhas.
+  - Só as novas são gravadas, numa transação. A importação fica na auditoria. "Cancelar" não grava nada.
+- *Ligação:* o botão "Importar planilha…" da tela Acervo abre esta prévia.
+- *Fora desta tela (não existe no código):* baixar a lista de erros e corrigir linhas dentro do sistema. Ficam como possíveis melhorias, não aprovadas.
