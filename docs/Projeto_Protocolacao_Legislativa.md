@@ -1018,6 +1018,7 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - O README aponta para `releases/latest/download/<arquivo>`, então os links baixam sempre a versão mais recente.
 - *README:* apresentação, download, instalação e abertura em cada sistema (inclusive os avisos de app sem assinatura), pasta de dados, limites desta versão e como publicar uma versão.
 - *Acesso:* o repositório é privado, então os links só funcionam para quem estiver conectado ao GitHub com acesso a ele.
-- *PENDENTE:*
-  - Publicar a primeira versão (v0.0.1). A sessão do assistente não tem permissão para enviar tags nem disparar workflows; falta o usuário rodar Instaladores › Run workflow com `v0.0.1`.
-  - Até lá, os links do README dão erro 404.
+- *Versão v0.0.1 publicada:*
+  - Disparada pela aba Actions com autorização do usuário. Os três instaladores foram gerados, instalados e abertos, e a versão foi criada com 112 MB (Windows), 113 MB (macOS) e 102 MB (Linux).
+  - O `.deb` baixado da versão foi conferido: pacote `protocola` 0.0.1.
+  - Sem login no GitHub o link responde 404, como esperado num repositório privado.
