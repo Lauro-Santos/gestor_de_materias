@@ -929,3 +929,20 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - a barra lateral fica mais escura que o fundo.
 - *Desenhado:* Início, dados do protocolo (com a folha do PDF branca), Matérias, Backup, e os componentes barra lateral, passos e abas. As outras telas seguem a mesma tabela de cores.
 - *PENDENTE na implementação:* medir de novo o contraste na biblioteca escolhida e conferir o modo de alto contraste de cada sistema.
+
+**2026-12-22 — Interface: histórico dos Dados da Câmara (§10 snapshots históricos) — REFERÊNCIA:**
+- *Pedido do usuário:* "Histórico de dados primeiro".
+- *Onde fica:*
+  - Abre pelo link "Ver histórico de alterações" da tela Dados da Câmara.
+  - É só leitura.
+  - O acesso é o mesmo do código (`exigirGestor`): administrador e suporte.
+- *Base no código:*
+  - `ServicoDeInstituicao.historico` devolve as versões (`RegistroInstitucional`), da mais recente para a mais antiga.
+  - Cada versão traz a data em que passou a valer, quem alterou e os campos de `DadosInstitucionais.descrever()`. Os campos vazios não aparecem.
+  - A logo aparece pela descrição do código (início do SHA-256, formas, cor, lado e tamanho).
+- *A tela compara cada versão com a anterior:*
+  - marca "Alterado" e mostra o valor de antes;
+  - a versão em uso recebe "Em uso", e as demais, "Substituída".
+  - Essa comparação é só de tela, sem dado novo no banco.
+  - O código guarda o id de quem alterou; a tela mostra o nome da conta.
+- *Fuso horário:* fica fora das versões. Ele é gravado à parte, só pelo suporte (`configurarFuso`), e auditado. A tela avisa isso.
