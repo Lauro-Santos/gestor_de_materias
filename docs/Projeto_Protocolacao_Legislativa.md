@@ -902,3 +902,30 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - O exemplo de falha usa uma mensagem real do código: "a pasta de backup não está acessível: …".
 - *Fora desta tela:* o histórico completo de verificações. O repositório guarda só a última verificação de cada backup (`ultimasVerificacoes`), que já aparece na tela Backup.
 - *Correção:* o diagnóstico do protótipo passou a mostrar o mesmo último backup da tela Backup (22/12 08:02, incremental).
+
+**2026-12-22 — Interface: tema escuro (§10 preferências individuais, §13 contraste) — REFERÊNCIA:**
+- *Pedido do usuário:* "Vamos ao tema escuro". Atende às pendências "Tema escuro desenhado" e "desenhar e medir o contraste do tema escuro".
+- *Escolha:* é uma preferência de cada usuário, como já prevê o §10 (claro, escuro ou do sistema). O padrão proposto é "Igual ao sistema". O botão no alto do Início abre um menu com as três opções e anuncia a aparência atual. Não existe preferência individual no código ainda: falta gravar essa escolha na conta (PENDENTE).
+- *Cores:* cada cor do tema claro tem uma equivalente escura com o mesmo papel. O contraste foi medido com a fórmula de luminância relativa do WCAG 2.2 (script do protótipo):
+
+  | Par | Claro | Escuro |
+  |---|---|---|
+  | Texto principal | 15,5:1 | 13,6:1 |
+  | Texto de apoio | 6,2:1 | 6,6:1 |
+  | Acento | 11,5:1 | 8,7:1 |
+  | Botão principal | 11,5:1 | 9,4:1 |
+  | Borda de controle | 3,7:1 | 4,6:1 |
+  | Sucesso | 5,6:1 | 7,8:1 |
+  | Atenção | 8,4:1 | 9,1:1 |
+  | Problema | 6,3:1 | 7,3:1 |
+  | Informação | 9,8:1 | 7,7:1 |
+
+  Mínimos: 4,5:1 para texto e 3:1 para borda de controle. A tabela completa está no quadro "Tema escuro — cores, contraste e regras" do protótipo.
+- *Regras:*
+  - a folha do PDF, a prévia do selo e a logo continuam brancas, como papel;
+  - relatórios, comprovante e selo não mudam com o tema;
+  - a situação continua escrita por extenso;
+  - o foco tem contorno de 3 px na cor de acento;
+  - a barra lateral fica mais escura que o fundo.
+- *Desenhado:* Início, dados do protocolo (com a folha do PDF branca), Matérias, Backup, e os componentes barra lateral, passos e abas. As outras telas seguem a mesma tabela de cores.
+- *PENDENTE na implementação:* medir de novo o contraste na biblioteca escolhida e conferir o modo de alto contraste de cada sistema.
