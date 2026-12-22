@@ -989,4 +989,19 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Onde o nome aparece:* instalador e atalhos (Windows: grupo "Protocola" no menu Iniciar; macOS: `Protocola.app`; Linux: pacote `protocola`, em `/opt/protocola`), console de testes, relatório de diagnóstico, comentário dos backups e protótipo da interface.
 - *Pasta de dados:* passa a se chamar `Protocola` (Windows `%LOCALAPPDATA%\Protocola`, macOS `~/Library/Application Support/Protocola`, Linux `~/.local/share/Protocola`). Ainda não havia instalação em uso, por isso não há migração da pasta antiga.
 - *O que não muda:* os nomes internos do código (pacote Java `gestormaterias`, arquivo do banco `gestor-materias.db`) e o nome do repositório. Eles não aparecem para quem usa o programa.
-- *PENDENTE:* busca de marca no INPI antes de divulgar o nome (não foi feita); escolha do ícone entre as três opções desenhadas no protótipo (seção "Nome e ícone").
+- *PENDENTE:* busca de marca no INPI antes de divulgar o nome (não foi feita).
+
+**2026-12-22 — Ícone do Protocola — APROVADO pelo usuário:**
+- *Escolha do usuário:* "Vamos usar a opção "B" mas com o "selo" da opção "B" sendo o "P" da opção "C"". Ou seja, a folha com o canto dobrado, com o selo redondo no canto trazendo o monograma P.
+- *Desenho:* quadrado azul `#1F3A5F` com cantos arredondados, folha branca, dobra `#9EC1EA` e selo azul de borda branca com o P em branco.
+- *Versão simplificada* para 16, 24 e 32 px: sem as linhas de texto e sem o anel interno, com selo maior. Na versão completa o P virava um borrão a 16 px (conferido ampliando a imagem).
+- *Arquivos em `empacotamento/icone/`:*
+  - os dois desenhos em SVG, que são a fonte;
+  - `protocola.ico` (Windows, 16 a 256 px);
+  - `protocola.icns` (macOS, 32 a 1024 px);
+  - `protocola.png` (Linux, 256 px).
+  - Os arquivos de imagem foram gerados a partir dos SVG. Para mudar o ícone, mude os SVG e gere de novo.
+- *Instalador:* `gradlew instalador` passa o ícone de cada sistema ao jpackage.
+- *Atalho do menu no Linux:* abre num terminal (`Terminal=true`), porque o programa por enquanto é o console; o jpackage gerava `Terminal=false`. Arquivo `empacotamento/linux/Protocola.desktop`.
+- *Protótipo:* a barra lateral e a tela de entrada usam o ícone novo; o quadro "Protocola — nome e ícone" mostra o escolhido e as três opções originais.
+- *Não conferido:* a aparência do ícone no Explorador do Windows e no Finder do macOS (o ícone só foi visto nas imagens geradas e no pacote do Linux).

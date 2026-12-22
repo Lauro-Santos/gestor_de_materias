@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Protocola
+Comment=Protocolo de matérias legislativas (versão de testes: console)
+Exec=/opt/protocola/bin/Protocola
+Icon=/opt/protocola/lib/Protocola.png
+Terminal=true
+Type=Application
+Categories=Office;

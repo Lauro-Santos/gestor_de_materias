@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+  <title>Protocola (tamanhos de 16 a 32 px)</title>
+  <rect width="64" height="64" rx="12" fill="#1F3A5F"/>
+  <path d="M14 6h18l10 10v39a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" fill="#FFFFFF"/>
+  <path d="M32 6v10h10z" fill="#9EC1EA"/>
+  <circle cx="41" cy="42" r="17" fill="#1F3A5F" stroke="#FFFFFF" stroke-width="5"/>
+  <path d="M36 52V33h6a5.5 5.5 0 0 1 0 11h-6" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

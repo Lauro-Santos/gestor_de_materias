@@ -161,6 +161,7 @@ tasks.register('instalador', Exec) {
                     '--dest', saida.get().asFile.absolutePath]
         if (so.startsWith('windows')) {
             // Mesmo código de atualização em todas as versões: a nova substitui a anterior.
+            args += ['--icon', file('empacotamento/icone/protocola.ico').absolutePath]
             args += ['--type', 'msi', '--win-console', '--win-menu', '--win-menu-group', 'Protocola',
                      '--win-dir-chooser', '--win-upgrade-uuid', 'df1ef09b-65e5-4fe9-94e5-b778c4584926']
         } else if (so.startsWith('mac')) {
@@ -172,10 +173,14 @@ tasks.register('instalador', Exec) {
                 def i = args.indexOf('--app-version')
                 args[i + 1] = (['1'] + partes.drop(1)).join('.')
             }
+            args += ['--icon', file('empacotamento/icone/protocola.icns').absolutePath]
             args += ['--type', 'dmg', '--mac-package-identifier', 'protocola',
                      '--mac-package-name', 'Protocola']
         } else {
             // OCR no Linux usa o Tesseract do sistema (§19, 2026-12-21).
+            args += ['--icon', file('empacotamento/icone/protocola.png').absolutePath,
+                     // atalho do menu abre num terminal, porque por enquanto o programa é o console
+                     '--resource-dir', file('empacotamento/linux').absolutePath]
             args += ['--type', 'deb', '--linux-package-name', 'protocola',
                      '--linux-package-deps', 'libtesseract5', '--linux-app-category', 'office']
         }
