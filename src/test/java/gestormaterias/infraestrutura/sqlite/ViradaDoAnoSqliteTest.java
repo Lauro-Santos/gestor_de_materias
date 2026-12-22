@@ -57,7 +57,7 @@ class ViradaDoAnoSqliteTest {
     }
 
     Materia protocolar(String autor) {
-        return amb.s.materias().protocolar(adm, pl, "Dispõe sobre a praça", List.of(autor));
+        return amb.protocolar(pasta, adm, pl, "Dispõe sobre a praça", List.of(autor));
     }
 
     void avancar(Duration d) {

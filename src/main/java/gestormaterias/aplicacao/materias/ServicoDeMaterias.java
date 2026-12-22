@@ -124,6 +124,9 @@ public final class ServicoDeMaterias {
         Objects.requireNonNull(semelhancasConfirmadas);
         Rascunho rascunho = uow.ler(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
+            if (rascunhoId == null || rascunhoId.isBlank()) {
+                throw new ErroDeDominio("importe o PDF original antes de protocolar");
+            }
             Rascunho ra = ServicoDeRascunhos.doUsuario(r, rascunhoId, ator);
             ra.exigirAberto();
             Instant agora = relogio.agora();
@@ -133,38 +136,24 @@ public final class ServicoDeMaterias {
             exigirAutoresDoExercicio(r, ra.autorIds(), calendario.exercicioDe(agora));
             return ra;
         });
-        return protocolar(sessao, rascunho.tipoId().orElse(null), rascunho.ementa().orElse(null),
-                rascunho.autorIds(), rascunho, semelhancasConfirmadas);
+        return protocolarRascunho(sessao, rascunho, semelhancasConfirmadas);
     }
 
-    /**
-     * PROVISÓRIO: protocolo sem PDF, usado nos testes de numeração e de correção. O fluxo do
-     * aplicativo é importar o PDF, preparar o rascunho e protocolar com {@link #protocolar(Sessao,
-     * String)}. Será removido quando o selo for implementado. Não confere ementas semelhantes.
-     */
-    public Materia protocolar(Sessao sessao, String tipoId, String ementa, List<String> autorIds) {
-        return protocolar(sessao, tipoId, ementa, autorIds, null, null);
-    }
-
-    /** @param confirmadas {@code null}: não confere ementas semelhantes (só o caminho provisório) */
-    private Materia protocolar(Sessao sessao, String tipoId, String ementa, List<String> autorIds,
-            Rascunho rascunho, Set<String> confirmadas) {
+    private Materia protocolarRascunho(Sessao sessao, Rascunho rascunho, Set<String> confirmadas) {
+        String tipoId = rascunho.tipoId().orElse(null);
+        String ementa = rascunho.ementa().orElse(null);
+        List<String> autorIds = rascunho.autorIds();
         Textos.exigir(ementa, "ementa", VersaoDaMateria.MAX_EMENTA);
-        String hash = rascunho == null ? null : rascunho.documentoHash();
-        if (hash != null) { // o PDF repetido é bloqueio; a ementa semelhante, só alerta: o bloqueio vem antes
-            uow.ler(r -> {
-                RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
-                return null;
-            });
-        }
-        // §8: antes de reservar números; a análise lê o banco e pode ser lenta (modelo de IA)
-        ServicoDeSemelhanca.Conferidas vistas = ServicoDeSemelhanca.Conferidas.NENHUMA;
-        if (confirmadas != null) {
-            boolean comLeis = tipoId != null && uow.ler(r -> r.tipos().comparaComLeis(tipoId));
-            vistas = ServicoDeSemelhanca.exigirConfirmadas(
-                    semelhanca.analisar(ementa, calendario.exercicioDe(relogio.agora()), null, comLeis), confirmadas);
-        }
-        ServicoDeSemelhanca.Conferidas conferidas = vistas;
+        String hash = rascunho.documentoHash();
+        // O PDF repetido é bloqueio; a ementa semelhante, só alerta: o bloqueio vem antes.
+        uow.ler(r -> {
+            RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+            return null;
+        });
+        // §8: antes de reservar números; a análise lê o banco e pode ser lenta (modelo de IA).
+        boolean comLeis = tipoId != null && uow.ler(r -> r.tipos().comparaComLeis(tipoId));
+        ServicoDeSemelhanca.Conferidas conferidas = ServicoDeSemelhanca.exigirConfirmadas(
+                semelhanca.analisar(ementa, calendario.exercicioDe(relogio.agora()), null, comLeis), confirmadas);
         String materiaId = UUID.randomUUID().toString();
         long inicio = System.nanoTime();
         record Etapa1(ReservaDeNumeros reserva, TipoDeMateria tipo, List<AutorDaVersao> autores, Documento original,
@@ -178,12 +167,10 @@ public final class ServicoDeMaterias {
             int exercicio = calendario.exercicioDe(agora);
             TipoDeMateria tipo = validarTipo(r, tipoId);
             List<AutorDaVersao> autores = validarAutores(r, autorIds, exercicio, List.of());
-            Documento original = null;
-            if (hash != null) {
-                RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
-                original = r.documentos().buscar(hash).orElseThrow();
-                rascunho.selo().exigirPaginas(original.paginas());
-            }
+            RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+            Documento original = r.documentos().buscar(hash)
+                    .orElseThrow(() -> new ErroDeDominio("PDF original não encontrado; importe novamente"));
+            rascunho.selo().exigirPaginas(original.paginas());
             return new Etapa1(numeracao.reservar(r, materiaId, tipoId), tipo, autores, original,
                     r.instituicao().vigente().orElse(null));
         });
@@ -192,60 +179,45 @@ public final class ServicoDeMaterias {
         try {
             // Etapa 2, fora de transação: gerar, conferir e guardar o PDF protocolado.
             // PDF assinado: o selo só é entregue se a validação das assinaturas o aceitar (§4).
-            RecepcaoDePdf.Emissao emissao = null;
-            if (e1.original() != null) {
-                ConfiguracaoDoSelo pedido = RecepcaoDePdf.impedimento(e1.original()).isPresent() ? null : rascunho.selo();
-                int ex = reserva.escopoGeral().exercicio();
-                emissao = recepcao.emitir(e1.original(), pedido, new RecepcaoDePdf.DadosDaEmissao(
-                        e1.instituicao() == null ? null : e1.instituicao().dados(),
-                        FormatoNumero.formatar(reserva.numeroGeral(), ex, null),
-                        FormatoNumero.formatar(reserva.numeroMateria(), ex, e1.tipo().sigla().orElse(null)),
-                        e1.tipo().nome(), reserva.reservadaEm(), Textos.limpar(ementa),
-                        e1.autores().stream().map(AutorDaVersao::nome).toList(), rascunho.nomeArquivo()));
-            }
-            RecepcaoDePdf.Emissao em = emissao;
-            Documento emitido = em == null ? null : em.documento();
-            FormaDeEntrega formaFinal = em == null ? null : em.forma();
-            ConfiguracaoDoSelo seloFinal = em == null ? null : em.selo();
+            ConfiguracaoDoSelo pedido = RecepcaoDePdf.impedimento(e1.original()).isPresent() ? null : rascunho.selo();
+            int ex = reserva.escopoGeral().exercicio();
+            RecepcaoDePdf.Emissao em = recepcao.emitir(e1.original(), pedido, new RecepcaoDePdf.DadosDaEmissao(
+                    e1.instituicao() == null ? null : e1.instituicao().dados(),
+                    FormatoNumero.formatar(reserva.numeroGeral(), ex, null),
+                    FormatoNumero.formatar(reserva.numeroMateria(), ex, e1.tipo().sigla().orElse(null)),
+                    e1.tipo().nome(), reserva.reservadaEm(), Textos.limpar(ementa),
+                    e1.autores().stream().map(AutorDaVersao::nome).toList(), rascunho.nomeArquivo()));
+            Documento emitido = Objects.requireNonNull(em.documento());
             Materia protocolada = uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
                 numeracao.confirmar(r, reserva);
                 TipoDeMateria tipo = validarTipo(r, tipoId);
                 List<AutorDaVersao> autores =
                         validarAutores(r, autorIds, reserva.escopoGeral().exercicio(), List.of());
-                Rascunho ra = null;
-                if (rascunho != null) {
-                    ra = ServicoDeRascunhos.doUsuario(r, rascunho.id(), ator);
-                    ra.exigirAberto(); // outra janela pode ter protocolado ou descartado
-                    if (!ra.alteradoEm().equals(rascunho.alteradoEm()) || !ra.selo().equals(rascunho.selo())) {
-                        throw new ErroDeDominio("o rascunho foi alterado enquanto era protocolado; confira e tente de novo");
-                    }
-                    RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
+                Rascunho ra = ServicoDeRascunhos.doUsuario(r, rascunho.id(), ator);
+                ra.exigirAberto(); // outra janela pode ter protocolado ou descartado
+                if (!ra.alteradoEm().equals(rascunho.alteradoEm()) || !ra.selo().equals(rascunho.selo())) {
+                    throw new ErroDeDominio("o rascunho foi alterado enquanto era protocolado; confira e tente de novo");
                 }
+                RecepcaoDePdf.exigirSemDuplicidade(r, hash, null);
                 VersaoDaMateria v1 = new VersaoDaMateria(1, reserva.escopoGeral().exercicio(),
                         tipo.id(), tipo.nome(), tipo.sigla().orElse(null),
                         reserva.numeroGeral(), reserva.atribuicaoGeralId(),
                         reserva.numeroMateria(), reserva.atribuicaoMateriaId(),
                         ementa, autores, reserva.reservadaEm(),
-                        hash, ra == null ? null : ra.nomeArquivo(),
-                        emitido == null ? null : emitido.hash(), formaFinal, seloFinal,
+                        hash, ra.nomeArquivo(),
+                        emitido.hash(), em.forma(), em.selo(),
                         e1.instituicao() == null ? null : e1.instituicao().id(), Set.of(), null, relogio.agora());
-                if (emitido != null) {
-                    r.documentos().registrar(emitido);
-                }
+                r.documentos().registrar(emitido);
                 Materia m = Materia.protocolar(materiaId, v1);
                 r.materias().salvar(m);
-                if (ra != null) {
-                    ra.marcarProtocolado(m.id(), relogio.agora());
-                    r.rascunhos().salvar(ra);
-                }
+                ra.marcarProtocolado(m.id(), relogio.agora());
+                r.rascunhos().salvar(ra);
                 Map<String, String> depois = descrever(v1);
-                if (em != null && em.motivo() != null) {
+                if (em.motivo() != null) {
                     depois.put(MOTIVO_COMPROVANTE, em.motivo());
                 }
-                if (ra != null) {
-                    depois.put("rascunho", ra.id());
-                }
+                depois.put("rascunho", ra.id());
                 registrarConferidas(depois, conferidas);
                 auditor.registrar(r, ator, AcaoAuditada.MATERIA_PROTOCOLADA, ObjetoAuditado.MATERIA, m.id(), null,
                         depois, null);

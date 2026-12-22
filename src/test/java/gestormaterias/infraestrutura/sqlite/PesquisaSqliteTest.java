@@ -62,7 +62,7 @@ class PesquisaSqliteTest {
     }
 
     Materia protocolar(String tipo, String ementa, String... autores) {
-        return amb.s.materias().protocolar(adm, tipo, ementa, List.of(autores));
+        return amb.protocolar(pasta, adm, tipo, ementa, List.of(autores));
     }
 
     List<String> ids(FiltroDeMaterias f) {
@@ -170,7 +170,7 @@ class PesquisaSqliteTest {
         amb.s.rascunhos().salvar(adm, r.id(), req, "Requer documento assinado", List.of(ana2027));
         Materia assinada = amb.s.materias().protocolar(adm, r.id());
         assertEquals(List.of(assinada.id()), ids(filtro().comAssinatura(true).montar()));
-        assertEquals(4, ids(filtro().comAssinatura(false).montar()).size(), "sem PDF conta como sem assinatura");
+        assertEquals(4, ids(filtro().comAssinatura(false).montar()).size(), "PDFs sem assinatura");
     }
 
     @Test

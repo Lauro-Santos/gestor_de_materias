@@ -55,10 +55,10 @@ class RelatoriosDeControleSqliteTest {
                 Permissao.REUTILIZAR_NUMEROS, Permissao.EXPORTAR);
         pl = amb.s.tipos().cadastrar(adm, "Projeto de Lei", "PL", null).id();
         ana = amb.s.autores().cadastrar(adm, 2026, "Vereadora Ana Lima", NaturezaAutor.PESSOA).id();
-        praca = amb.s.materias().protocolar(adm, pl, "Denomina a Praça Central", List.of(ana));      // 001
-        hortas = amb.s.materias().protocolar(adm, pl, "Institui hortas comunitárias", List.of(ana)); // 002
-        poda = amb.s.materias().protocolar(adm, pl, "Dispõe sobre a poda", List.of(ana));            // 003
-        doOperador = amb.s.materias().protocolar(operador, pl, "Cria o conselho da juventude", List.of(ana)); // 004
+        praca = amb.protocolar(pasta, adm, pl, "Denomina a Praça Central", List.of(ana));      // 001
+        hortas = amb.protocolar(pasta, adm, pl, "Institui hortas comunitárias", List.of(ana)); // 002
+        poda = amb.protocolar(pasta, adm, pl, "Dispõe sobre a poda", List.of(ana));            // 003
+        doOperador = amb.protocolar(pasta, operador, pl, "Cria o conselho da juventude", List.of(ana)); // 004
 
         agora.set(Instant.parse("2026-12-05T14:00:00Z"));
         amb.s.materias().cancelar(adm, Ambiente.SENHA, hortas.id(), "protocolada em duplicidade");

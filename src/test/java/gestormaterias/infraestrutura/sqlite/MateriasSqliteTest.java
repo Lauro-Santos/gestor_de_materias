@@ -87,7 +87,7 @@ class MateriasSqliteTest {
     }
 
     Materia protocolar(String tipo, String ementa, String... autoresIds) {
-        return materias.protocolar(adm, tipo, ementa, List.of(autoresIds));
+        return amb.protocolar(pasta, adm, tipo, ementa, List.of(autoresIds));
     }
 
     Sequencia sequencia(Escopo e) {
@@ -165,8 +165,9 @@ class MateriasSqliteTest {
                     return uow.ler(consulta);
                 }
             };
-            ServicoDeMaterias comFalha = Ambiente.servicos(falhaNaSegunda, agora::get).materias();
-            assertThrows(IllegalStateException.class, () -> comFalha.protocolar(adm, pl, "Ementa", List.of(ana)));
+            ServicoDeMaterias comFalha = Ambiente.servicos(falhaNaSegunda, agora::get, amb.armazem).materias();
+            String rascunho = amb.prepararRascunho(pasta, adm, pl, "Ementa", List.of(ana));
+            assertThrows(IllegalStateException.class, () -> comFalha.protocolar(adm, rascunho));
 
             assertTrue(materias.listar(adm, 2026).isEmpty());
             assertTrue(sequencia(Escopo.geral(2026)).atribuicoes().stream()
@@ -353,9 +354,12 @@ class MateriasSqliteTest {
             VersaoDaMateria v = outra.vigente();
             recusa("INSERT INTO materia_versoes (materia_id, versao, exercicio, tipo_id, tipo_nome, numero_geral,"
                     + " atribuicao_geral_id, numero_materia, atribuicao_materia_id, ementa, data_oficial,"
-                    + " campos_alterados, motivo, criada_em) VALUES ('" + m.id() + "', 2, 2026, '" + pl
-                    + "', 'PL', 2, '" + v.atribuicaoGeralId() + "', 2, '" + v.atribuicaoMateriaId()
-                    + "', 'x', '2026-12-15T13:00:00.000000Z', 'NUMERO_GERAL', 'teste', '2026-12-15T13:00:00.000000Z')",
+                    + " campos_alterados, motivo, criada_em, documento_original, nome_arquivo_original,"
+                    + " documento_protocolado, forma_entrega, selo) SELECT materia_id, 2, exercicio, tipo_id,"
+                    + " tipo_nome, 2, '" + v.atribuicaoGeralId() + "', 2, '" + v.atribuicaoMateriaId()
+                    + "', ementa, data_oficial, 'NUMERO_GERAL', 'teste', criada_em,"
+                    + " documento_original, nome_arquivo_original, documento_protocolado, forma_entrega, selo"
+                    + " FROM materia_versoes WHERE materia_id = '" + m.id() + "' AND versao = 1",
                     "não correspondem");
         }
 
