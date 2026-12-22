@@ -33,6 +33,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +94,13 @@ class InstituicaoSqliteTest {
         assertEquals(CAMARA, inst.vigente(op).orElseThrow().dados().nome());
         inst.alterar(amb.suporte, dados(CAMARA, Set.of()));
         assertEquals(Set.of(), inst.vigente(op).orElseThrow().dados().noSelo());
+    }
+
+    @Test
+    void telaDeEntradaVeSoONomeSemSessao() {
+        assertTrue(inst.nomeParaEntrada().isEmpty());
+        inst.alterar(adm, dados(CAMARA, Set.of()));
+        assertEquals(Optional.of(CAMARA), inst.nomeParaEntrada());
     }
 
     @Test

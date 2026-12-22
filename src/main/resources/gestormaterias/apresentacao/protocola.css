@@ -1,0 +1,133 @@
+/* Estrutura da interface. As cores vêm de claro.css ou escuro.css (variáveis -p-*). */
+.root {
+    -fx-font-size: 14px;
+    -fx-background-color: -p-fundo;
+    -fx-text-fill: -p-texto;
+    -fx-focus-color: -p-foco;
+    -fx-faint-focus-color: transparent;
+    -fx-accent: -p-acento;
+    -fx-base: -p-sup;
+    -fx-control-inner-background: -p-sup;
+    -fx-text-base-color: -p-texto;
+    -fx-text-background-color: -p-texto;
+    -fx-selection-bar: -p-selecao;
+    -fx-selection-bar-non-focused: -p-selecao;
+    -fx-selection-bar-text: -p-texto;
+}
+.label, .check-box, .radio-button, .hyperlink, .text { -fx-text-fill: -p-texto; }
+.titulo { -fx-font-size: 24px; -fx-font-weight: bold; }
+.subtitulo { -fx-font-size: 17px; -fx-font-weight: bold; }
+.rotulo { -fx-font-weight: bold; }
+.dica { -fx-text-fill: -p-mudo; -fx-font-size: 13px; }
+.texto2 { -fx-text-fill: -p-texto2; }
+.numero-grande { -fx-font-size: 26px; -fx-font-weight: bold; }
+.numero-texto { -fx-font-size: 19px; -fx-font-weight: bold; -fx-padding: 5 0 5 0; }
+.aviso .titulo-do-aviso { -fx-font-weight: bold; }
+
+/* conteúdo */
+.conteudo { -fx-background-color: -p-fundo; }
+.cartao {
+    -fx-background-color: -p-sup;
+    -fx-border-color: -p-linha;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 18 20 18 20;
+}
+.scroll-pane, .scroll-pane > .viewport { -fx-background-color: transparent; -fx-background: -p-fundo; }
+
+/* campos: altura mínima de 44 px (alvo de toque), borda com contraste >= 3:1 */
+.text-field, .password-field, .text-area, .combo-box, .date-picker, .spinner {
+    -fx-background-color: -p-sup;
+    -fx-border-color: -p-borda;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-text-fill: -p-texto;
+    -fx-prompt-text-fill: -p-mudo;
+}
+.text-field, .password-field, .combo-box { -fx-pref-height: 44; -fx-padding: 0 12 0 12; }
+.text-area .content { -fx-background-color: -p-sup; }
+.text-field:focused, .password-field:focused, .text-area:focused, .combo-box:focused {
+    -fx-border-color: -p-foco;
+    -fx-border-width: 2;
+}
+
+/* botões */
+.button {
+    -fx-min-height: 44;
+    -fx-padding: 0 16 0 16;
+    -fx-background-color: -p-sup;
+    -fx-border-color: -p-borda;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-text-fill: -p-texto;
+    -fx-font-weight: 500;
+    -fx-cursor: hand;
+}
+.button:hover { -fx-background-color: -p-sup2; }
+.button:focused { -fx-border-color: -p-foco; -fx-border-width: 3; }
+.button.primario { -fx-background-color: -p-acento; -fx-border-color: -p-acento; -fx-text-fill: -p-sobre-acento; -fx-font-weight: bold; }
+.button.primario:hover { -fx-background-color: -p-acento-forte; }
+.button.primario:focused { -fx-border-color: -p-texto; }
+.button.perigo { -fx-text-fill: -p-erro; -fx-border-color: -p-erro; }
+.button.leve { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: -p-acento; -fx-font-weight: bold; }
+.button.leve:focused { -fx-border-color: -p-foco; }
+.button:disabled { -fx-opacity: 0.55; }
+.hyperlink { -fx-text-fill: -p-acento; -fx-underline: true; -fx-border-color: transparent; }
+.hyperlink:focused { -fx-border-color: -p-foco; -fx-border-width: 2; }
+
+/* avisos com ícone de texto, nunca só cor */
+.aviso { -fx-background-radius: 10; -fx-border-radius: 10; -fx-padding: 12 14 12 14; -fx-border-width: 1; }
+.aviso.ok { -fx-background-color: -p-ok-fundo; -fx-border-color: -p-ok; }
+.aviso.atencao { -fx-background-color: -p-aviso-fundo; -fx-border-color: -p-aviso; }
+.aviso.erro { -fx-background-color: -p-erro-fundo; -fx-border-color: -p-erro; }
+.aviso.info { -fx-background-color: -p-info-fundo; -fx-border-color: -p-linha; }
+.aviso.ok .label { -fx-text-fill: -p-ok; }
+.aviso.atencao .label { -fx-text-fill: -p-aviso; }
+.aviso.erro .label { -fx-text-fill: -p-erro; }
+.aviso.info .label { -fx-text-fill: -p-info; }
+.aviso .texto-do-aviso { -fx-font-size: 14px; }
+.aviso.ok .texto-do-aviso { -fx-fill: -p-ok; }
+.aviso.atencao .texto-do-aviso { -fx-fill: -p-aviso; }
+.aviso.erro .texto-do-aviso { -fx-fill: -p-erro; }
+.aviso.info .texto-do-aviso { -fx-fill: -p-info; }
+.pilula { -fx-background-radius: 999; -fx-padding: 3 10 3 10; -fx-font-size: 13px; -fx-font-weight: bold; }
+.pilula.ok { -fx-background-color: -p-ok-fundo; -fx-text-fill: -p-ok; }
+.pilula.atencao { -fx-background-color: -p-aviso-fundo; -fx-text-fill: -p-aviso; }
+.pilula.erro { -fx-background-color: -p-erro-fundo; -fx-text-fill: -p-erro; }
+.pilula.neutro { -fx-background-color: -p-sup2; -fx-text-fill: -p-texto2; }
+
+/* barra lateral */
+.lateral { -fx-background-color: -p-lateral; -fx-padding: 20 12 16 12; -fx-pref-width: 272; -fx-min-width: 272; }
+.lateral .label { -fx-text-fill: -p-lateral-texto; }
+.lateral .marca-nome { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 15px; }
+.lateral .marca-camara { -fx-text-fill: -p-lateral-mudo; -fx-font-size: 12px; }
+.lateral .grupo { -fx-text-fill: -p-lateral-mudo; -fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 14 10 4 10; }
+.navegacao {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: -p-lateral-texto;
+    -fx-alignment: center-left;
+    -fx-max-width: infinity;
+    -fx-font-weight: normal;
+    -fx-padding: 0 10 0 10;
+}
+.navegacao:hover { -fx-background-color: -p-lateral-hover; -fx-text-fill: white; }
+.navegacao:focused { -fx-border-color: #9EC1EA; -fx-border-width: 3; }
+.navegacao.ativo { -fx-background-color: -p-lateral-ativo; -fx-text-fill: white; -fx-font-weight: bold; }
+.atalho { -fx-text-fill: -p-lateral-mudo; -fx-font-size: 12px; }
+
+/* tabelas */
+.table-view { -fx-background-color: -p-sup; -fx-border-color: -p-linha; -fx-border-radius: 10; -fx-background-radius: 10; }
+.table-view .column-header-background { -fx-background-color: -p-sup2; }
+.table-view .column-header, .table-view .filler { -fx-background-color: -p-sup2; -fx-border-color: transparent transparent -p-linha transparent; -fx-size: 40; }
+.table-view .column-header .label { -fx-text-fill: -p-texto2; -fx-font-weight: bold; -fx-font-size: 13px; -fx-alignment: center-left; }
+.table-row-cell { -fx-background-color: -p-sup; -fx-border-color: transparent transparent -p-linha transparent; -fx-cell-size: 44; }
+.table-row-cell:selected { -fx-background-color: -p-selecao; }
+.table-cell { -fx-text-fill: -p-texto; -fx-padding: 6 12 6 12; -fx-border-color: transparent; }
+.table-view .placeholder .label { -fx-text-fill: -p-mudo; }
+
+/* entrada */
+.painel-marca { -fx-background-color: #14263D; -fx-padding: 40 48 40 48; }
+.painel-marca .label { -fx-text-fill: #D5DEE9; }
+.painel-marca .marca-nome { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 18px; }
+.painel-marca .instituicao { -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 28px; }

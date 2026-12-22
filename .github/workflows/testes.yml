@@ -37,7 +37,8 @@ jobs:
       # Sem ele, os testes de OCR real são pulados (e aparecem como pulados no resumo).
       - name: Tesseract (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libtesseract5
+        # xvfb: tela virtual para os testes da interface gráfica (InterfaceTest)
+        run: sudo apt-get update && sudo apt-get install -y libtesseract5 xvfb
 
       - name: Tesseract (macOS)
         if: runner.os == 'macOS'
@@ -47,7 +48,12 @@ jobs:
 
       - name: Testes
         shell: bash
-        run: ./gradlew test --no-daemon
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1440x900x24" ./gradlew test --no-daemon
+          else
+            ./gradlew test --no-daemon
+          fi
 
       - name: Resumo
         if: always()

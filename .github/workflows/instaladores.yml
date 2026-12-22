@@ -1,7 +1,7 @@
 # Instaladores para Windows (.msi), macOS (.dmg) e Linux (.deb), com o Java embutido
 # (documento mestre, §15 Distribuição). Cada sistema gera o próprio instalador, instala,
 # abre o programa instalado uma vez e guarda o arquivo na aba Actions (Artifacts).
-# Por enquanto o programa instalado é o console de testes (a interface definitiva ainda não existe).
+# O atalho principal abre a interface gráfica; "Protocola-Console" abre o console de testes.
 name: Instaladores
 
 on:
@@ -47,19 +47,21 @@ jobs:
 
       - name: Ferramentas do pacote (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y fakeroot
+        run: sudo apt-get update && sudo apt-get install -y fakeroot xvfb
 
       - name: Gerar o instalador
         shell: bash
         run: ./gradlew instalador --no-daemon
 
-      # Instala como uma pessoa instalaria e abre o programa com a entrada fechada: ele mostra
-      # a pasta de dados, pede a configuração inicial e encerra sozinho.
+      # Instala como uma pessoa instalaria e abre os dois programas instalados: a interface
+      # gráfica (com --verificar-interface ela anota a tela a que chegou e fecha) e o console de
+      # testes com a entrada fechada (mostra a pasta de dados, pede a configuração inicial e encerra).
       - name: Instalar e abrir (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ./build/instalador/*.deb
-          "/opt/protocola/bin/Protocola" < /dev/null | tee saida.txt
+          timeout 300 xvfb-run -a /opt/protocola/bin/Protocola --verificar-interface "$PWD/interface.txt"
+          /opt/protocola/bin/Protocola-Console < /dev/null | tee saida.txt
 
       - name: Instalar e abrir (Windows)
         if: runner.os == 'Windows'
@@ -69,7 +71,10 @@ jobs:
           $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'msi.log'
           if ($p.ExitCode -ne 0) { Get-Content msi.log -Tail 60; exit $p.ExitCode }
           $exe = Get-ChildItem -Recurse -Filter 'Protocola.exe' "$env:ProgramFiles" | Select-Object -First 1
-          $null | & $exe.FullName | Tee-Object saida.txt
+          $p = Start-Process $exe.FullName -Wait -PassThru -ArgumentList '--verificar-interface', "`"$PWD\interface.txt`""
+          "saída da interface: $($p.ExitCode)"
+          $console = Join-Path $exe.DirectoryName 'Protocola-Console.exe'
+          $null | & $console | Tee-Object saida.txt
 
       - name: Instalar e abrir (macOS)
         if: runner.os == 'macOS'
@@ -77,16 +82,20 @@ jobs:
           hdiutil attach build/instalador/*.dmg -mountpoint /Volumes/instalador
           cp -R "/Volumes/instalador/Protocola.app" /Applications/
           hdiutil detach /Volumes/instalador
-          "/Applications/Protocola.app/Contents/MacOS/Protocola" < /dev/null | tee saida.txt
+          "/Applications/Protocola.app/Contents/MacOS/Protocola" --verificar-interface "$PWD/interface.txt"
+          "/Applications/Protocola.app/Contents/MacOS/Protocola-Console" < /dev/null | tee saida.txt
 
       - name: Conferir a abertura
         shell: bash
         run: |
+          cat interface.txt
+          grep -q "Interface: ok: configuração inicial" interface.txt
+          grep "Pasta de dados:" interface.txt | grep -q "Protocola"
           grep -q "CONSOLE DE TESTES" saida.txt
           grep -q "CONFIGURA" saida.txt
           grep "Pasta de dados:" saida.txt | grep -q "Protocola"
-          echo "### ${{ runner.os }}: instalado e aberto" >> "$GITHUB_STEP_SUMMARY"
-          grep "Pasta de dados:" saida.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "### ${{ runner.os }}: instalado e aberto (interface e console)" >> "$GITHUB_STEP_SUMMARY"
+          cat interface.txt >> "$GITHUB_STEP_SUMMARY"
           ls -l build/instalador >> "$GITHUB_STEP_SUMMARY"
 
       - name: Guardar o instalador
@@ -126,4 +135,4 @@ jobs:
         run: |
           gh release create "$TAG" versao/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Protocola $TAG (versão de testes)" \
-            --notes "Instaladores com o Java embutido, gerados e testados pelo workflow Instaladores. Por enquanto o programa instalado é o console de testes; os instaladores ainda não são assinados (veja o README)."
+            --notes "Instaladores com o Java embutido, gerados e testados pelo workflow Instaladores. O atalho Protocola abre a interface gráfica (em construção) e o Protocola-Console abre o console de testes; os instaladores ainda não são assinados (veja o README)."

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Protocola-Console
+Comment=Protocola - console de testes
+Exec=/opt/protocola/bin/Protocola-Console
+Icon=/opt/protocola/lib/Protocola.png
+Terminal=true
+Type=Application
+Categories=Office;

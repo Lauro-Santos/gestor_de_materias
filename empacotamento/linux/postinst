@@ -2,13 +2,16 @@
 # Instalação do pacote protocola. O atalho no menu nunca impede a instalação:
 # em sistemas sem menu de desktop (servidores, contêineres) o xdg-desktop-menu falha.
 set -e
-ATALHO=/opt/protocola/lib/protocola-Protocola.desktop
+# Dois atalhos: a interface gráfica e o console de testes.
 case "$1" in
     configure)
-        if ! { command -v xdg-desktop-menu >/dev/null 2>&1 && xdg-desktop-menu install --novendor "$ATALHO" 2>/dev/null; }; then
-            mkdir -p /usr/share/applications
-            cp "$ATALHO" /usr/share/applications/protocola-Protocola.desktop || true
-        fi
+        for ATALHO in /opt/protocola/lib/protocola-Protocola.desktop /opt/protocola/lib/protocola-Protocola-Console.desktop; do
+            [ -f "$ATALHO" ] || continue
+            if ! { command -v xdg-desktop-menu >/dev/null 2>&1 && xdg-desktop-menu install --novendor "$ATALHO" 2>/dev/null; }; then
+                mkdir -p /usr/share/applications
+                cp "$ATALHO" /usr/share/applications/ || true
+            fi
+        done
     ;;
     abort-upgrade|abort-remove|abort-deconfigure)
     ;;

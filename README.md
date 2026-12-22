@@ -4,7 +4,7 @@
 
 Protocola é um sistema desktop de protocolação de matérias legislativas para secretaria de Câmara Municipal. Ele importa o PDF da matéria, atribui o número do protocolo geral e o número por tipo, grava o selo no PDF e guarda tudo no próprio computador, sem internet.
 
-> **Versão de testes.** O programa instalado ainda é o **console de testes** (menu em texto), porque a interface gráfica definitiva está desenhada, mas não implementada. Use só dados fictícios ou públicos.
+> **Versão de testes.** A interface gráfica está sendo construída por etapas: já tem a configuração inicial, a entrada e o Início. O que ela ainda não tem continua no **console de testes** (menu em texto), que vem junto no instalador com o nome **Protocola-Console**. Use só dados fictícios ou públicos.
 
 ## Baixar
 
@@ -23,14 +23,14 @@ Cada instalador tem cerca de 110 MB porque traz o Java embutido; não é preciso
 **Windows**
 1. Abra o `Protocola-Windows.msi`. Como o instalador ainda não é assinado, o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações** e depois em **Executar assim mesmo**.
 2. Siga o instalador; ele permite escolher a pasta.
-3. Abra pelo menu Iniciar: **Protocola**. Abre uma janela de console.
+3. Abra pelo menu Iniciar: **Protocola** abre a interface gráfica; **Protocola-Console** abre o console de testes.
 
 **macOS**
 1. Abra o `Protocola-macOS.dmg` e arraste o **Protocola** para a pasta Aplicativos.
 2. Como o app ainda não é assinado nem notarizado pela Apple, o macOS bloqueia a primeira abertura. Vá em **Ajustes do Sistema › Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
-3. Por ser um console, abra pelo Terminal:
+3. Abra o **Protocola** pela pasta Aplicativos (interface gráfica). O console de testes abre pelo Terminal:
    ```bash
-   "/Applications/Protocola.app/Contents/MacOS/Protocola"
+   "/Applications/Protocola.app/Contents/MacOS/Protocola-Console"
    ```
 
 **Linux**
@@ -38,12 +38,15 @@ Cada instalador tem cerca de 110 MB porque traz o Java embutido; não é preciso
    ```bash
    sudo apt install ./Protocola-Linux.deb
    ```
-2. Abra pelo menu de aplicativos (**Protocola**, abre num terminal) ou pelo terminal:
+2. Abra pelo menu de aplicativos: **Protocola** (interface gráfica) ou **Protocola-Console** (console de testes, abre num terminal). Pelo terminal:
    ```bash
    /opt/protocola/bin/Protocola
    ```
+   ```bash
+   /opt/protocola/bin/Protocola-Console
+   ```
 
-Na primeira abertura, o programa pede para criar a conta de suporte e a do primeiro administrador, ou para restaurar um backup.
+Na primeira abertura, o programa pede para criar a conta de suporte e a do primeiro administrador. Para restaurar um backup num computador novo, use por enquanto o Protocola-Console (opção R da configuração inicial). A interface e o console usam a mesma pasta de dados, mas não abrem ao mesmo tempo: feche um para abrir o outro.
 
 ### Onde ficam os dados
 
@@ -59,6 +62,8 @@ Para usar outra pasta, defina a variável de ambiente `GESTOR_MATERIAS_DADOS` co
 
 ### Limites desta versão
 
+- A versão publicada v0.0.1 abre só o console de testes; a interface gráfica entra a partir da próxima versão publicada.
+- A interface gráfica ainda não tem as telas de protocolo, matérias, acervo, relatórios, cadastros e administração: para elas, use o Protocola-Console.
 - Instaladores sem assinatura digital: por isso os avisos do Windows e do macOS.
 - O OCR de PDFs digitalizados ainda não funciona no macOS; no Linux o instalador já traz o Tesseract como dependência.
 - O pacote Linux foi testado no Ubuntu; em versões mais antigas e no Debian ainda não.
@@ -107,8 +112,9 @@ O planejamento completo está em [`docs/Projeto_Protocolacao_Legislativa.md`](do
 | Selo por tipo e exclusão de cadastros (`aplicacao/cadastros`) | Implementados e testados: selo padrão por tipo de matéria, nome da Câmara exigido antes do primeiro protocolo e exclusão de tipos e autores nunca usados, pelo administrador ou suporte, com auditoria |
 | Backup e restauração (`dominio/backup`, `aplicacao/backup`, `infraestrutura/backup`) | Implementados e testados: completo semanal e incremental diário, cifrados com a senha do backup (AES-256-GCM, obrigatória) e conferidos por SHA-256, retenção de 30 dias e 12 meses (regra configurável), avisos de atraso e falha, verificação periódica dos backups da pasta, limpeza das cópias preventivas do banco após 90 dias, restauração com cópia preventiva (também num computador novo) e cópia antes de atualizar o banco |
 | Instaladores (`gradlew instalador`, `empacotamento/`) | Implementados e testados no GitHub Actions: `.msi`, `.dmg` e `.deb` com o Java embutido, ícone próprio e pasta de dados por sistema; instalação e abertura conferidas nos três sistemas; ainda sem assinatura digital |
-| Console de testes (`console/`) | Menu em texto, provisório, para experimentar o que já existe. **Não é a interface definitiva** |
-| Confiança na cadeia de certificados (ICP-Brasil), interface definitiva | Não iniciados |
+| Interface gráfica (`apresentacao/`, JavaFX) | Em construção: configuração inicial, entrada (com recuperação de acesso e troca de senha temporária), janela principal com barra lateral, Início e tema claro, escuro ou igual ao sistema. Testada abrindo a janela de verdade (`InterfaceTest`). As demais telas mostram que ainda estão sendo feitas e apontam o console |
+| Console de testes (`console/`) | Menu em texto, provisório, para o que a interface ainda não tem. **Não é a interface definitiva** |
+| Confiança na cadeia de certificados (ICP-Brasil) | Não iniciada |
 
 ## Stack
 
@@ -121,6 +127,7 @@ src/main/java/gestormaterias/
   dominio/         regras de negócio puras (sem interface, banco ou rede)
   aplicacao/       casos de uso e portas (interfaces para banco, relógio etc.)
   infraestrutura/  adaptadores (SQLite, pasta de documentos, PDFBox, Argon2id)
+  apresentacao/    interface gráfica (JavaFX)
   console/         console de testes (provisório)
   Sistema.java     montagem do aplicativo (trava, banco, serviços, recuperação)
 src/main/resources/db/migracao/   migrações do banco (Flyway)
@@ -129,9 +136,17 @@ docs/              documento mestre
 poc/               provas de conceito (código descartável)
 ```
 
-A camada `apresentacao` (interface) será criada quando houver código para ela.
+## Testar à mão
 
-## Testar à mão (console de testes)
+Interface gráfica, sem instalar (usa a mesma pasta `dados-de-teste/` do console):
+
+```bash
+./gradlew interface
+```
+
+No Windows: `gradlew interface`. No Linux sem tela, os testes da interface rodam com `xvfb-run ./gradlew test`; sem tela eles são pulados.
+
+### Console de testes
 
 Sem instalar: no Windows, dê dois cliques em `testar.bat` (ou rode-o no Prompt de Comando). No Linux ou macOS, rode `./testar.sh`.
 

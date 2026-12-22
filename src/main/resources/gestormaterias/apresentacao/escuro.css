@@ -1,0 +1,25 @@
+/* Tema escuro: pares conferidos pela fórmula do WCAG 2.2 (texto >= 4,5:1, bordas >= 3:1). */
+.root {
+    -p-fundo: #10161E;
+    -p-sup: #18212C;
+    -p-sup2: #1F2A37;
+    -p-texto: #E6EBF1;
+    -p-texto2: #C3CCD7;
+    -p-mudo: #9AA6B4;
+    -p-borda: #7D8A9B;
+    -p-linha: #2C3846;
+    -p-acento: #9EC1EA;
+    -p-acento-forte: #C2D8F2;
+    -p-sobre-acento: #0E1A2A;
+    -p-selecao: #1F2E42;
+    -p-lateral: #0B1118;
+    -p-lateral-texto: #C3CCD7;
+    -p-lateral-mudo: #9AA6B4;
+    -p-lateral-ativo: #1F2E42;
+    -p-lateral-hover: #17212D;
+    -p-foco: #9EC1EA;
+    -p-ok: #7FD1A3;      -p-ok-fundo: #143024;
+    -p-aviso: #F2C27A;   -p-aviso-fundo: #33240F;
+    -p-erro: #F19A9E;    -p-erro-fundo: #3A1A1D;
+    -p-info: #9EC1EA;    -p-info-fundo: #1A2B40;
+}

@@ -1022,3 +1022,20 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Disparada pela aba Actions com autorização do usuário. Os três instaladores foram gerados, instalados e abertos, e a versão foi criada com 112 MB (Windows), 113 MB (macOS) e 102 MB (Linux).
   - O `.deb` baixado da versão foi conferido: pacote `protocola` 0.0.1.
   - Sem login no GitHub o link responde 404, como esperado num repositório privado.
+
+**2026-12-22 — Interface gráfica em JavaFX, 1ª etapa — APROVADO (tecnologia) / REFERÊNCIA (telas):**
+- *Pedido do usuário:* "Sim, pode implementar a interface em JavaFX". Plano apresentado: entrar e Início; protocolar em 4 passos; matérias, pesquisa, correção e comprovante; administração; tema escuro. O console continua como ferramenta de apoio e as regras não mudam: a interface usa os mesmos serviços já testados.
+- *Biblioteca:* OpenJFX 27.0.1 (Maven Central), módulos base, graphics e controls, com a variante do sistema em que se compila (cada instalador é gerado no próprio sistema). O JavaFX fica no classpath; por isso a classe de entrada `Iniciar` não estende `Application` e o JavaFX escreve no início o aviso "Unsupported JavaFX configuration: classes were loaded from 'unnamed module'". O aviso não impede nada; colocar o JavaFX no runtime pelo jlink (module path) fica PENDENTE, se o aviso incomodar.
+- *Feito nesta etapa (pacote `gestormaterias.apresentacao`):*
+  - Abertura com a mesma ordem do console: pasta de dados, recuperação, cópias externas pendentes, backup devido, limpeza das cópias preventivas e verificação periódica, fora da linha da interface; os resultados viram avisos no Início. Se a pasta já está aberta por outro programa, mostra o motivo e não abre.
+  - Configuração inicial: conta de suporte e do primeiro administrador. A restauração num computador novo continua no console (aviso na própria tela).
+  - Entrar: nome da Câmara no painel (lido sem sessão por `ServicoDeInstituicao.nomeParaEntrada()`, só o nome), mostrar ou ocultar a senha, aviso de Caps Lock, mensagem de bloqueio com o horário do fim, troca obrigatória da senha temporária, recuperação de acesso com o código do suporte ou da Câmara.
+  - Janela principal: barra lateral do protótipo (Início, Protocolar matéria Ctrl+N, Matérias Ctrl+K, Acervo de leis, Relatórios; Gestão: Tipos e autores e, para gestores, Administração), conta no rodapé com aparência, troca de senha e sair.
+  - Início: avisos (Dados da Câmara, backup, código de recuperação ausente, abertura), números do exercício (protocoladas e canceladas, próximo protocolo geral, cópias externas, PDFs aguardando OCR), rascunhos da própria pessoa e últimos protocolos.
+  - Tema claro, escuro ou igual ao sistema (padrão), guardado por usuário do computador (`java.util.prefs`), com as cores do protótipo. Os avisos têm ícone e título além da cor.
+  - As outras seções dizem que ainda estão sendo feitas e apontam o Protocola-Console.
+- *Instalador:* o atalho principal abre a interface (sem janela de console no Windows); o segundo lançador, `Protocola-Console` (`empacotamento/console.properties`), abre o console de testes. No Linux, dois atalhos no menu (o do console com `Terminal=true`); `postinst` e `prerm` tratam os dois.
+- *Conferência:* `--verificar-interface arquivo` abre a janela, anota a tela a que chegou e a pasta de dados, e fecha; o workflow Instaladores usa isso nos três sistemas, além de abrir o console. No Linux, o `.deb` foi instalado nesta máquina: a interface chegou à configuração inicial e o console abriu.
+- *Testes:* `InterfaceTest` abre a janela de verdade (no Linux sem tela, com `xvfb-run`; sem tela é pulado): configuração inicial, senha errada, entrada, Início com o próximo protocolo 001, tema escuro e seção ainda não feita. `-Ptelas=pasta` salva as telas em PNG; elas foram conferidas a olho (claro e escuro). Total: 457 testes, 0 falhas, nesta máquina. O workflow Testes passou a rodar no Linux com `xvfb-run`.
+- *Não conferido:* a interface no Windows e no macOS de verdade (só pelo workflow); leitor de tela; telas com muitas matérias.
+

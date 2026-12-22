@@ -93,6 +93,14 @@ public final class ServicoDeInstituicao {
         });
     }
 
+    /**
+     * Só o nome da instituição, para a tela de entrada (antes do login). Os demais dados
+     * institucionais continuam exigindo sessão.
+     */
+    public Optional<String> nomeParaEntrada() {
+        return uow.ler(r -> r.instituicao().vigente().map(v -> v.dados().nome()));
+    }
+
     public Optional<RegistroInstitucional> vigente(Sessao sessao) {
         return uow.ler(r -> {
             acesso.operante(r, sessao);

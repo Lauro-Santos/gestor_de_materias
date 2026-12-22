@@ -40,6 +40,15 @@ dependencies {
         exclude group: 'org.apache.pdfbox', module: 'pdfbox-tools'
         exclude group: 'org.jboss'
     }
+    // Interface gráfica (§11, §15): JavaFX. Os JARs do JavaFX têm a parte nativa de cada sistema;
+    // como cada instalador é gerado no próprio sistema, basta a variante de quem compila.
+    def fxSistema = { ->
+        def so = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+        def arm = System.getProperty('os.arch') == 'aarch64'
+        so.startsWith('windows') ? 'win' : so.startsWith('mac') ? (arm ? 'mac-aarch64' : 'mac')
+                : (arm ? 'linux-aarch64' : 'linux')
+    }()
+    ['base', 'graphics', 'controls'].each { implementation "org.openjfx:javafx-${it}:27.0.1:${fxSistema}" }
     runtimeOnly 'org.slf4j:slf4j-nop:2.0.17'
     // O POI registra pelo Log4j 2; a ponte manda isso para o slf4j-nop (sem aviso no console).
     runtimeOnly 'org.apache.logging.log4j:log4j-to-slf4j:2.26.1'
@@ -60,6 +69,10 @@ test {
     // O sqlite-jdbc carrega uma biblioteca nativa; o Java 25 exige permissão explícita para isso.
     jvmArgs '--enable-native-access=ALL-UNNAMED'
     // OCR no macOS: o Tesseract do Homebrew fica fora das pastas que o JNA procura (ex.: /opt/homebrew/lib).
+    // imagens das telas da interface para conferência: gradlew test -Ptelas=pasta
+    if (project.hasProperty('telas')) {
+        systemProperty 'telas', project.property('telas')
+    }
     if (System.getenv('JNA_LIBRARY_PATH')) {
         systemProperty 'jna.library.path', System.getenv('JNA_LIBRARY_PATH')
     }
@@ -87,6 +100,16 @@ application {
 run {
     standardInput = System.in
     args 'dados-de-teste'
+}
+
+// "gradlew interface" abre a interface gráfica com a pasta dados-de-teste (a mesma do console).
+tasks.register('interface', JavaExec) {
+    group = 'application'
+    description = 'Abre a interface gráfica com os dados de teste.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'gestormaterias.apresentacao.Iniciar'
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    args file('dados-de-teste').absolutePath
 }
 
 // Gera build/console/iniciar.bat e build/console/iniciar.sh, que chamam diretamente o Java 25
@@ -131,8 +154,8 @@ tasks.register('prepararConsole') {
 // ---------------------------------------------------------------- instaladores (§15 Distribuição)
 // "gradlew instalador" gera, no sistema em que roda, o instalador com o Java embutido (jpackage):
 // Windows .msi, macOS .dmg, Linux .deb. Cada sistema só gera o próprio; os três saem no
-// GitHub Actions (.github/workflows/instaladores.yml). Por enquanto o aplicativo instalado é o
-// console de testes: a interface definitiva ainda não existe (§11).
+// GitHub Actions (.github/workflows/instaladores.yml). O atalho principal abre a interface gráfica;
+// o lançador "Protocola-Console" abre o console de testes, para o que a interface ainda não tem (§11).
 tasks.register('instalador', Exec) {
     group = 'distribution'
     description = 'Gera o instalador deste sistema operacional em build/instalador.'
@@ -153,17 +176,18 @@ tasks.register('instalador', Exec) {
                     '--name', 'Protocola',
                     '--app-version', versao,
                     '--vendor', 'Protocola',
-                    '--description', 'Protocolo de matérias legislativas (versão de testes: console)',
+                    '--description', 'Protocolo de matérias legislativas',
                     '--input', entrada.get().asFile.absolutePath,
                     '--main-jar', "gestor-materias-${versao}.jar",
-                    '--main-class', 'gestormaterias.console.ConsoleDeTestes',
+                    '--main-class', 'gestormaterias.apresentacao.Iniciar',
+                    '--add-launcher', "Protocola-Console=${file('empacotamento/console.properties').absolutePath}",
                     '--java-options', '--enable-native-access=ALL-UNNAMED',
                     '--java-options', '-Dgestormaterias.instalado=true',
                     '--dest', saida.get().asFile.absolutePath]
         if (so.startsWith('windows')) {
             // Mesmo código de atualização em todas as versões: a nova substitui a anterior.
             args += ['--icon', file('empacotamento/icone/protocola.ico').absolutePath]
-            args += ['--type', 'msi', '--win-console', '--win-menu', '--win-menu-group', 'Protocola',
+            args += ['--type', 'msi', '--win-menu', '--win-menu-group', 'Protocola',
                      '--win-dir-chooser', '--win-upgrade-uuid', 'df1ef09b-65e5-4fe9-94e5-b778c4584926']
         } else if (so.startsWith('mac')) {
             // O macOS recusa versão de pacote começando por 0 ("The first number in an app-version
@@ -180,7 +204,7 @@ tasks.register('instalador', Exec) {
         } else {
             // OCR no Linux usa o Tesseract do sistema (§19, 2026-12-21).
             args += ['--icon', file('empacotamento/icone/protocola.png').absolutePath,
-                     // atalho do menu abre num terminal, porque por enquanto o programa é o console
+                     // atalhos do menu (o do console abre num terminal) e instalação tolerante
                      '--resource-dir', file('empacotamento/linux').absolutePath]
             args += ['--type', 'deb', '--linux-package-name', 'protocola',
                      '--linux-package-deps', 'libtesseract5', '--linux-app-category', 'office']

@@ -1,0 +1,25 @@
+/* Tema claro: cores do protótipo (documento mestre, §19 "Tema escuro", tabela de contraste). */
+.root {
+    -p-fundo: #F4F6F9;
+    -p-sup: #FFFFFF;
+    -p-sup2: #F9FAFC;
+    -p-texto: #1A2533;
+    -p-texto2: #3A4656;
+    -p-mudo: #566273;
+    -p-borda: #7A8799;
+    -p-linha: #DDE3EA;
+    -p-acento: #1F3A5F;
+    -p-acento-forte: #14263D;
+    -p-sobre-acento: #FFFFFF;
+    -p-selecao: #E8EEF6;
+    -p-lateral: #14263D;
+    -p-lateral-texto: #D5DEE9;
+    -p-lateral-mudo: #A9B7C8;
+    -p-lateral-ativo: #2A4A73;
+    -p-lateral-hover: #21395A;
+    -p-foco: #1F3A5F;
+    -p-ok: #1E6B45;      -p-ok-fundo: #E6F2EC;
+    -p-aviso: #6B3A00;   -p-aviso-fundo: #FDF1E1;
+    -p-erro: #A1262B;    -p-erro-fundo: #FBE9EA;
+    -p-info: #1F3A5F;    -p-info-fundo: #E8EEF6;
+}

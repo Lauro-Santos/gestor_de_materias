@@ -2,13 +2,14 @@
 # Remoção do pacote protocola: tira o atalho do menu. Os dados da Câmara ficam
 # na pasta de dados de cada usuário e não são apagados.
 set -e
-ATALHO=/opt/protocola/lib/protocola-Protocola.desktop
 case "$1" in
     remove|upgrade|deconfigure)
-        if command -v xdg-desktop-menu >/dev/null 2>&1; then
-            xdg-desktop-menu uninstall --novendor "$ATALHO" 2>/dev/null || true
-        fi
-        rm -f /usr/share/applications/protocola-Protocola.desktop
+        for ATALHO in /opt/protocola/lib/protocola-Protocola.desktop /opt/protocola/lib/protocola-Protocola-Console.desktop; do
+            if command -v xdg-desktop-menu >/dev/null 2>&1; then
+                xdg-desktop-menu uninstall --novendor "$ATALHO" 2>/dev/null || true
+            fi
+            rm -f "/usr/share/applications/$(basename "$ATALHO")"
+        done
     ;;
     failed-upgrade)
     ;;
