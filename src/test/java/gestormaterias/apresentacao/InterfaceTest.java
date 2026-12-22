@@ -228,7 +228,8 @@ class InterfaceTest {
             ((Button) palco.getScene().getRoot().lookup("#protocolar")).fire();
             return null;
         });
-        // primeiro protocolo do ano: confirma a data no diálogo
+        // Primeiro protocolo do ano e alerta real de sobreposição da página 2.
+        var alertaVisto = new java.util.concurrent.atomic.AtomicBoolean();
         long fim = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (!fx(() -> textoNaTela().contains("Matéria protocolada")) && System.nanoTime() < fim) {
             fx(() -> {
@@ -236,14 +237,22 @@ class InterfaceTest {
                         .filter(w -> w != palco && w.getScene() != null
                                 && w.getScene().getRoot() instanceof javafx.scene.control.DialogPane)
                         .map(w -> (javafx.scene.control.DialogPane) w.getScene().getRoot()).findFirst()
-                        .ifPresent(d -> d.getButtonTypes().stream()
-                                .filter(b -> b.getButtonData() == javafx.scene.control.ButtonBar.ButtonData.OK_DONE)
-                                .findFirst().ifPresent(b -> ((Button) d.lookupButton(b)).fire()));
+                        .ifPresent(d -> {
+                            String mensagem = textoDe(d);
+                            if (mensagem.contains("Possível sobreposição do selo")) {
+                                assertTrue(mensagem.contains("páginas 2"), mensagem);
+                                alertaVisto.set(true);
+                            }
+                            d.getButtonTypes().stream()
+                                    .filter(b -> b.getButtonData() == javafx.scene.control.ButtonBar.ButtonData.OK_DONE)
+                                    .findFirst().ifPresent(b -> ((Button) d.lookupButton(b)).fire());
+                        });
                 return null;
             });
             Thread.sleep(200);
         }
         esperar(() -> textoNaTela().contains("Matéria protocolada"));
+        assertTrue(alertaVisto.get(), "a interface avisou sobre a página ocupada antes do protocolo");
         foto("9-protocolada");
         var materias = c.s.materias().listar(se, ano);
         assertEquals(1, materias.size());
@@ -277,7 +286,8 @@ class InterfaceTest {
             botao("Pesquisar").fire();
             return null;
         });
-        esperar(() -> textoNaTela().contains("1 matéria") && textoNaTela().contains("Semana Municipal"));
+        esperar(() -> textoNaTela().contains("1 matéria") && textoNaTela().contains("Semana Municipal")
+                && textoNaTela().contains("palavras \"leitura\"") && achar(".table-view").isPresent());
         foto("10-materias");
         fx(() -> {
             ((javafx.scene.control.TableView<?>) palco.getScene().getRoot().lookup(".table-view"))
@@ -308,6 +318,9 @@ class InterfaceTest {
             return null;
         });
         confirmarDialogo(senha);
+        var sobreposicao = esperarDialogo("Possível sobreposição do selo");
+        assertTrue(fx(() -> textoDe(sobreposicao).contains("páginas 2")));
+        confirmarDialogo(sobreposicao);
         esperar(() -> textoNaTela().contains("Versão 2 (vigente)"));
         assertEquals("Institui a Semana Municipal da Leitura nas escolas municipais.",
                 c.s.materias().listar(se, ano).get(0).vigente().ementa());

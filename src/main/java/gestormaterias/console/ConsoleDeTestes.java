@@ -68,6 +68,8 @@ import gestormaterias.dominio.acervo.PlanilhaDeLeis;
 import gestormaterias.dominio.acervo.SituacaoDaLei;
 import gestormaterias.dominio.acervo.TipoNormativo;
 import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
+import gestormaterias.aplicacao.documentos.SobreposicaoAConfirmar;
+import gestormaterias.aplicacao.documentos.SobreposicaoDoSelo;
 import gestormaterias.aplicacao.numeracao.ExercicioAConfirmar;
 import gestormaterias.aplicacao.materias.AutoresDeOutroExercicio;
 import gestormaterias.aplicacao.semelhanca.ServicoDeSemelhanca;
@@ -850,6 +852,9 @@ public final class ConsoleDeTestes {
                     }
                     t.linha("Prévia gerada (abra no leitor de PDF; é sobrescrita a cada nova prévia):");
                     t.linha("  " + previa.arquivo());
+                    if (previa.sobreposicao() != null) {
+                        t.linha("ATENÇÃO: possível conteúdo coberto pelo selo (" + previa.sobreposicao().resumo() + ").");
+                    }
                     t.linha("  Entrega: " + previa.forma().descricao()
                             + (previa.motivo() == null ? "" : ". Selo não aplicado: " + previa.motivo()));
                 }
@@ -865,15 +870,23 @@ public final class ConsoleDeTestes {
                 case "p" -> {
                     Materia m = null;
                     Set<String> conferidas = Set.of();
+                    SobreposicaoDoSelo sobreposicao = null;
                     while (m == null) {
                         try {
-                            m = s.materias().protocolar(sessao, r.id(), conferidas);
+                            m = s.materias().protocolar(sessao, r.id(), conferidas, sobreposicao);
                         } catch (SemelhancasAConfirmar e) {
                             conferidas = conferirSemelhancas(e);
                             if (conferidas == null) {
                                 t.linha("Protocolo não feito; nenhum número foi consumido. O rascunho continua aberto.");
                                 break;
                             }
+                        } catch (SobreposicaoAConfirmar e) {
+                            t.linha("ATENÇÃO: " + e.getMessage());
+                            if (!confirmar()) {
+                                t.linha("Protocolo não feito; ajuste o selo.");
+                                break;
+                            }
+                            sobreposicao = e.sobreposicao();
                         } catch (ExercicioAConfirmar e) {
                             t.linha();
                             t.linha("Primeiro protocolo de " + e.exercicio() + ". Data e hora do computador: "
@@ -1226,9 +1239,10 @@ public final class ConsoleDeTestes {
 
         String senha = t.perguntarSenha("Confirme com a sua senha: ");
         Materia corrigida;
+        SobreposicaoDoSelo sobreposicao = null;
         while (true) {
             try {
-                corrigida = s.materias().corrigir(sessao, senha, m.id(), c.montar());
+                corrigida = s.materias().corrigir(sessao, senha, m.id(), c.montar(), sobreposicao);
                 break;
             } catch (SemelhancasAConfirmar e) { // conferido antes da senha: pode repetir com ela
                 Set<String> conferidas = conferirSemelhancas(e);
@@ -1236,6 +1250,12 @@ public final class ConsoleDeTestes {
                     throw new Desistencia();
                 }
                 c.semelhancasConfirmadas(conferidas);
+            } catch (SobreposicaoAConfirmar e) {
+                t.linha("ATENÇÃO: " + e.getMessage());
+                if (!confirmar()) {
+                    throw new Desistencia();
+                }
+                sobreposicao = e.sobreposicao();
             }
         }
         VersaoDaMateria nova = corrigida.vigente();

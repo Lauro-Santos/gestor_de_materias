@@ -4,6 +4,7 @@ import static gestormaterias.aplicacao.auditoria.Auditor.campos;
 
 import gestormaterias.aplicacao.auditoria.Auditor;
 import gestormaterias.aplicacao.documentos.RecepcaoDePdf;
+import gestormaterias.aplicacao.documentos.SobreposicaoDoSelo;
 import gestormaterias.aplicacao.externa.ServicoDeCopiaExterna;
 import gestormaterias.aplicacao.identidade.ControleDeAcesso;
 import gestormaterias.aplicacao.identidade.Sessao;
@@ -121,6 +122,11 @@ public final class ServicoDeMaterias {
      * SemelhancasAConfirmar} (com a lista) e nada é reservado. As confirmadas vão para a auditoria.
      */
     public Materia protocolar(Sessao sessao, String rascunhoId, Set<String> semelhancasConfirmadas) {
+        return protocolar(sessao, rascunhoId, semelhancasConfirmadas, null);
+    }
+
+    public Materia protocolar(Sessao sessao, String rascunhoId, Set<String> semelhancasConfirmadas,
+            SobreposicaoDoSelo sobreposicaoConfirmada) {
         Objects.requireNonNull(semelhancasConfirmadas);
         Rascunho rascunho = uow.ler(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
@@ -136,10 +142,11 @@ public final class ServicoDeMaterias {
             exigirAutoresDoExercicio(r, ra.autorIds(), calendario.exercicioDe(agora));
             return ra;
         });
-        return protocolarRascunho(sessao, rascunho, semelhancasConfirmadas);
+        return protocolarRascunho(sessao, rascunho, semelhancasConfirmadas, sobreposicaoConfirmada);
     }
 
-    private Materia protocolarRascunho(Sessao sessao, Rascunho rascunho, Set<String> confirmadas) {
+    private Materia protocolarRascunho(Sessao sessao, Rascunho rascunho, Set<String> confirmadas,
+            SobreposicaoDoSelo sobreposicaoConfirmada) {
         String tipoId = rascunho.tipoId().orElse(null);
         String ementa = rascunho.ementa().orElse(null);
         List<String> autorIds = rascunho.autorIds();
@@ -186,7 +193,7 @@ public final class ServicoDeMaterias {
                     FormatoNumero.formatar(reserva.numeroGeral(), ex, null),
                     FormatoNumero.formatar(reserva.numeroMateria(), ex, e1.tipo().sigla().orElse(null)),
                     e1.tipo().nome(), reserva.reservadaEm(), Textos.limpar(ementa),
-                    e1.autores().stream().map(AutorDaVersao::nome).toList(), rascunho.nomeArquivo()));
+                    e1.autores().stream().map(AutorDaVersao::nome).toList(), rascunho.nomeArquivo()), sobreposicaoConfirmada);
             Documento emitido = Objects.requireNonNull(em.documento());
             Materia protocolada = uow.executar(r -> {
                 Usuario ator = acesso.exigir(r, sessao, Permissao.PROTOCOLAR);
@@ -218,6 +225,7 @@ public final class ServicoDeMaterias {
                     depois.put(MOTIVO_COMPROVANTE, em.motivo());
                 }
                 depois.put("rascunho", ra.id());
+                registrarSobreposicao(depois, em.sobreposicao());
                 registrarConferidas(depois, conferidas);
                 auditor.registrar(r, ator, AcaoAuditada.MATERIA_PROTOCOLADA, ObjetoAuditado.MATERIA, m.id(), null,
                         depois, null);
@@ -358,6 +366,11 @@ public final class ServicoDeMaterias {
      * permissão de reutilizar números.
      */
     public Materia corrigir(Sessao sessao, String senha, String materiaId, Correcao c) {
+        return corrigir(sessao, senha, materiaId, c, null);
+    }
+
+    public Materia corrigir(Sessao sessao, String senha, String materiaId, Correcao c,
+            SobreposicaoDoSelo sobreposicaoConfirmada) {
         String motivo = MotivoObrigatorio.exigir(c.motivo());
         String ementaAtual = uow.ler(r -> { // antes de pedir a senha
             acesso.exigir(r, sessao, Permissao.CORRIGIR);
@@ -371,7 +384,7 @@ public final class ServicoDeMaterias {
         }
         acesso.confirmarSenha(sessao, senha);
         if (c.pdfOriginal() == null) {
-            return corrigir(sessao, materiaId, c, motivo, null, null, null, vistas);
+            return corrigir(sessao, materiaId, c, motivo, null, null, null, vistas, sobreposicaoConfirmada);
         }
         Recebido recebido = recepcao.copiar(c.pdfOriginal());
         try {
@@ -383,14 +396,15 @@ public final class ServicoDeMaterias {
             TextoDoPdf texto = recepcao.lerTexto(novoPdf); // pesquisa documental (§11)
             Path nome = c.pdfOriginal().getFileName();
             return corrigir(sessao, materiaId, c, motivo, novoPdf, texto,
-                    Rascunho.nomeDoArquivo(nome == null ? null : nome.toString()), vistas);
+                    Rascunho.nomeDoArquivo(nome == null ? null : nome.toString()), vistas, sobreposicaoConfirmada);
         } finally {
             recepcao.descartar(recebido);
         }
     }
 
     private Materia corrigir(Sessao sessao, String materiaId, Correcao c, String motivo, Documento novoPdf,
-            TextoDoPdf textoDoNovoPdf, String nomeDoNovoPdf, ServicoDeSemelhanca.Conferidas vistas) {
+            TextoDoPdf textoDoNovoPdf, String nomeDoNovoPdf, ServicoDeSemelhanca.Conferidas vistas,
+            SobreposicaoDoSelo sobreposicaoConfirmada) {
         Materia corrigida = uow.executar(r -> {
             Usuario ator = acesso.exigir(r, sessao, Permissao.CORRIGIR);
             if (c.numeroGeral() != null || c.numeroMateria() != null) {
@@ -484,6 +498,7 @@ public final class ServicoDeMaterias {
             FormaDeEntrega forma = null;
             ConfiguracaoDoSelo selo = null;
             String motivoDoComprovante = null;
+            SobreposicaoDoSelo sobreposicao = null;
             if (original != null) {
                 // Dados da Câmara da época do protocolo, não os atuais (§12).
                 DadosInstitucionais instituicao = atual.dadosInstitucionaisId() == null ? null
@@ -493,7 +508,7 @@ public final class ServicoDeMaterias {
                         FormatoNumero.formatar(geral.numero(), exercicio, null),
                         FormatoNumero.formatar(doTipo.numero(), exercicio, tipo.sigla().orElse(null)),
                         tipo.nome(), dataOficial, Textos.limpar(ementa),
-                        autores.stream().map(AutorDaVersao::nome).toList(), nomePdf));
+                        autores.stream().map(AutorDaVersao::nome).toList(), nomePdf), sobreposicaoConfirmada);
                 if (c.selo() != null && em.forma() != FormaDeEntrega.SELO) {
                     throw new ErroDeDominio("o selo não pode ser aplicado sem comprometer a assinatura: " + em.motivo());
                 }
@@ -502,6 +517,7 @@ public final class ServicoDeMaterias {
                 forma = em.forma();
                 selo = em.selo();
                 motivoDoComprovante = em.motivo();
+                sobreposicao = em.sobreposicao();
                 if (VersaoDaMateria.alteracoes(atual, tipo.id(), geral.id(), doTipo.id(), ementa, autores, dataOficial,
                         pdf, selo).isEmpty()) {
                     throw new ErroDeDominio("a correção não altera nenhum campo");
@@ -527,6 +543,7 @@ public final class ServicoDeMaterias {
             if (motivoDoComprovante != null) {
                 depois.put(MOTIVO_COMPROVANTE, motivoDoComprovante);
             }
+            registrarSobreposicao(depois, sobreposicao);
             registrarConferidas(depois, vistas);
             auditor.registrar(r, ator, AcaoAuditada.MATERIA_CORRIGIDA, ObjetoAuditado.MATERIA, m.id(), antes, depois,
                     motivo);
@@ -659,6 +676,12 @@ public final class ServicoDeMaterias {
     /** Na auditoria do protocolo e da correção: matérias semelhantes que a pessoa conferiu (§8). */
     static final String SEMELHANCAS_CONFERIDAS = "ementas semelhantes conferidas";
     static final String LEIS_CONFERIDAS = "leis do acervo semelhantes conferidas";
+
+    private static void registrarSobreposicao(Map<String, String> depois, SobreposicaoDoSelo sobreposicao) {
+        if (sobreposicao != null) {
+            depois.put("sobreposição do selo confirmada", sobreposicao.resumo());
+        }
+    }
 
     private static void registrarConferidas(Map<String, String> depois, ServicoDeSemelhanca.Conferidas c) {
         if (!c.materias().isEmpty()) {

@@ -115,12 +115,13 @@ public final class RecepcaoDePdf {
      * @param selo configuração aplicada; nula quando a entrega é o comprovante
      * @param motivo por que o selo não foi aplicado (nulo se foi, ou se o comprovante foi pedido)
      */
-    public record Emissao(Documento documento, FormaDeEntrega forma, ConfiguracaoDoSelo selo, String motivo) {}
+    public record Emissao(Documento documento, FormaDeEntrega forma, ConfiguracaoDoSelo selo, String motivo,
+            SobreposicaoDoSelo sobreposicao) {}
 
     /** Prévia gerada e a forma de entrega que ela mostra. */
-    public record Previa(Path arquivo, FormaDeEntrega forma, String motivo) {}
+    public record Previa(Path arquivo, FormaDeEntrega forma, String motivo, SobreposicaoDoSelo sobreposicao) {}
 
-    private record Gerado(FormaDeEntrega forma, String motivo) {}
+    private record Gerado(FormaDeEntrega forma, String motivo, SobreposicaoDoSelo sobreposicao) {}
 
     /**
      * Gera, confere e guarda o PDF protocolado. Sempre a partir do original guardado, nunca sobre
@@ -130,14 +131,22 @@ public final class RecepcaoDePdf {
      * @throws ErroDeDominio se o selo ficaria sobre a marca de uma assinatura ou outra anotação
      */
     public Emissao emitir(Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados) {
+        return emitir(original, selo, dados, null);
+    }
+
+    public Emissao emitir(Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados,
+            SobreposicaoDoSelo confirmada) {
         armazem.conferir(original.hash());
         Path temporario = armazem.novoTemporario();
         Recebido recebido = null;
         try {
             Gerado g = gerarEm(temporario, original, selo, dados, false);
+            if (g.sobreposicao() != null && !g.sobreposicao().equals(confirmada)) {
+                throw new SobreposicaoAConfirmar(g.sobreposicao());
+            }
             recebido = armazem.adotar(temporario);
             Documento doc = guardar(recebido);
-            return new Emissao(doc, g.forma(), g.forma() == FormaDeEntrega.SELO ? selo : null, g.motivo());
+            return new Emissao(doc, g.forma(), g.forma() == FormaDeEntrega.SELO ? selo : null, g.motivo(), g.sobreposicao());
         } finally {
             if (recebido != null) {
                 armazem.descartar(recebido);
@@ -151,7 +160,7 @@ public final class RecepcaoDePdf {
     public Previa previa(String nome, Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao dados) {
         Path destino = armazem.previa(nome);
         Gerado g = gerarEm(destino, original, selo, dados, true);
-        return new Previa(destino, g.forma(), g.motivo());
+        return new Previa(destino, g.forma(), g.motivo(), g.sobreposicao());
     }
 
     private Gerado gerarEm(Path destino, Documento original, ConfiguracaoDoSelo selo, DadosDaEmissao d,
@@ -160,16 +169,17 @@ public final class RecepcaoDePdf {
         Path origem = armazem.caminho(original.hash());
         String motivo = impedimento(original).orElse(null);
         if (selo != null && motivo == null) {
-            gerador.selar(origem, destino, selo, new ConteudoDoSelo(
+            ConteudoDoSelo conteudo = new ConteudoDoSelo(
                     d.instituicao() == null ? List.of() : d.instituicao().linhasDoSelo(),
                     d.protocoloGeral(), d.identificacao(), dataHora,
-                    d.instituicao() == null ? null : d.instituicao().logo()));
-            if (!original.assinado()) {
-                return new Gerado(FormaDeEntrega.SELO, null);
-            }
-            AvaliacaoDoSelo a = validador.avaliar(origem, destino);
-            if (a.aceita()) {
-                return new Gerado(FormaDeEntrega.SELO, null);
+                    d.instituicao() == null ? null : d.instituicao().logo());
+            gerador.selar(origem, destino, selo, conteudo);
+            AvaliacaoDoSelo a = original.assinado() ? validador.avaliar(origem, destino) : null;
+            if (a == null || a.aceita()) {
+                List<Integer> paginas = gerador.paginasSobrepostas(origem, selo, conteudo);
+                SobreposicaoDoSelo alerta = paginas.isEmpty() ? null : new SobreposicaoDoSelo(original.hash(), selo,
+                        conteudo.larguraMm(selo.modelo()), conteudo.alturaMm(selo.modelo()), paginas);
+                return new Gerado(FormaDeEntrega.SELO, null, alerta);
             }
             apagar(destino);
             if (!a.paginasSobrepostas().isEmpty()) {
@@ -184,7 +194,7 @@ public final class RecepcaoDePdf {
                 d.instituicao() == null ? List.of() : d.instituicao().linhasDoComprovante(), d.protocoloGeral(), d.identificacao(), d.tipoNome(),
                 dataHora, d.ementa(), d.autores(), d.nomeArquivo(), original.hash(), original.paginas(),
                 original.assinaturas(), motivo), previa);
-        return new Gerado(FormaDeEntrega.COMPROVANTE, motivo);
+        return new Gerado(FormaDeEntrega.COMPROVANTE, motivo, null);
     }
 
     private static void apagar(Path p) {

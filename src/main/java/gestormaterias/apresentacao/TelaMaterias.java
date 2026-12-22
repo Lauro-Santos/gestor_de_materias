@@ -5,6 +5,8 @@ import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.aplicacao.pesquisa.ServicoDePesquisa;
 import gestormaterias.aplicacao.relatorios.TipoDeRelatorio;
 import gestormaterias.aplicacao.semelhanca.SemelhancasAConfirmar;
+import gestormaterias.aplicacao.documentos.SobreposicaoAConfirmar;
+import gestormaterias.aplicacao.documentos.SobreposicaoDoSelo;
 import gestormaterias.dominio.auditoria.EventoDeAuditoria;
 import gestormaterias.dominio.auditoria.ObjetoAuditado;
 import gestormaterias.dominio.cadastros.Autor;
@@ -759,9 +761,10 @@ final class TelaMaterias {
         Dialogos.comSenha(c, "Confirmar a correção", Ui.texto("A correção cria a versão " + (m.vigente().versao() + 1)
                 + " de " + m.vigente().identificacao() + ".", "texto2"), "Corrigir", senha -> {
                     Set<String> conferidas = new HashSet<>();
+                    SobreposicaoDoSelo sobreposicao = null;
                     while (true) {
                         try {
-                            return c.s.materias().corrigir(c.sessao, senha, m.id(), cb.montar());
+                            return c.s.materias().corrigir(c.sessao, senha, m.id(), cb.montar(), sobreposicao);
                         } catch (SemelhancasAConfirmar e) {
                             if (!confirmarSemelhancas(e)) {
                                 throw new gestormaterias.dominio.ErroDeDominio("correção não feita: as ementas "
@@ -770,6 +773,13 @@ final class TelaMaterias {
                             e.semelhancas().forEach(x -> conferidas.add(x.materiaId()));
                             e.leis().forEach(x -> conferidas.add(x.leiId()));
                             cb.semelhancasConfirmadas(conferidas);
+                        } catch (SobreposicaoAConfirmar e) {
+                            if (!Dialogos.confirmar(c, "Possível sobreposição do selo",
+                                    Ui.texto(Ui.maiuscula(e.getMessage()) + ". Volte para ajustar o selo ou confirme "
+                                            + "somente após conferir o documento.", "texto2"), "Conferi, corrigir mesmo assim")) {
+                                throw new gestormaterias.dominio.ErroDeDominio("correção não feita: ajuste a posição do selo");
+                            }
+                            sobreposicao = e.sobreposicao();
                         }
                     }
                 }).ifPresent(nova -> detalhe(nova.id()));

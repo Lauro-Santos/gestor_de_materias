@@ -36,6 +36,55 @@ class GeradorDeSeloPdfBoxTest {
     Path pasta;
 
     @Test
+    void detectaTextoImagemEConteudoVetorialComRotacaoECropBox() throws Exception {
+        Path original = pasta.resolve("ocupado.pdf");
+        var cfg = ConfiguracaoDoSelo.PADRAO
+                .comAjuste(2, PosicaoDoSelo.livre(30, 20, 90, 80))
+                .comAjuste(3, new PosicaoDoSelo(5, 180, 120));
+        try (PDDocument doc = new PDDocument()) {
+            for (int i = 0; i < 4; i++) {
+                var pagina = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+                doc.addPage(pagina);
+                if (i == 1) {
+                    pagina.setRotation(90);
+                    pagina.setCropBox(new org.apache.pdfbox.pdmodel.common.PDRectangle(30, 40, 500, 700));
+                } else if (i == 2) {
+                    pagina.setRotation(270);
+                }
+                var pos = cfg.posicaoDaPagina(i + 1);
+                float[] r = GeradorDeSeloPdfBox.retangulo(pagina.getCropBox(), pagina.getRotation(), pos,
+                        (float) (CONTEUDO.larguraMm(cfg.modelo()) * GeradorDeSeloPdfBox.MM * pos.escala() / 100),
+                        (float) (CONTEUDO.alturaMm(cfg.modelo()) * GeradorDeSeloPdfBox.MM * pos.escala() / 100), i + 1);
+                float x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2;
+                try (var cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, pagina)) {
+                    if (i == 0) {
+                        cs.beginText();
+                        cs.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                                org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 10);
+                        cs.newLineAtOffset(x - 10, y);
+                        cs.showText("Texto");
+                        cs.endText();
+                    } else if (i == 1) {
+                        BufferedImage imagem = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
+                        var pdfImg = org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, imagem);
+                        cs.drawImage(pdfImg, x - 5, y - 5, 10, 10);
+                    } else if (i == 2) {
+                        cs.addRect(x - 3, y - 3, 6, 6);
+                        cs.fill();
+                    } else {
+                        cs.addRect(20, 20, 10, 10); // conteúdo longe do selo, não é alerta
+                        cs.fill();
+                    }
+                }
+            }
+            doc.save(original.toFile());
+        }
+        byte[] antes = Files.readAllBytes(original);
+        assertEquals(List.of(1, 2, 3), gerador.paginasSobrepostas(original, cfg, CONTEUDO));
+        assertArrayEquals(antes, Files.readAllBytes(original));
+    }
+
+    @Test
     void preservaOOriginalEAplicaEmTodasAsPaginas() throws Exception {
         Path original = Pdfs.criar(pasta.resolve("o.pdf"), 3, "Original");
         Path saida = pasta.resolve("s.pdf");

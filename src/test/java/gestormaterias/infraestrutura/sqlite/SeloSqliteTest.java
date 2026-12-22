@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gestormaterias.aplicacao.auditoria.FiltroDeAuditoria;
+import gestormaterias.aplicacao.documentos.SobreposicaoAConfirmar;
 import gestormaterias.aplicacao.identidade.Sessao;
 import gestormaterias.aplicacao.materias.Correcao;
 import gestormaterias.aplicacao.rascunhos.ServicoDeRascunhos;
@@ -92,6 +93,66 @@ class SeloSqliteTest {
 
     int maiorNumeroGeral() {
         return amb.s.numeracao().consultar(adm, Escopo.geral(2026)).maiorAtribuido();
+    }
+
+    @Test
+    void sobreposicaoExigeConfirmacaoERegistraNaAuditoria() throws Exception {
+        Path pdf = pdfComConteudoNoCanto();
+        Rascunho r = rascunho(pdf);
+        var previa = rascunhos.previa(adm, r.id());
+        assertEquals(List.of(2), previa.sobreposicao().paginas());
+        assertEquals(FormaDeEntrega.SELO, previa.forma());
+        assertEquals(0, maiorNumeroGeral());
+        var alerta = assertThrows(SobreposicaoAConfirmar.class, () -> amb.s.materias().protocolar(adm, r.id()));
+        assertEquals(0, maiorNumeroGeral());
+        assertTrue(amb.s.materias().listar(adm, 2026).isEmpty());
+        assertEquals(gestormaterias.dominio.rascunhos.EstadoRascunho.ABERTO,
+                rascunhos.buscar(adm, r.id()).orElseThrow().estado());
+
+        // Alterar a rotação invalida a confirmação antiga, mesmo se a página conflitante for a mesma.
+        var cfg = ConfiguracaoDoSelo.PADRAO.comAjuste(2, new PosicaoDoSelo(3, 180, 100));
+        rascunhos.definirSelo(adm, r.id(), cfg);
+        var novo = assertThrows(SobreposicaoAConfirmar.class,
+                () -> amb.s.materias().protocolar(adm, r.id(), Set.of(), alerta.sobreposicao()));
+        assertEquals(List.of(2), novo.sobreposicao().paginas());
+        Materia m = amb.s.materias().protocolar(adm, r.id(), Set.of(), novo.sobreposicao());
+        assertEquals("001/2026", m.vigente().protocoloGeral());
+        assertEquals("páginas 2", amb.s.auditoria().listar(adm,
+                FiltroDeAuditoria.doRegistro(ObjetoAuditado.MATERIA, m.id())).getFirst().depois()
+                        .get("sobreposição do selo confirmada"));
+    }
+
+    @Test
+    void corrigirPosicaoEmPaginaOcupadaExigeConfirmacaoEPermiteReposicionar() throws Exception {
+        Rascunho r = rascunho(pdfComConteudoNoCanto());
+        var livre = ConfiguracaoDoSelo.PADRAO.comAjuste(2, new PosicaoDoSelo(9, 0, 100));
+        rascunhos.definirSelo(adm, r.id(), livre);
+        assertNull(rascunhos.previa(adm, r.id()).sobreposicao());
+        Materia m = amb.s.materias().protocolar(adm, r.id());
+        var pedido = Correcao.motivo("ajuste de selo").selo(ConfiguracaoDoSelo.PADRAO).montar();
+        var alerta = assertThrows(SobreposicaoAConfirmar.class,
+                () -> amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(), pedido));
+        assertEquals(1, amb.s.materias().buscar(adm, m.id()).orElseThrow().versoes().size());
+        Materia corrigida = amb.s.materias().corrigir(adm, Ambiente.SENHA, m.id(), pedido, alerta.sobreposicao());
+        assertEquals(2, corrigida.vigente().versao());
+        assertEquals("páginas 2", amb.s.auditoria().listar(adm,
+                FiltroDeAuditoria.doRegistro(ObjetoAuditado.MATERIA, m.id())).getFirst().depois()
+                        .get("sobreposição do selo confirmada"));
+    }
+
+    private Path pdfComConteudoNoCanto() throws Exception {
+        Path pdf = pasta.resolve("Conteudo.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4));
+            var pagina = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+            doc.addPage(pagina);
+            try (var cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, pagina)) {
+                cs.addRect(400, 790, 100, 15);
+                cs.fill();
+            }
+            doc.save(pdf.toFile());
+        }
+        return pdf;
     }
 
     @Test
@@ -294,7 +355,10 @@ class SeloSqliteTest {
         Rascunho r = rascunho(Pdfs.assinadoDeVerdade(pasta.resolve("Visivel.pdf"), "visivel", null, CANTO));
         ErroDeDominio e = assertThrows(ErroDeDominio.class, () -> rascunhos.previa(adm, r.id()));
         assertTrue(e.getMessage().contains("página 1"), e.getMessage());
-        assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, r.id()));
+        ErroDeDominio bloqueio = assertThrows(ErroDeDominio.class, () -> amb.s.materias().protocolar(adm, r.id(),
+                Set.of(), new gestormaterias.aplicacao.documentos.SobreposicaoDoSelo(r.documentoHash(),
+                        ConfiguracaoDoSelo.PADRAO, 75, 15, List.of(1))));
+        assertTrue(!(bloqueio instanceof SobreposicaoAConfirmar), "assinatura continua sendo bloqueio, não alerta");
         assertEquals(0, maiorNumeroGeral());
 
         rascunhos.definirSelo(adm, r.id(), ConfiguracaoDoSelo.PADRAO.comPadrao(PosicaoDoSelo.ler("9")));
