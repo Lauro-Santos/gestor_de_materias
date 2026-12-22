@@ -754,7 +754,7 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - link "Pular para o conteúdo" no início de cada tela;
   - abas com um só ponto de parada e setas entre elas;
   - após o protocolo, o foco vai para o título "Matéria protocolada".
-- *Selo sem arrastar (2.5.7):* botões de mover para cima, baixo, esquerda e direita, com a posição anunciada em texto ("no alto, à direita · coluna 3 de 4, linha 1 de 8"). A grade continua servindo ao mouse sem encher a navegação por Tab.
+- *Selo sem arrastar (2.5.7):* botões de mover para cima, baixo, esquerda e direita, com a posição anunciada em texto ("topo, direita"). A grade continua servindo ao mouse sem encher a navegação por Tab. (A grade 4 × 8 desta revisão foi trocada pela 3 × 3 do código; ver a entrada "Correção e comprovante".)
 - *Alvos (2.5.8):* todos os controles com pelo menos 44 × 44 px, incluindo sair, páginas da prévia e mostrar senha.
 - *Formulários e erros (1.3.1, 3.3.1, 3.3.2, 3.3.3, 4.1.2):*
   - campos obrigatórios escritos por extenso e marcados como obrigatórios;
@@ -821,3 +821,30 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - prévia da importação de planilha;
   - histórico de execuções do backup e de alterações dos Dados da Câmara;
   - tema escuro.
+
+**2026-12-22 — Interface: correção de matéria e comprovante (§4, §6) — REFERÊNCIA:**
+- *Pedido do usuário:* "Correção e comprovante".
+- *Corrigir matéria:* aberta pelo "Corrigir…" do detalhe.
+  - Mostra os 9 campos corrigíveis aprovados no §6, com a regra de cada um ao lado:
+    - tipo (próximo número do novo tipo, ou um escolhido, e libera o atual);
+    - números (manter, ou escolher outros como reutilização autorizada, com permissão própria e relatório);
+    - ementa e autores;
+    - data e hora oficial (dentro do exercício e nunca no futuro; a data real fica à parte);
+    - modelo, posição, escala e rotação do selo;
+    - troca do PDF original (as mesmas conferências; se for assinado e recusar o selo, passa a comprovante).
+  - Campos alterados ficam marcados, com o valor anterior.
+  - O resumo ao lado diz o que vai acontecer: versão 2, PDF regerado do original e nunca por cima do selo anterior, cópia externa substituída.
+  - Pede motivo obrigatório e senha. A saída "Desistir, sem alterar nada" fica sempre à vista.
+- *Comprovante:* página com o documento A4 usando os campos e textos que `GeradorDeSeloPdfBox` já gera:
+  - cabeçalho da Câmara;
+  - "COMPROVANTE DE PROTOCOLO", protocolo geral e matéria;
+  - tipo, data e hora oficial, autoria e ementa;
+  - arquivo, páginas, assinaturas encontradas, SHA-256 e "Selo não aplicado" com o motivo real do código;
+  - o parágrafo final.
+  - Ao lado: os dois arquivos na pasta externa e a regra da correção (§19, "Selo em PDF assinado").
+- *Entrega por comprovante no protocolo:* os passos "Conferir e protocolar" e "Matéria protocolada" ganharam a variante "entrega: comprovante".
+  - "Conferir" avisa que o selo não pode ser gravado, diz o motivo e que não há nada a fazer.
+  - "Ao confirmar" e o resultado mudam de acordo.
+  - "Matéria protocolada" mostra "Abrir o comprovante" e "Abrir o PDF recebido".
+- *Correção do protótipo:* o passo "Posicionar o selo" usava uma grade 4 × 8 sem escala, que o sistema não tem. Passou a seguir `PosicaoDoSelo`: grade 3 × 3 com margem de 10 mm (topo/meio/base × esquerda/centro/direita), rotação 0/90/180/270° e tamanho de 50% a 200%.
+- *Em aberto (decisão do usuário):* em 2026-12-17 o usuário disse que "o selo pode ser movido manualmente por cima da página". O código e o protótipo usam as 9 posições fixas mais o ajuste por página. Falta decidir se bastam ou se o selo deve ter posição livre, arrastada com o mouse e com alternativa pelo teclado.
