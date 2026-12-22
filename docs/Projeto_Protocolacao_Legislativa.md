@@ -880,3 +880,15 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
   - Só as novas são gravadas, numa transação. A importação fica na auditoria. "Cancelar" não grava nada.
 - *Ligação:* o botão "Importar planilha…" da tela Acervo abre esta prévia.
 - *Fora desta tela (não existe no código):* baixar a lista de erros e corrigir linhas dentro do sistema. Ficam como possíveis melhorias, não aprovadas.
+
+**2026-12-22 — Interface: diagnóstico técnico do suporte (§7 RF091) — REFERÊNCIA:**
+- *Pedido do usuário:* "Sim" (desenhar a tela de diagnóstico).
+- *Onde fica:* nova aba "Diagnóstico" na Administração. Só aparece para a conta de suporte, porque `ServicoDeDiagnostico` recusa qualquer outro papel. A barra lateral do protótipo ganhou a variante "conta: suporte".
+- *Base no código:* `ServicoDeDiagnostico`.
+  - Modo rápido (existência e tamanho dos PDFs, conferência rápida do banco) ou completo (banco inteiro e SHA-256 de cada PDF, com progresso).
+  - As 10 áreas na ordem do código; 4 gravidades (OK, informação, aviso, problema), mostradas com texto e símbolo, não só com cor.
+  - Resumo "1 problema, 3 avisos"; filtro "Só problemas e avisos".
+  - Relatório sem nomes, logins, ementas ou textos, salvo na pasta `diagnosticos` com data e hora no nome. A execução fica na auditoria. Só lê e aponta, nada corrige.
+  - Os números fictícios batem com as outras telas do protótipo: 3 PDFs aguardando OCR, 1 cópia pendente, backup de 05/12 danificado.
+- *Ajuste necessário na implementação:* algumas mensagens do código citam os menus do console ("menu de backup", "menu 11", "menu 13, T") e usam "(s)" no plural. Na interface gráfica elas devem apontar para as telas ("Administração › Backup") e concordar no singular e no plural, como o protótipo mostra. O conteúdo das mensagens não muda.
+- *Fora desta tela (não existe no código):* corrigir problemas a partir do diagnóstico. O desenho segue a regra de só ler e apontar.
