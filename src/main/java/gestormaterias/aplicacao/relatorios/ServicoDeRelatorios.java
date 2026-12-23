@@ -271,7 +271,7 @@ public final class ServicoDeRelatorios {
         }
         return new Relatorio(inst, TipoDeRelatorio.CANCELADAS.titulo(), filtros, emissao, col, linhas,
                 List.of(total(materias.size()),
-                        "Os números das matérias canceladas ficam livres para reutilização manual autorizada."));
+                        "Os números das matérias canceladas ficam livres: o próximo protocolo usa o menor número livre."));
     }
 
     private Relatorio porTipo(List<String> inst, List<String> filtros, String emissao, List<Materia> materias) {

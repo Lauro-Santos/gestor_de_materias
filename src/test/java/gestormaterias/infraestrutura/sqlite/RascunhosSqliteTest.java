@@ -309,7 +309,7 @@ class RascunhosSqliteTest {
             amb.s.materias().cancelar(adm, Ambiente.SENHA, m.id(), "protocolado por engano");
             Materia nova = protocolar(pdfA);
             assertNotEquals(m.id(), nova.id());
-            assertEquals("PL 002/2026", nova.vigente().identificacao());
+            assertEquals("PL 001/2026", nova.vigente().identificacao(), "reutiliza o número da cancelada");
         }
 
         @Test

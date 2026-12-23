@@ -63,7 +63,7 @@ class SequenciaTest {
         }
 
         @Test
-        @DisplayName("AC03: cancelar preserva histórico e não retrocede o contador")
+        @DisplayName("AC03: cancelar preserva histórico e o número cancelado é o próximo automático")
         void ac03Cancelar() {
             Sequencia seq = new Sequencia(Escopo.geral(2026));
             protocolar(seq, "m1");
@@ -74,8 +74,13 @@ class SequenciaTest {
 
             assertEquals(EstadoAtribuicao.LIBERADA, m2.estado());
             assertEquals("cancelamento", m2.motivoEncerramento().orElseThrow());
-            assertEquals(4, seq.proximoAutomatico(), "lacuna não é preenchida automaticamente");
+            assertEquals(2, seq.proximoAutomatico(), "o menor número livre é reutilizado");
             assertEquals(List.of(2), seq.numerosLivresParaReuso());
+            Atribuicao m4 = protocolar(seq, "m4");
+            assertEquals(2, m4.numero());
+            assertEquals(EstadoAtribuicao.LIBERADA, m2.estado(), "o histórico do número fica");
+            assertEquals(2, seq.historico(2).size());
+            assertEquals(4, seq.proximoAutomatico(), "sem números livres, segue do maior");
         }
 
         @Test
@@ -143,7 +148,7 @@ class SequenciaTest {
 
             assertSame(novo, seq.vigenteDaMateria("m1").orElseThrow());
             assertEquals(7, seq.maiorAtribuido());
-            assertEquals(8, seq.proximoAutomatico());
+            assertEquals(1, seq.proximoAutomatico(), "o menor livre vem antes do maior + 1");
             assertEquals(List.of(1, 2, 3, 4, 5, 6), seq.numerosLivresParaReuso());
         }
     }
@@ -165,14 +170,14 @@ class SequenciaTest {
         }
 
         @Test
-        void reservaDescartadaAbaixoDeConfirmadaViraLacuna() {
+        void reservaDescartadaAbaixoDeConfirmadaEOProximoAutomatico() {
             Sequencia seq = new Sequencia(Escopo.geral(2026));
             Atribuicao r1 = seq.reservarAutomatico("m1", AGORA);
             Atribuicao r2 = seq.reservarAutomatico("m2", AGORA);
             seq.confirmar(r2.id(), AGORA);
             seq.descartarReserva(r1.id(), "reserva não consolidada", AGORA);
 
-            assertEquals(3, seq.proximoAutomatico());
+            assertEquals(1, seq.proximoAutomatico());
             assertEquals(List.of(1), seq.numerosLivresParaReuso());
         }
 

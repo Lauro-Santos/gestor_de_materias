@@ -583,7 +583,7 @@ public final class ServicoDeMaterias {
 
     // ------------------------------------------------------------------ cancelamento
 
-    /** Cancelamento definitivo: libera os dois números para reutilização manual (§6). */
+    /** Cancelamento definitivo: libera os dois números, que voltam pelo próximo automático (§6, §19). */
     public Materia cancelar(Sessao sessao, String senha, String materiaId, String motivo) {
         String m0 = MotivoObrigatorio.exigir(motivo);
         uow.ler(r -> { // antes de pedir a senha

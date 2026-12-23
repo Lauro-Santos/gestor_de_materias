@@ -137,7 +137,7 @@ class NumeracaoSqliteTest {
             });
             Sequencia s = carregar(Escopo.geral(2026));
             assertEquals(5, s.vigenteDaMateria("m1").orElseThrow().numero());
-            assertEquals(6, s.proximoAutomatico());
+            assertEquals(1, s.proximoAutomatico(), "o menor livre (o 1 liberado) é o próximo");
         }
 
         @Test

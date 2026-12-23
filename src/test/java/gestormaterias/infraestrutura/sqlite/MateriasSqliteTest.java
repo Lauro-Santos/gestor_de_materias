@@ -236,7 +236,7 @@ class MateriasSqliteTest {
             assertEquals(Set.of(CampoCorrigivel.TIPO, CampoCorrigivel.NUMERO_MATERIA), v2.camposAlterados());
             assertEquals(m.vigente().protocoloGeral(), v2.protocoloGeral(), "o protocolo geral não muda");
             assertEquals(List.of(1), sequencia(Escopo.materia(2026, pl)).numerosLivresParaReuso());
-            assertEquals(2, sequencia(Escopo.materia(2026, pl)).proximoAutomatico(), "contador não retrocede");
+            assertEquals(1, sequencia(Escopo.materia(2026, pl)).proximoAutomatico(), "o número liberado é o próximo");
         }
 
         @Test
@@ -253,7 +253,7 @@ class MateriasSqliteTest {
             assertEquals("001/2026", c.vigente().protocoloGeral());
             assertEquals(Set.of(CampoCorrigivel.NUMERO_GERAL), c.vigente().camposAlterados());
             assertEquals(List.of(3), sequencia(Escopo.geral(2026)).numerosLivresParaReuso());
-            assertEquals(4, sequencia(Escopo.geral(2026)).proximoAutomatico());
+            assertEquals(3, sequencia(Escopo.geral(2026)).proximoAutomatico(), "o número liberado pela correção é o próximo");
             assertEquals("002/2026", materias.buscar(adm, b.id()).orElseThrow().vigente().protocoloGeral());
         }
 
@@ -303,7 +303,9 @@ class MateriasSqliteTest {
                     () -> materias.corrigir(adm, Ambiente.SENHA, m.id(), Correcao.motivo("x").ementa("y").montar()));
 
             Materia nova = protocolar(pl, "Ementa", ana);
-            assertEquals("002/2026", nova.vigente().protocoloGeral(), "o contador não retrocede");
+            assertEquals("001/2026", nova.vigente().protocoloGeral(), "o protocolo cancelado é reutilizado");
+            assertEquals("PL 001/2026", nova.vigente().identificacao(), "o número do tipo também");
+            assertTrue(sequencia(Escopo.geral(2026)).numerosLivresParaReuso().isEmpty());
             reabrir();
             Materia lida = materias.buscar(adm, m.id()).orElseThrow();
             assertEquals("duplicada", lida.motivoCancelamento().orElseThrow());

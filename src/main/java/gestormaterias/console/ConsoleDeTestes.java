@@ -1268,7 +1268,7 @@ public final class ConsoleDeTestes {
     private void cancelar() {
         exigir(Permissao.CANCELAR);
         Materia m = escolherMateria();
-        t.linha("Cancelar " + m.vigente().identificacao() + " libera os dois números para reutilização manual.");
+        t.linha("Cancelar " + m.vigente().identificacao() + " libera os dois números: o próximo protocolo usa o menor livre.");
         t.linha("O cancelamento é definitivo.");
         String motivo = ler("Motivo do cancelamento (obrigatório; - desiste): ");
         if (!confirmar()) {

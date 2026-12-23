@@ -609,7 +609,7 @@ final class TelaMaterias {
         motivo.setPrefRowCount(3);
         motivo.setWrapText(true);
         Node explicacao = new VBox(12, Ui.aviso(Ui.Nivel.ATENCAO, "O cancelamento é definitivo.", "Cancelar "
-                + m.vigente().identificacao() + " libera os dois números para reutilização manual. Não há reativação; "
+                + m.vigente().identificacao() + " libera os dois números: o próximo protocolo usa o menor número livre. Não há reativação; "
                 + "o PDF pode ser importado de novo como nova matéria."), Ui.campo("Motivo (obrigatório)", motivo, null));
         Dialogos.comSenha(c, "Cancelar " + m.vigente().identificacao(), explicacao, "Cancelar a matéria",
                 senha -> c.s.materias().cancelar(c.sessao, senha, m.id(), motivo.getText()))
@@ -838,7 +838,7 @@ final class TelaMaterias {
         g.setVgap(6);
         linha(g, 0, "Maior atribuído", seq.maiorAtribuido() == 0 ? "—" : FormatoNumero.formatar(seq.maiorAtribuido(), ex, sigla));
         linha(g, 1, "Próximo automático", FormatoNumero.formatar(seq.proximoAutomatico(), ex, sigla));
-        linha(g, 2, "Livres para reuso", livres.isEmpty() ? "nenhum"
+        linha(g, 2, "Livres (o menor é o próximo)", livres.isEmpty() ? "nenhum"
                 : livres.stream().map(String::valueOf).collect(Collectors.joining(", ")));
         TextField numero = new TextField();
         numero.setPromptText("número");

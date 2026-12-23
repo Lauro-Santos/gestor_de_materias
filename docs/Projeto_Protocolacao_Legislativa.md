@@ -23,7 +23,7 @@ Estados: **APROVADO** = decisão explícita do usuário; **REFERÊNCIA** = propo
 5. Configurar selo e revisar todas as páginas; diante de possível sobreposição indicada pelo sistema, reposicionar ou confirmar explicitamente o alerta.
 6. Confirmar; reservar números; gerar e validar PDF; arquivar internamente; confirmar transação; disponibilizar cópia externa; auditar.
 
-**APROVADO:** protocolo geral independente da sequência por tipo de matéria. Ambas reiniciam anualmente. Formato oficial número/ano, com sigla do tipo quando aplicável. Correção, cancelamento e reutilização manual autorizada de ambas as numerações; nunca preencher lacunas automaticamente. Contadores normais não retrocedem. Não permitir duplicidade de números vigentes no mesmo escopo (geral: ano; matéria: tipo e ano). Identificador interno imutável, independente da numeração pública. Reutilização sujeita às normas internas da Câmara. Referência: manter maior número já atribuído como limite inferior da próxima sequência automática; reservar e liberar números em transações; registrar vínculo histórico de cada atribuição.
+**APROVADO:** protocolo geral independente da sequência por tipo de matéria. Ambas reiniciam anualmente. Formato oficial número/ano, com sigla do tipo quando aplicável. Correção, cancelamento e reutilização manual autorizada de ambas as numerações. ~~Nunca preencher lacunas automaticamente. Contadores normais não retrocedem.~~ **Substituído (2026-12-23, decisão do usuário):** o próximo número automático, no protocolo geral e no número por tipo, é o menor número livre até o maior já atribuído (liberado por cancelamento ou correção, ou lacuna); sem nenhum livre, segue do maior + 1. Não permitir duplicidade de números vigentes no mesmo escopo (geral: ano; matéria: tipo e ano). Identificador interno imutável, independente da numeração pública. Reutilização sujeita às normas internas da Câmara. Referência: manter maior número já atribuído como limite inferior da próxima sequência automática; reservar e liberar números em transações; registrar vínculo histórico de cada atribuição.
 
 **IMPLEMENTADO E VALIDADO (2026-12-22, PR #1):** protocolar exige PDF original importado e rascunho válido, inclusive no serviço de aplicação. Não há caminho público que dispense PDF, verificação de duplicidade e conferência de semelhança. Tentativas recusadas não consomem números gerais ou por tipo. Registros legados permanecem consultáveis e corrigíveis conforme as regras existentes.
 
@@ -69,7 +69,7 @@ Estados conceituais: importada → rascunho/revisão → processamento → proto
 
 **APROVADO:** exatamente nove campos corrigíveis: número geral; número da matéria; tipo; ementa; autores; posição/escala/rotação do selo; modelo/aparência do selo; PDF original; data/hora oficial. Demais campos não editáveis diretamente. RF112–120: correção dos campos, versionamento, dados anteriores, justificativa, consulta histórica, cópia externa vigente, deduplicação interna, preservação da versão vigente em falha, data real independente da oficial. Referência: senha e permissão, justificativa obrigatória, snapshot integral de cada versão, nova validação do PDF substituído, regenerar a partir do original sem sobrepor selo anterior; compartilhar blobs idênticos por hash sem alterar versões. Data real da auditoria não editável. Alterar tipo exige validar sequência do novo tipo; alterar números libera antigos conforme autorização e regras regimentais.
 
-**APROVADO:** cancelamento definitivo, sem reativação; matéria pode ser novamente importada como novo registro. RF121–125: cancelar, impedir reativação, preservar histórico, liberar números para reutilização manual autorizada, retirar cópia externa. Referência: justificativa, senha, preservar originais e versões, não retroceder contadores. Não confundir cancelamento de protocolo com revogação de lei.
+**APROVADO:** cancelamento definitivo, sem reativação; matéria pode ser novamente importada como novo registro. RF121–125: cancelar, impedir reativação, preservar histórico, liberar números (o menor livre volta pelo próximo automático, §19 2026-12-23; a escolha manual autorizada continua possível), retirar cópia externa. Referência: justificativa, senha, preservar originais e versões. Não confundir cancelamento de protocolo com revogação de lei.
 
 ## 7. Usuários, permissões e suporte
 
@@ -236,7 +236,7 @@ Decisões de **REFERÊNCIA** tomadas no código (hoje `src/main/java/gestormater
 
 - Cada escopo (geral/ano; tipo/ano) é um agregado `Sequencia`; a reinicialização anual decorre de o exercício fazer parte do escopo.
 - Estados da atribuição: reservada, vigente, liberada (foi vigente; cancelamento ou correção) e descartada (reserva abandonada antes da confirmação, nunca vigente).
-- O maior número atribuído só avança na confirmação. Reserva descartada que ainda era o maior número em uso volta a ser o próximo automático; se um número maior já foi confirmado, ela vira lacuna, reutilizável apenas manualmente.
+- O maior número atribuído só avança na confirmação. Reserva descartada que ainda era o maior número em uso volta a ser o próximo automático; se um número maior já foi confirmado, ela vira lacuna ~~reutilizável apenas manualmente~~ (desde 2026-12-23, o menor número livre é o próximo automático).
 - Atribuição manual (reutilização ou correção) exige justificativa no domínio; a permissão é verificada na camada de aplicação. Número manual acima do maior é aceito e, confirmado, eleva o limite da sequência automática.
 - Uma matéria tem no máximo um número vigente e uma reserva pendente por escopo; correção de número = reservar novo, liberar antigo, confirmar novo, na mesma transação.
 - Datas reais em `Instant` (UTC). Formato padrão com 3 dígitos (`PL 001/2026`), a tornar configurável.
@@ -1091,6 +1091,14 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Causa:* o Java embutido pelo jpackage não incluía os dados de idioma (`jdk.localedata`); sem eles, o pt-BR cai no padrão em inglês. Afetava datas por extenso e também números (ponto no lugar da vírgula). Os testes não pegaram porque rodam num Java completo.
 - *Correção:* o instalador passa a incluir `jdk.localedata`, só com português e inglês, mantendo os demais módulos que já iam. A conferência do instalador (`--verificar-interface`) agora anota uma data e um número formatados, e o workflow exige "terça-feira, 22 de dezembro · 1,5".
 - *Conferido (Linux):* o `.deb` gerado instalou e anotou exatamente essa linha. Windows e macOS serão conferidos pelo workflow na próxima versão publicada (a correção não está na v0.0.2 publicada).
+
+**2026-12-23 — Número cancelado volta a ser o próximo automático — APROVADO (substitui regra de §2 e §6):**
+- *Relato e pedido do usuário:* depois de cancelar a 001/2026, o Início mostrava "Próximo protocolo geral 002/2026"; "devia ser o mesmo cancelado, 001/2026". Escolhas: "Automática, menor livre"; vale para "Os dois" (protocolo geral e número por tipo).
+- *Regra nova:* o próximo número automático é o menor número livre até o maior já atribuído, em cada escopo (geral por ano; tipo por ano). Livre = liberado por cancelamento ou por correção de número, ou lacuna (reserva descartada, ou número pulado por escolha manual acima do maior). Sem nenhum livre, o próximo é o maior + 1. A escolha manual autorizada de número na correção continua igual.
+- *Histórico:* o número reutilizado ganha uma atribuição nova; a anterior continua registrada como liberada, com a matéria cancelada, o motivo e a data. Nunca há dois números vigentes iguais no mesmo escopo.
+- *Consequência a notar:* se uma correção escolher um número bem acima do maior (por exemplo, 7 com o maior em 1), os números de 2 a 6 passam a ser preenchidos pelos próximos protocolos.
+- *Feito:* `Sequencia.proximoAutomatico`; textos do cancelamento, da numeração e do relatório de canceladas; testes que conferiam a regra antiga passaram a conferir a nova (inclusive: cancelar a 001 e protocolar de novo dá protocolo 001/2026 e PL 001/2026). 470 testes, 0 falhas.
+- *PENDENTE:* o relatório "Números escolhidos manualmente" (reutilizações) continua listando só escolhas manuais; reutilizações automáticas aparecem no histórico do número (Matérias › Numeração), não nesse relatório.
 
 **2026-12-22 — Auditoria, correções 01 e 02 e reteste combinado — IMPLEMENTADO E VALIDADO:**
 

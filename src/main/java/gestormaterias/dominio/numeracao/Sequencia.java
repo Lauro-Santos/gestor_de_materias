@@ -21,9 +21,11 @@ import java.util.stream.IntStream;
  * <p>Regras aprovadas:
  * <ul>
  *   <li>nunca há dois números vigentes ou reservados iguais no mesmo escopo;
- *   <li>o contador automático não retrocede e nunca preenche lacunas;
- *   <li>números liberados só voltam a ser usados por atribuição manual justificada
- *       (a permissão é verificada na camada de aplicação);
+ *   <li>o próximo número automático é o menor número livre até o maior já atribuído
+ *       (liberado por cancelamento ou correção, ou lacuna); sem nenhum livre, é o maior + 1
+ *       (decisão do usuário, §19, 2026-12-23, que substitui "nunca preencher lacunas");
+ *   <li>a atribuição manual justificada continua possível (a permissão é verificada na
+ *       camada de aplicação);
  *   <li>cada atribuição guarda vínculo histórico com a matéria.
  * </ul>
  *
@@ -66,8 +68,12 @@ public final class Sequencia {
         return List.copyOf(atribuicoes);
     }
 
-    /** Próximo número automático: nunca abaixo do maior já usado. */
+    /** Próximo número automático: o menor livre até o maior atribuído; sem nenhum, o maior + 1. */
     public int proximoAutomatico() {
+        List<Integer> livres = numerosLivresParaReuso();
+        if (!livres.isEmpty()) {
+            return livres.getFirst();
+        }
         int maior = maiorAtribuido;
         for (Atribuicao a : atribuicoes) {
             if (a.estado().ocupaNumero()) {
@@ -88,8 +94,8 @@ public final class Sequencia {
     }
 
     /**
-     * Números até o maior atribuído que não estão em uso: liberados e lacunas.
-     * Só podem ser usados por atribuição manual autorizada.
+     * Números até o maior atribuído que não estão em uso: liberados e lacunas. O menor deles é o
+     * próximo automático; os demais também podem ser escolhidos por atribuição manual autorizada.
      */
     public List<Integer> numerosLivresParaReuso() {
         Set<Integer> ocupados = new HashSet<>();
@@ -141,7 +147,7 @@ public final class Sequencia {
         return a;
     }
 
-    /** Libera número vigente (cancelamento ou correção). O contador não retrocede. */
+    /** Libera número vigente (cancelamento ou correção); ele passa a ser candidato ao próximo automático. */
     public Atribuicao liberar(String atribuicaoId, String motivo, Instant em) {
         Objects.requireNonNull(em, "em");
         String m = MotivoObrigatorio.exigir(motivo);
