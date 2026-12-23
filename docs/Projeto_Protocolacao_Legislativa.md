@@ -1080,6 +1080,12 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Feito:* a cada envio, os testes rodam só no Linux (e não rodam se o envio só muda documentação); os três sistemas rodam quando o workflow Testes é disparado à mão. Os instaladores deixam de ser gerados a cada envio: só com tag `v*` ou à mão.
 - *Opções sem custo (PENDENTE, decisão do usuário):* tornar o repositório público (Actions grátis nos executores padrão; o histórico não tem PDFs reais e os e-mails dos commits são os endereços "noreply"); ou esperar a cota do mês seguinte e então publicar a v0.0.2 (cabe com folga); ou gerar os instaladores nos próprios computadores (Linux aqui, MSI num Windows, DMG num Mac) e anexar à versão pela página do GitHub.
 
+**2026-12-23 — Repositório público e versão v0.0.2 publicada — APROVADO:**
+- *Decisão do usuário:* "Tornar o repositório público" (feito por ele nas configurações do GitHub). Antes, uma varredura nos arquivos não achou segredos nem dados pessoais (o único CPF é fictício, num teste); o histórico não tem PDFs reais e os e-mails dos commits são "noreply".
+- *Publicação:* o workflow Instaladores, disparado à mão com `v0.0.2` no commit ef2dbcd, gerou, instalou e abriu o programa nos três sistemas (Windows, macOS e Ubuntu nas máquinas do GitHub) e criou a versão `v0.0.2` como a mais recente, com `Protocola-Windows.msi`, `Protocola-macOS.dmg` e `Protocola-Linux.deb`.
+- *Conferido:* os três links do README (`releases/latest/download/...`) respondem sem login; o `.deb` baixado por eles é o pacote `protocola` 0.0.2.
+- *PENDENTE:* instaladores sem assinatura; os três branches `lize` (já mesclados) a apagar pelo usuário.
+
 **2026-12-22 — Auditoria, correções 01 e 02 e reteste combinado — IMPLEMENTADO E VALIDADO:**
 
 - *Correção 01 ([PR #1](https://github.com/Lauro-Santos/gestor_de_materias/pull/1), commit `f09ae8052835657a9a1cc6e9c489d8baf03c8428`):* removido o atalho público de `ServicoDeMaterias.protocolar` que aceitava dados sem PDF/rascunho e não conferia similaridade. Novo protocolo exige importação, rascunho válido, bloqueio de duplicidade, análise de semelhança, geração de PDF/ comprovante e confirmação transacional. Preservada a compatibilidade de registros legados; nenhuma migração de esquema.
