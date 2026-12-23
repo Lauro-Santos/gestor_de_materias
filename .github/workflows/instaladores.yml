@@ -86,6 +86,7 @@ jobs:
         run: |
           cat interface.txt
           grep -q "Interface: ok: configuração inicial" interface.txt
+          grep -q "Idioma: terça-feira, 22 de dezembro · 1,5" interface.txt
           grep "Pasta de dados:" interface.txt | grep -q "Protocola"
           grep -q "CONSOLE DE TESTES" saida.txt
           grep -q "CONFIGURA" saida.txt

@@ -181,6 +181,21 @@ tasks.register('instalador', Exec) {
                     '--main-jar', "gestor-materias-${versao}.jar",
                     '--main-class', 'gestormaterias.apresentacao.Iniciar',
                     '--add-launcher', "Protocola-Console=${file('empacotamento/console.properties').absolutePath}",
+                    // O Java embutido precisa dos dados de idioma (jdk.localedata): sem eles, datas e
+                    // números saem em inglês ("Tue, 22 de Dec"). Só português e inglês, para não pesar.
+                    // Lista = a que o jpackage escolhia sozinho, mais jdk.localedata.
+                    '--add-modules', ['java.base,java.compiler,java.datatransfer,java.xml,java.prefs,java.desktop',
+                        'java.instrument,java.logging,java.management,java.security.sasl,java.naming',
+                        'java.rmi,java.management.rmi,java.net.http,java.scripting,java.security.jgss',
+                        'java.smartcardio,java.transaction.xa,java.sql,java.sql.rowset,java.xml.crypto',
+                        'jdk.accessibility,jdk.internal.jvmstat,jdk.attach,jdk.internal.opt,jdk.zipfs',
+                        'jdk.compiler,jdk.dynalink,jdk.httpserver,jdk.incubator.vector,jdk.internal.ed',
+                        'jdk.internal.le,jdk.internal.md,jdk.jartool,jdk.javadoc,jdk.management',
+                        'jdk.management.agent,jdk.jconsole,jdk.jdwp.agent,jdk.jdi,jdk.jfr,jdk.jshell',
+                        'jdk.jsobject,jdk.management.jfr,jdk.net,jdk.nio.mapmode,jdk.sctp',
+                        'jdk.security.auth,jdk.security.jgss,jdk.unsupported,jdk.unsupported.desktop',
+                        'jdk.xml.dom,jdk.localedata'].join(','),
+                    '--jlink-options', '--strip-native-commands --strip-debug --no-man-pages --no-header-files --include-locales=pt,en',
                     '--java-options', '--enable-native-access=ALL-UNNAMED',
                     '--java-options', '-Dgestormaterias.instalado=true',
                     '--dest', saida.get().asFile.absolutePath]

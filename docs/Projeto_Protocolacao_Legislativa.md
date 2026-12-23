@@ -1086,6 +1086,12 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Conferido:* os três links do README (`releases/latest/download/...`) respondem sem login; o `.deb` baixado por eles é o pacote `protocola` 0.0.2.
 - *PENDENTE:* instaladores sem assinatura; os três branches `lize` (já mesclados) a apagar pelo usuário.
 
+**2026-12-23 — Datas em inglês no programa instalado — APROVADO (correção):**
+- *Relato do usuário (Windows, v0.0.2):* o Início mostrava "Tue, 22 de Dec de 2026".
+- *Causa:* o Java embutido pelo jpackage não incluía os dados de idioma (`jdk.localedata`); sem eles, o pt-BR cai no padrão em inglês. Afetava datas por extenso e também números (ponto no lugar da vírgula). Os testes não pegaram porque rodam num Java completo.
+- *Correção:* o instalador passa a incluir `jdk.localedata`, só com português e inglês, mantendo os demais módulos que já iam. A conferência do instalador (`--verificar-interface`) agora anota uma data e um número formatados, e o workflow exige "terça-feira, 22 de dezembro · 1,5".
+- *Conferido (Linux):* o `.deb` gerado instalou e anotou exatamente essa linha. Windows e macOS serão conferidos pelo workflow na próxima versão publicada (a correção não está na v0.0.2 publicada).
+
 **2026-12-22 — Auditoria, correções 01 e 02 e reteste combinado — IMPLEMENTADO E VALIDADO:**
 
 - *Correção 01 ([PR #1](https://github.com/Lauro-Santos/gestor_de_materias/pull/1), commit `f09ae8052835657a9a1cc6e9c489d8baf03c8428`):* removido o atalho público de `ServicoDeMaterias.protocolar` que aceitava dados sem PDF/rascunho e não conferia similaridade. Novo protocolo exige importação, rascunho válido, bloqueio de duplicidade, análise de semelhança, geração de PDF/ comprovante e confirmação transacional. Preservada a compatibilidade de registros legados; nenhuma migração de esquema.

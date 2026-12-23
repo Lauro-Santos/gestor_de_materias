@@ -110,6 +110,9 @@ public final class Aplicativo extends Application {
         }
         try {
             java.nio.file.Files.writeString(verificacao, "Interface: " + resultado + "\nVersão: " + Sistema.versao()
+                    + "\nIdioma: " + java.time.LocalDate.of(2026, 12, 22).format(
+                            java.time.format.DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Ui.PT_BR))
+                    + " · " + String.format(Ui.PT_BR, "%.1f", 1.5)
                     + "\nPasta de dados: " + pasta + "\n", java.nio.charset.StandardCharsets.UTF_8);
         } catch (java.io.IOException e) {
             throw new java.io.UncheckedIOException(e);
