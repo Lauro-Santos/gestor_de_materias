@@ -1,10 +1,15 @@
-# Testes automáticos nos três sistemas do alvo (documento mestre, §13 RNF022: Windows, Linux e macOS).
-# Roda a cada envio e pode ser disparado à mão (aba Actions > Testes > Run workflow).
+# Testes automáticos (documento mestre, §13 RNF022: Windows, Linux e macOS).
+# Para não gastar a cota grátis do GitHub Actions (em repositório privado, o minuto de
+# Windows conta 2 e o de macOS conta 10): a cada envio, roda só no Linux; os três sistemas
+# rodam quando disparado à mão (aba Actions > Testes > Run workflow) e antes de cada versão.
+# Envio que só muda documentação não roda.
 name: Testes
 
 on:
   push:
+    paths-ignore: ['docs/**', '**.md']
   pull_request:
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
@@ -20,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false # um sistema com falha não interrompe os outros
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

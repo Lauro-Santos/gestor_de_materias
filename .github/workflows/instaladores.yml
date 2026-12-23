@@ -11,13 +11,9 @@ on:
         description: 'Para publicar a versão com os links do README, a tag (ex.: v0.0.1). Vazio = só gerar e testar.'
         required: false
         default: ''
+  # Só com uma tag v* ou à mão: gerar os três instaladores gasta cota do GitHub Actions.
   push:
-    branches: ['**']
     tags: ['v*']
-    paths:
-      - 'build.gradle'
-      - 'src/main/**'
-      - '.github/workflows/instaladores.yml'
 
 permissions:
   contents: read

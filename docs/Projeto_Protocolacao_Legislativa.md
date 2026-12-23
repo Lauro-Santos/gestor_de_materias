@@ -1074,6 +1074,12 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Conferido nesta máquina (Linux):* 470 testes, 0 falhas, já com as correções mescladas (PDF original obrigatório e conteúdo sob o selo). O `.deb` gerado instalou como `protocola` 0.0.2, com os dois atalhos, e o programa instalado abriu a interface na configuração inicial informando a versão 0.0.2.
 - *PENDENTE:* publicar. O workflow Instaladores foi disparado com `v0.0.2`, mas o GitHub não iniciou as máquinas por causa da cobrança da conta; nada foi publicado e o README segue baixando a v0.0.1. Também pendente apagar o branch `lize/preparar-v0.0.2`: esta sessão não tem permissão para apagar branches no GitHub.
 
+**2026-12-23 — GitHub Actions: gastar o mínimo da cota grátis — APROVADO:**
+- *Pedido do usuário:* "Eu não vou pagar nada, tenta encontrar uma opção sem custo".
+- *Causa:* não foi pagamento recusado; acabou a cota grátis do mês do repositório privado. Pela duração dos trabalhos registrados, o mês somou cerca de 156 min de Linux, 346 de Windows e 136 de macOS, perto de 2.208 minutos-equivalentes (Windows conta 2, macOS conta 10) para 2.000 grátis. Os testes nos três sistemas a cada envio custavam uns 75 minutos-equivalentes cada; gerar e publicar os três instaladores custa uns 34.
+- *Feito:* a cada envio, os testes rodam só no Linux (e não rodam se o envio só muda documentação); os três sistemas rodam quando o workflow Testes é disparado à mão. Os instaladores deixam de ser gerados a cada envio: só com tag `v*` ou à mão.
+- *Opções sem custo (PENDENTE, decisão do usuário):* tornar o repositório público (Actions grátis nos executores padrão; o histórico não tem PDFs reais e os e-mails dos commits são os endereços "noreply"); ou esperar a cota do mês seguinte e então publicar a v0.0.2 (cabe com folga); ou gerar os instaladores nos próprios computadores (Linux aqui, MSI num Windows, DMG num Mac) e anexar à versão pela página do GitHub.
+
 **2026-12-22 — Auditoria, correções 01 e 02 e reteste combinado — IMPLEMENTADO E VALIDADO:**
 
 - *Correção 01 ([PR #1](https://github.com/Lauro-Santos/gestor_de_materias/pull/1), commit `f09ae8052835657a9a1cc6e9c489d8baf03c8428`):* removido o atalho público de `ServicoDeMaterias.protocolar` que aceitava dados sem PDF/rascunho e não conferia similaridade. Novo protocolo exige importação, rascunho válido, bloqueio de duplicidade, análise de semelhança, geração de PDF/ comprovante e confirmação transacional. Preservada a compatibilidade de registros legados; nenhuma migração de esquema.
