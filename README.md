@@ -62,7 +62,7 @@ Para usar outra pasta, defina a variável de ambiente `GESTOR_MATERIAS_DADOS` co
 
 ### Limites desta versão
 
-- Os links acima baixam a versão mais recente (v0.0.2, com a interface gráfica completa). A v0.0.1 abria só o console de testes.
+- Os links acima baixam a versão mais recente (v0.0.3: interface gráfica completa, datas em português e reutilização automática do número cancelado). A v0.0.1 abria só o console de testes.
 - A interface gráfica completa foi conferida no Linux; no Windows e no macOS, só a abertura da versão anterior (o GitHub Actions está parado pela cobrança da conta).
 - Instaladores sem assinatura digital: por isso os avisos do Windows e do macOS.
 - O OCR de PDFs digitalizados ainda não funciona no macOS; no Linux o instalador já traz o Tesseract como dependência.
