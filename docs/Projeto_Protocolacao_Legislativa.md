@@ -1100,6 +1100,12 @@ Testes cobrem AC01, AC02 e AC03 no nível de domínio. AC02 ainda não trata dat
 - *Feito:* `Sequencia.proximoAutomatico`; textos do cancelamento, da numeração e do relatório de canceladas; testes que conferiam a regra antiga passaram a conferir a nova (inclusive: cancelar a 001 e protocolar de novo dá protocolo 001/2026 e PL 001/2026). 470 testes, 0 falhas.
 - *PENDENTE:* o relatório "Números escolhidos manualmente" (reutilizações) continua listando só escolhas manuais; reutilizações automáticas aparecem no histórico do número (Matérias › Numeração), não nesse relatório.
 
+**2026-12-23 — Versão v0.0.3 publicada — APROVADO:**
+- *Pedido do usuário:* "Publicar v0.0.3".
+- *Conteúdo:* datas e números em português no programa instalado e reutilização automática do menor número livre.
+- *Publicação:* workflow Instaladores, disparado à mão com `v0.0.3` no commit 6b7a8f9: Windows, macOS e Ubuntu instalaram e abriram o programa, e os três passaram pela nova conferência do idioma ("terça-feira, 22 de dezembro · 1,5"). A versão `v0.0.3` foi criada como a mais recente, com os três instaladores.
+- *Conferido:* os links do README baixam a v0.0.3 (o `.deb` baixado é o pacote 0.0.3; MSI e DMG respondem).
+
 **2026-12-22 — Auditoria, correções 01 e 02 e reteste combinado — IMPLEMENTADO E VALIDADO:**
 
 - *Correção 01 ([PR #1](https://github.com/Lauro-Santos/gestor_de_materias/pull/1), commit `f09ae8052835657a9a1cc6e9c489d8baf03c8428`):* removido o atalho público de `ServicoDeMaterias.protocolar` que aceitava dados sem PDF/rascunho e não conferia similaridade. Novo protocolo exige importação, rascunho válido, bloqueio de duplicidade, análise de semelhança, geração de PDF/ comprovante e confirmação transacional. Preservada a compatibilidade de registros legados; nenhuma migração de esquema.
