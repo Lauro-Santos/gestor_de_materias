@@ -62,7 +62,7 @@ Para usar outra pasta, defina a variável de ambiente `GESTOR_MATERIAS_DADOS` co
 
 ### Limites desta versão
 
-- A versão publicada v0.0.1 abre só o console de testes; a interface gráfica entra a partir da próxima versão publicada.
+- A v0.0.1 publicada abre só o console de testes; a interface gráfica vem na v0.0.2, que será publicada quando a cobrança do GitHub Actions for resolvida. Até lá, os links acima baixam a v0.0.1.
 - A interface gráfica completa foi conferida no Linux; no Windows e no macOS, só a abertura da versão anterior (o GitHub Actions está parado pela cobrança da conta).
 - Instaladores sem assinatura digital: por isso os avisos do Windows e do macOS.
 - O OCR de PDFs digitalizados ainda não funciona no macOS; no Linux o instalador já traz o Tesseract como dependência.
